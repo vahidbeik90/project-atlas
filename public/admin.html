@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Pornigo Admin</title>
+  <link rel="stylesheet" href="/admin.css">
+</head>
+<body>
+  <header><a class="logo" href="/">Pornigo</a><span>Catalogue administration</span></header>
+  <main class="admin-page">
+    <section id="login-panel" class="panel" hidden>
+      <h1>Administrator login</h1>
+      <p class="muted">This area is restricted. Your session is protected by a secure, HTTP-only cookie.</p>
+      <form id="login-form">
+        <label for="password">Admin password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="256">
+        <button type="submit">Sign in</button>
+      </form>
+      <p id="login-message" class="message" role="status"></p>
+    </section>
+
+    <section id="dashboard" hidden>
+      <div class="topline"><div><h1>Catalogue dashboard</h1><p class="muted">Automated AdultEmbed synchronization and catalogue health.</p></div><button id="logout" class="secondary">Sign out</button></div>
+      <div class="actions"><button id="sync-now">Sync Now</button><button id="retry" class="secondary">Retry / Continue</button><a class="secondary-link" href="/new">Open New Videos</a></div>
+      <p id="dashboard-message" class="message" role="status"></p>
+      <div id="stats" class="stat-grid"></div>
+      <section class="panel"><h2>Synchronization state</h2><dl id="state"></dl></section>
+      <section class="panel"><div class="topline"><h2>Recent synchronization logs</h2><button id="refresh" class="secondary">Refresh</button></div><div class="table-wrap"><table><thead><tr><th>Started</th><th>Status</th><th>Trigger</th><th>Pages</th><th>Added</th><th>Updated</th><th>Removed</th><th>Details</th></tr></thead><tbody id="logs"></tbody></table></div></section>
+    </section>
+  </main>
+  <script src="/admin.js" defer></script>
+</body>
+</html>

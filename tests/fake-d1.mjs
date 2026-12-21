@@ -1,0 +1,104 @@
+export class FakeD1 {
+  constructor() {
+    this.state = null;
+    this.videos = new Map();
+    this.runs = [];
+    this.locks = new Map();
+  }
+  prepare(sql) { return new FakeStatement(this, sql); }
+  async batch(statements) {
+    const out = [];
+    for (const statement of statements) out.push(await statement.run());
+    return out;
+  }
+  async execute(sql, values, mode) {
+    const q = sql.replace(/\s+/g, " ").trim();
+    if (/INSERT INTO sync_locks/i.test(q)) {
+      const token = values[0], expiresAt = values[1], now = values[2];
+      const existing = this.locks.get("catalogue");
+      if (!existing || existing.expires_at <= now) {
+        this.locks.set("catalogue", { token, expires_at: expiresAt });
+        return { meta: { changes: 1 } };
+      }
+      return { meta: { changes: 0 } };
+    }
+    if (/DELETE FROM sync_locks/i.test(q)) {
+      const existing = this.locks.get("catalogue");
+      if (existing?.token === values[0]) { this.locks.delete("catalogue"); return { meta: { changes: 1 } }; }
+      return { meta: { changes: 0 } };
+    }
+    if (/INSERT OR IGNORE INTO catalogue_sync_state/i.test(q)) {
+      if (!this.state) this.state = { id: 1, mode: "bootstrap", next_page: 1, query_since: null, window_started_at: null, bootstrap_started_at: values[0], last_success_at: null, removed_since: null, removed_next_page: 1, last_removed_check_at: null, last_error: null, updated_at: values[1] };
+      return { meta: { changes: 1 } };
+    }
+    if (/SELECT \* FROM catalogue_sync_state/i.test(q)) return this.state ? { ...this.state } : null;
+    if (/UPDATE catalogue_sync_state SET/i.test(q)) {
+      const match = q.match(/SET (.+) WHERE id=1/i);
+      if (!this.state || !match) return { meta: { changes: 0 } };
+      const keys = match[1].split(",").map(item => item.trim().split("=")[0]);
+      keys.forEach((key, index) => { this.state[key] = values[index]; });
+      this.state.updated_at = values[keys.length];
+      return { meta: { changes: 1 } };
+    }
+    if (/INSERT INTO sync_runs/i.test(q)) {
+      const id = this.runs.length + 1;
+      this.runs.push({ id, started_at: values[0], status: "running", mode: values[1], triggered_by: values[2], pages_processed: 0, videos_added: 0, videos_updated: 0, videos_removed: 0 });
+      return { meta: { changes: 1, last_row_id: id } };
+    }
+    if (/UPDATE sync_runs SET/i.test(q)) {
+      const match = q.match(/SET (.+) WHERE id=\?/i);
+      if (match) {
+        const keys = match[1].split(",").map(item => item.trim().split("=")[0]);
+        const id = Number(values[values.length - 1]);
+        const run = this.runs.find(x => x.id === id);
+        if (run) keys.forEach((key, index) => { run[key] = values[index]; });
+      }
+      return { meta: { changes: 1 } };
+    }
+    if (/SELECT provider_id FROM videos WHERE provider_id IN/i.test(q)) {
+      const results = values.filter(id => this.videos.has(String(id))).map(id => ({ provider_id: String(id) }));
+      return { results };
+    }
+    if (/INSERT INTO videos \(/i.test(q)) {
+      const id = String(values[0]);
+      const existing = this.videos.get(id);
+      const row = {
+        provider_id: id, slug: values[1], title: values[2], description: values[3], thumbnail_url: values[4], embed_url: values[5],
+        duration: values[6], duration_seconds: values[7], published_at: values[8], last_updated: values[9], orientation: values[10],
+        content_type: values[11], resolution: values[12], tags_json: values[13], tags_slugs_json: values[14], categories_json: values[15],
+        performers_json: values[16], studio_json: values[17], views: values[18], metadata_json: values[19], is_active: existing?.is_active ?? 1,
+        first_seen_at: existing?.first_seen_at || values[20], last_checked_at: values[21], removed_at: existing?.removed_at ?? null
+      };
+      this.videos.set(id, row);
+      return { meta: { changes: existing ? 1 : 1 } };
+    }
+    if (/UPDATE videos SET is_active=0/i.test(q)) {
+      let changes = 0;
+      for (const id of values.slice(2)) {
+        const row = this.videos.get(String(id));
+        if (row?.is_active) { row.is_active = 0; row.removed_at ||= values[0]; row.last_checked_at = values[1]; changes++; }
+      }
+      return { meta: { changes } };
+    }
+    if (/SELECT COUNT\(\*\) AS total FROM videos WHERE is_active=1/i.test(q)) return { total: [...this.videos.values()].filter(x => x.is_active).length };
+    if (/SELECT COUNT\(\*\) AS total FROM videos/i.test(q)) return { total: this.videos.size, active: [...this.videos.values()].filter(x => x.is_active).length, removed: [...this.videos.values()].filter(x => !x.is_active).length, last_24h: 0 };
+    if (/SELECT \* FROM sync_runs ORDER BY id DESC LIMIT/i.test(q)) {
+      const limit = Number(values[0] || 20);
+      return { results: [...this.runs].reverse().slice(0, limit) };
+    }
+    if (/SELECT \* FROM sync_runs ORDER BY id DESC LIMIT 1/i.test(q)) return this.runs.at(-1) || null;
+    if (/SELECT metadata_json, is_active FROM videos WHERE provider_id/i.test(q)) {
+      const row = this.videos.get(String(values[0]));
+      return row ? { metadata_json: row.metadata_json, is_active: row.is_active } : null;
+    }
+    return mode === "all" ? { results: [] } : mode === "first" ? null : { meta: { changes: 0 } };
+  }
+}
+
+class FakeStatement {
+  constructor(db, sql, values = []) { this.db = db; this.sql = sql; this.values = values; }
+  bind(...values) { return new FakeStatement(this.db, this.sql, values); }
+  run() { return this.db.execute(this.sql, this.values, "run"); }
+  first() { return this.db.execute(this.sql, this.values, "first"); }
+  all() { return this.db.execute(this.sql, this.values, "all"); }
+}

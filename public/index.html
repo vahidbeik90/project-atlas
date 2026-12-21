@@ -1,0 +1,29 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><!--head-->
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="rating" content="adult"><meta name="robots" content="index,follow">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,400..800&display=swap">
+<style>
+:root{--bg:#09090a;--panel:#18181b;--line:#2c2c31;--text:#f3f1ee;--mute:#9d9aa0;--red:#d61f3c}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 Archivo,system-ui,sans-serif}
+a{color:inherit;text-decoration:none}header,main,footer{max-width:1400px;margin:auto;padding:14px 18px}
+header,nav,form,.chips{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.logo{font:800 26px Archivo,sans-serif;font-stretch:125%;border-bottom:3px solid var(--red)}
+header form{flex:1;min-width:240px}header input{flex:1}
+input,select,button{font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:9px 12px;min-width:0}
+button{background:var(--red);border-color:var(--red);cursor:pointer}:focus-visible{outline:2px solid #fff}
+h1,h2{font-stretch:112%;line-height:1.15;margin:26px 0 12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:20px 14px}
+.th{position:relative;aspect-ratio:16/9;background:var(--panel)}.th img{width:100%;height:100%;object-fit:cover}
+.th span{position:absolute;right:6px;bottom:6px;background:#000c;padding:0 6px;font-size:13px}
+.card b{display:block;margin-top:7px;font-weight:600}.card:hover b{color:#ff6b81}
+.mu,footer{color:var(--mute)}.chips a{border:1px solid var(--line);padding:5px 11px;border-radius:4px}
+iframe{width:100%;aspect-ratio:16/9;border:0;background:#000}
+#gate{position:fixed;inset:0;background:var(--bg);display:grid;place-content:center;text-align:center;padding:24px;z-index:9}#gate[hidden]{display:none}
+#sug{flex-basis:100%}#sug:empty{display:none}iframe{display:block}h1,p,b{overflow-wrap:anywhere}header nav{gap:4px 14px}.profile{max-width:220px;width:100%}
+.chips{margin:8px 0;gap:8px}.pager{justify-content:space-between;margin:22px 0}.pager a{border:1px solid var(--line);padding:8px 14px;border-radius:4px}.filters{margin:12px 0}.performer-profile{display:grid;grid-template-columns:minmax(120px,220px) 1fr;gap:4px 20px;align-items:start;margin:14px 0 24px}.performer-profile h1,.performer-profile p,.performer-profile .chips,.performer-profile .profile-details{grid-column:2}.performer-profile .profile{grid-column:1;grid-row:1 / span 5;aspect-ratio:3/4;object-fit:cover}.profile-details p{margin:5px 0}.admin-page{max-width:1000px;margin:auto}.admin-stat{background:var(--panel);border:1px solid var(--line);padding:14px;border-radius:6px}.admin-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}.admin-table{width:100%;border-collapse:collapse}.admin-table td,.admin-table th{border-bottom:1px solid var(--line);padding:9px;text-align:left;overflow-wrap:anywhere}.admin-message{padding:10px 0;color:var(--mute)}@media(max-width:600px){.performer-profile{display:block}.performer-profile .profile{max-width:160px;margin-bottom:12px}header nav{width:100%}}
+</style></head><body>
+<div id="gate" hidden><h1>Adults only</h1><p>This site contains sexually explicit material.<br>Enter only if you are 18 or older and it is legal where you are.</p><p><button id="enter">I am 18 or older</button></p><a href="https://www.google.com">Leave</a></div>
+<header><a class="logo" href="/">Pornigo</a><form id="sf" role="search"><input name="q" type="search" maxlength="100" placeholder="Search videos" aria-label="Search videos"><button>Search</button><div id="sug" class="chips" aria-live="polite"></div></form>
+<nav><a href="/search">Videos</a><a href="/new">New Videos</a><a href="/categories">Categories</a><a href="/tags">Tags</a><a href="/performers">Performers</a><a href="/studios">Studios</a><a href="/stores">Stores</a></nav></header>
+<main id="app"></main>
+<footer><nav><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="/removal">Content removal</a><a href="/admin">Admin</a></nav><p>Videos are hosted and played by AdultEmbed and its sources. Pornigo hosts no video files.</p></footer>
+<!--boot--><script src="/app.js" defer></script></body></html>

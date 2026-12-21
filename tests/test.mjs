@@ -1,0 +1,149 @@
+import assert from "node:assert/strict";
+import worker from "../src/worker.js";
+import { adultembed, video, getApiBase } from "../src/adultembed.js";
+import { runCatalogueSync } from "../src/sync.js";
+import { FakeD1 } from "./fake-d1.mjs";
+import { env as assetEnv, raw, calls } from "./serve.mjs";
+
+// Adapter validation and URL allowlists.
+const normalized = video(raw);
+assert.equal(normalized.thumbnail, null);
+assert.ok(normalized.player_url);
+assert.equal(video({ id: 2, embed: { url: "javascript:alert(1)" } }).player_url, null);
+assert.equal(video({ id: 2, embed: { url: "https://pornalizer.app:8443/player/2" } }).player_url, null);
+assert.equal(video({ id: "bad", embed: { url: "https://pornalizer.app/player/1" } }).id, null);
+assert.equal(getApiBase({ ADULT_EMBED_API_BASE_URL: "https://evil.example/api/v1" }), "https://adultembed.com/api/v1");
+assert.equal(getApiBase({ ADULT_EMBED_API_BASE_URL: "https://adultembed.com:8443/api/v1" }), "https://adultembed.com/api/v1");
+assert.equal(getApiBase({ ADULT_EMBED_API_BASE_URL: "https://pornalizer.app/api/v1" }), "https://pornalizer.app/api/v1");
+
+// Strict API allowlist / validation.
+globalThis.fetch = async url => {
+  calls.push(String(url));
+  const path = new URL(url).pathname.replace("/api/v1", "");
+  if (path === "/videos/404") return new Response("", { status: 404 });
+  if (path === "/videos/429") return new Response("", { status: 429, headers: { "retry-after": "60" } });
+  if (path === "/videos/500") return new Response("error", { status: 500 });
+  if (/^\/videos\/\d+$/.test(path)) return Response.json(raw);
+  if (/^\/(categories|tags|performers|studios)$/.test(path)) return Response.json({ results: [{ name: "Cat", slug: "cat", video_count: 3 }] });
+  if (path === "/suggest") return Response.json({ performers: [{ name: "Perf", slug: "perf" }] });
+  if (path.startsWith("/performers/")) return Response.json({ name: "Perf", image: "https://evil.example/photo.jpg", bio: "Profile biography" });
+  if (path === "/videos/removed") return Response.json({ results: [], next_page: null });
+  return Response.json({ page: 1, pages: 1, next_page: null, results: [raw] });
+};
+const apiCases = [
+  ["/api/search?query=a&page=2", 200], ["/api/search?page=0", 400], ["/api/search?evil=1", 400],
+  ["/api/search?constructor=1", 400], ["/api/videos/trending?page=51", 400], ["/api/videos/removed?since=2026-12-01", 200],
+  ["/api/videos/1/status", 200], ["/api/suggest?q=a", 400], ["/api/nope", 404], ["/api/videos/404", 404],
+  ["/api/videos/429", 429], ["/api/videos/500", 502], ["/video/1", 200], ["/video/404", 404], ["/nothing", 404],
+  ["/sitemap.xml", 200], ["/robots.txt", 200]
+];
+const get = path => worker.fetch(new Request(`https://x.dev${path}`), assetEnv);
+for (const [path, status] of apiCases) assert.equal((await get(path)).status, status, path);
+assert.ok(calls.some(value => value.startsWith("https://adultembed.com/api/v1/search?query=a&page=2")));
+const html = await (await get("/video/1-x")).text();
+assert.ok(html.includes("&#60;b&#62;") && html.includes('rel="canonical" href="https://x.dev/video/1-fixture-b-title-b-with-a-fairly-long-name"'));
+assert.ok(html.includes("__PORNIGO_BOOTSTRAP__"), "server video JSON bootstrap must be injected");
+const reportConfig = await (await worker.fetch(new Request("https://x.dev/terms"), { ...assetEnv, CONTACT_EMAIL: "reports@example.com" })).text();
+assert.ok(reportConfig.includes('"contactEmail":"reports@example.com"'), "configured report email should be injected server-side");
+const invalidReportConfig = await (await worker.fetch(new Request("https://x.dev/terms"), { ...assetEnv, CONTACT_EMAIL: "bad\r\nvalue" })).text();
+assert.ok(invalidReportConfig.includes('"contactEmail":""'), "invalid report email must not be exposed to the client");
+
+// Performer profile images are restricted to provider hosts, not arbitrary HTTPS origins.
+const profile = await adultembed("/performers/test", new URLSearchParams(), "https://pornigo.example");
+assert.equal(profile.body.image, null);
+
+// Admin login: same-origin check, secure signed cookie, and authentication gate.
+const loginDenied = await worker.fetch(new Request("https://x.dev/api/admin/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: "test" }) }), { ...assetEnv, ADMIN_PASSWORD: "test", ADMIN_SESSION_SECRET: "x".repeat(40) });
+assert.equal(loginDenied.status, 403);
+const login = await worker.fetch(new Request("https://x.dev/api/admin/login", { method: "POST", headers: { origin: "https://x.dev", "content-type": "application/json" }, body: JSON.stringify({ password: "test" }) }), { ...assetEnv, ADMIN_PASSWORD: "test", ADMIN_SESSION_SECRET: "x".repeat(40) });
+assert.equal(login.status, 200);
+const sessionCookie = login.headers.get("set-cookie");
+assert.match(sessionCookie, /HttpOnly/);
+assert.match(sessionCookie, /Secure/);
+assert.match(sessionCookie, /SameSite=Strict/);
+const noSession = await worker.fetch(new Request("https://x.dev/api/admin/status"), assetEnv);
+assert.equal(noSession.status, 401);
+const fakeDb = new FakeD1();
+const validSession = await worker.fetch(new Request("https://x.dev/api/admin/logs?limit=5", {
+  headers: { cookie: sessionCookie.split(";")[0] }
+}), { ...assetEnv, DB: fakeDb, ADMIN_SESSION_SECRET: "x".repeat(40) });
+assert.equal(validSession.status, 200, "a valid HMAC session must unlock protected admin routes");
+assert.deepEqual((await validSession.json()).runs, []);
+const tamperedSession = await worker.fetch(new Request("https://x.dev/api/admin/logs", {
+  headers: { cookie: `${sessionCookie.split(";")[0]}tampered` }
+}), { ...assetEnv, DB: fakeDb, ADMIN_SESSION_SECRET: "x".repeat(40) });
+assert.equal(tamperedSession.status, 401, "tampered admin cookies must be rejected");
+
+// Sync tests use a small in-memory D1 test double and provider fixtures.
+const db = new FakeD1();
+const providerCalls = [];
+const syncVideo = (id, title) => ({
+  id, title, description: `Description ${id}`, duration: "10:00", duration_seconds: 600,
+  published_at: "2026-12-21T00:00:00.000Z", last_updated: "2026-12-21T00:00:00.000Z",
+  thumbnail: "https://pornalizer.app/media/thumb.webp", tags: ["Sample Tag"], categories: [{ name: "Sample", slug: "sample" }],
+  performers: [{ name: "Performer", slug: "performer" }], studio: { name: "Studio", slug: "studio" },
+  stats: { views: 10 }, embed: { url: `https://pornalizer.app/player/embed/${id}/` }
+});
+const searchData = (page, results, pages, next_page) => ({ page, pages, results, next_page });
+globalThis.fetch = async url => {
+  const parsed = new URL(url);
+  providerCalls.push(parsed);
+  const path = parsed.pathname.replace("/api/v1", "");
+  if (path === "/videos/removed") return Response.json({ page: 1, pages: 1, next_page: null, results: [{ id: 2, removed_at: "2026-12-21T00:00:00Z" }, { id: 999, removed_at: "2026-12-21T00:00:00Z" }] });
+  if (path !== "/search") return new Response("not found", { status: 404 });
+  const page = Number(parsed.searchParams.get("page") || 1);
+  const sort = parsed.searchParams.get("sort");
+  if (sort === "newest") {
+    if (page === 1) return Response.json(searchData(1, [syncVideo(1, "One"), syncVideo(2, "Two"), syncVideo(2, "Two duplicate in page")], 2, 2));
+    return Response.json(searchData(2, [syncVideo(2, "Two updated"), syncVideo(3, "Three")], 2, null));
+  }
+  if (sort === "updated") {
+    if (page === 1) return Response.json(searchData(1, [syncVideo(1, "One updated")], 2, 2));
+    return Response.json(searchData(2, [syncVideo(4, "Four")], 2, null));
+  }
+  return Response.json(searchData(1, [], 1, null));
+};
+const syncEnv = { DB: db, SYNC_MAX_PAGES_PER_RUN: "1", SYNC_BOOTSTRAP_MAX_PAGES: "10", ADULT_EMBED_API_BASE_URL: "https://adultembed.com/api/v1" };
+const firstRun = await runCatalogueSync(syncEnv, "test");
+assert.equal(firstRun.status, "partial");
+assert.equal(firstRun.pages_processed, 1);
+assert.equal(firstRun.added, 2, "duplicate IDs within one provider page must be de-duplicated before counting");
+assert.equal(db.state.next_page, 2, "incomplete bootstrap must save its next page");
+assert.equal(db.videos.size, 2);
+
+const secondRun = await runCatalogueSync(syncEnv, "cron");
+assert.equal(secondRun.status, "success");
+assert.equal(db.state.mode, "incremental");
+assert.equal(db.videos.size, 3, "duplicate ID should not create a duplicate record");
+assert.equal(db.videos.get("2").title, "Two updated", "existing metadata should be updated");
+assert.equal(db.videos.get("2").is_active, 0, "a later metadata refresh must not reactivate a provider-removed video");
+assert.equal(db.videos.get("999"), undefined, "removed unknown video should not be inserted");
+
+const thirdRun = await runCatalogueSync(syncEnv, "cron");
+assert.equal(thirdRun.status, "partial");
+assert.equal(db.state.next_page, 2, "incremental cursor must be resumable");
+assert.ok(db.state.query_since, "incremental checkpoint must retain its updated_since window");
+const fourthRun = await runCatalogueSync(syncEnv, "cron");
+assert.equal(fourthRun.status, "success");
+assert.equal(db.state.next_page, 1);
+assert.equal(db.videos.size, 4);
+assert.equal(db.videos.get("1").title, "One updated");
+assert.ok(providerCalls.some(url => url.searchParams.get("updated_since")), "incremental sync must use documented updated_since");
+assert.ok(db.runs.length >= 4);
+assert.ok([...db.videos.values()].every(row => row.metadata_json && row.embed_url?.startsWith("https://pornalizer.app/")));
+
+// Client regression guards: route generation and cancellation are explicit in the shipped app.
+const { readFile } = await import("node:fs/promises");
+const appSource = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
+assert.match(appSource, /routeController\.abort\(\)/);
+assert.match(appSource, /if \(suggestionController\) suggestionController\.abort\(\)/);
+assert.match(appSource, /routeVersion/);
+assert.match(appSource, /if \(!current\(ctx\)\) return/);
+assert.match(appSource, /__PORNIGO_BOOTSTRAP__/);
+for (const field of ["aliases", "age", "birthplace", "ethnicity", "hair", "eyes", "height", "weight", "measurements"]) {
+  assert.ok(appSource.includes(`["${field}"`), `performer profile should render documented field ${field}`);
+}
+const duplicateLinkGuard = appSource.match(/for \(const \[label, raw\] of Object\.entries\(profile\.links\)\)([\s\S]*?)catch \{\}/)?.[1] || "";
+assert.equal((duplicateLinkGuard.match(/links\.push\(/g) || []).length, 1, "performer social links should not be duplicated");
+
+console.log("Pornigo tests passed: adapter validation, route metadata, performer safety/fields, report configuration, signed admin sessions, resumable D1 sync, incremental updates, duplicate upsert, and removed-video handling.");
