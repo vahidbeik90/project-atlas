@@ -13,7 +13,7 @@
     {
       "binding": "DB",
       "database_name": "pornigo-db",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "2bae7f46-6024-416f-b05b-8bff411821da",
       "migrations_dir": "migrations"
     }
   ],
