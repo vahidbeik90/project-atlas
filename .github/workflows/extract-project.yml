@@ -1,0 +1,70 @@
+
+name: Extract and install Pornigo project
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "pornigo-complete-updated.zip"
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract project ZIP
+        run: |
+          python3 - <<'PY'
+          import zipfile
+          from pathlib import Path
+          import shutil
+
+          repo = Path(".")
+          archive = repo / "pornigo-complete-updated.zip"
+          temp = Path("/tmp/pornigo-extract")
+          temp.mkdir()
+
+          with zipfile.ZipFile(archive) as z:
+              z.extractall(temp)
+
+          candidates = [
+              p.parent for p in temp.rglob("wrangler.jsonc")
+              if (p.parent / "package.json").exists()
+          ]
+
+          if len(candidates) != 1:
+              raise RuntimeError(
+                  f"Could not identify project root. Found: {candidates}"
+              )
+
+          source = candidates[0]
+
+          for item in repo.iterdir():
+              if item.name not in (".git", ".github"):
+                  if item.is_dir():
+                      shutil.rmtree(item)
+                  else:
+                      item.unlink()
+
+          for item in source.iterdir():
+              destination = repo / item.name
+              if item.is_dir():
+                  shutil.copytree(item, destination, dirs_exist_ok=True)
+              else:
+                  shutil.copy2(item, destination)
+
+          print("Pornigo project extracted successfully.")
+          PY
+
+      - name: Commit extracted project
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Install updated Pornigo project" || echo "No changes"
+          git push
