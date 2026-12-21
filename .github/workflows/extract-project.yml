@@ -25,7 +25,7 @@ jobs:
           import shutil
 
           repo = Path(".")
-          archive = repo / "pornigo-complete-updated.zip"
+          archive = repo / "pornigo-diagnostic-ready.zip"
           temp = Path("/tmp/pornigo-extract")
           temp.mkdir()
 
