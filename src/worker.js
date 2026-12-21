@@ -247,6 +247,17 @@ export default {
       const response = await asset(env, url.origin, "/admin.html");
       return new Response(response.body, { status: response.status, headers: htmlHeaders() });
     }
+    // Temporary, non-secret diagnostic: reports presence/length only, never values.
+    if (path === "/api/diagnostics/admin-config" && request.method === "GET") {
+      const password = typeof env.ADMIN_PASSWORD === "string" ? env.ADMIN_PASSWORD : "";
+      const session = typeof env.ADMIN_SESSION_SECRET === "string" ? env.ADMIN_SESSION_SECRET : "";
+      return jsonResponse({
+        admin_password_present: password.length > 0,
+        admin_session_secret_present: session.length > 0,
+        admin_session_secret_length_ok: session.length >= 32,
+        admin_login_configured: password.length > 0 && session.length >= 32
+      });
+    }
     if (path.startsWith("/api/admin/")) return adminApi(request, env, url, ctx);
     if (path.startsWith("/api/")) return publicApi(request, env, url);
     if (request.method !== "GET" && request.method !== "HEAD") return jsonResponse({ error: "Method not allowed" }, 405, { allow: "GET, HEAD" });
