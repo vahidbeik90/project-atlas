@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - "pornigo-complete-updated.zip"
+      - "pornigo-diagnostic-ready.zip"
 
 permissions:
   contents: write
