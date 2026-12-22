@@ -133,14 +133,14 @@
     ctx.view.append(filterForm, list, nav);
   }
 
-  function reportLink(video) {
-    const id = video?.id || "";
-    const title = video?.title || "Unknown video";
+  function reportLink(id, title) {
+    id = id || "";
+    title = title || "Unknown video";
     const pageUrl = location.href;
-    if (!config.contactEmail) return h("p", { class: "mu" }, "Content reporting email has not been configured yet.");
+    const contactEmail = config.contactEmail || "support.pornigo@gmail.com";
     const subject = `Pornigo content report - video ${id}`;
     const body = `Please review this video.\n\nVideo ID: ${id}\nTitle: ${title}\nPage: ${pageUrl}\n\nReason for report:\n`;
-    return h("a", { href: `mailto:${config.contactEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}` }, "Report this video");
+    return h("a", { href: `mailto:${contactEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}` }, "Report this video");
   }
 
   async function watch(ctx, id) {
