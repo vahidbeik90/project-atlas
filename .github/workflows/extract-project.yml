@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - "pornigo-diagnostic-ready.zip"
+      - "pornigo-diagnostic-ready (1).zip"
 
 permissions:
   contents: write
@@ -25,7 +25,7 @@ jobs:
           import shutil
 
           repo = Path(".")
-          archive = repo / "pornigo-diagnostic-ready.zip"
+          archive = repo / "pornigo-diagnostic-ready (1).zip"
           temp = Path("/tmp/pornigo-extract")
           temp.mkdir()
 
