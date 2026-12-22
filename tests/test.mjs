@@ -141,7 +141,8 @@ assert.match(appSource, /routeVersion/);
 assert.match(appSource, /if \(!current\(ctx\)\) return/);
 assert.match(appSource, /Playback is disabled until this provider link has been verified/);
 assert.match(appSource, /No videos currently pass the source-link and content-quality checks/);
-assert.match(appSource, /https:\/\/adultembed\.com\/player\/embed\//, "only the official AdultEmbed player may be embedded");\nassert.match(appSource, /sandbox: "allow-scripts allow-same-origin allow-presentation"/, "player must block popups and top-level navigation");\nassert.match(appSource, /status\?\.active !== true/, "player must be gated by a live provider status check");
+assert.match(appSource, /https:\/\/adultembed\.com\/player\/embed\//, "only the official AdultEmbed player may be embedded");
+assert.match(appSource, /sandbox: "allow-scripts allow-same-origin allow-presentation"/, "player must block popups and top-level navigation");\nassert.match(appSource, /status\?\.active !== true/, "player must be gated by a live provider status check");
 for (const field of ["aliases", "age", "birthplace", "ethnicity", "hair", "eyes", "height", "weight", "measurements"]) {
   assert.ok(appSource.includes(`["${field}"`), `performer profile should render documented field ${field}`);
 }
