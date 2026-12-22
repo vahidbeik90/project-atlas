@@ -1,7 +1,7 @@
 // AdultEmbed provider adapter. Keep API, thumbnail and player host validation separate.
 export const DEFAULT_API_BASE = "https://adultembed.com/api/v1";
-export const API_HOSTS = new Set(["adultembed.com", "pornalizer.app"]);
-export const MEDIA_HOSTS = new Set(["adultembed.com", "pornalizer.app"]);
+export const API_HOSTS = new Set(["adultembed.com"]);
+export const MEDIA_HOSTS = new Set(["adultembed.com"]);
 export const HOSTS = [...MEDIA_HOSTS];
 
 export function safeProviderUrl(value, allowedHosts = MEDIA_HOSTS) {
@@ -49,7 +49,7 @@ export const video = raw => {
     performers: named(v.performers),
     studio,
     views: Number.isFinite(Number(v.stats?.views)) ? Number(v.stats.views) : null,
-    player_url: safeProviderUrl(v.embed?.url)
+    player_url: Number.isSafeInteger(id) && id > 0 ? `https://adultembed.com/player/embed/${id}/` : null
   };
 };
 
