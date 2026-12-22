@@ -140,7 +140,7 @@ assert.match(appSource, /routeController\.abort\(\)/);
 assert.match(appSource, /if \(suggestionController\) suggestionController\.abort\(\)/);
 assert.match(appSource, /routeVersion/);
 assert.match(appSource, /if \(!current\(ctx\)\) return/);
-assert.match(appSource, /Playback is disabled until this provider link has been verified/);
+assert.match(appSource, /The official AdultEmbed player loads only after you press Play/);
 assert.match(appSource, /No videos currently pass the source-link and content-quality checks/);
 assert.match(appSource, /https:\/\/adultembed\.com\/player\/embed\//, "only the official AdultEmbed player may be embedded");
 assert.match(appSource, /sandbox: "allow-scripts allow-same-origin allow-presentation"/, "player must block popups and top-level navigation");
