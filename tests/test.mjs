@@ -23,7 +23,8 @@ globalThis.fetch = async url => {
   if (path === "/videos/404") return new Response("", { status: 404 });
   if (path === "/videos/429") return new Response("", { status: 429, headers: { "retry-after": "60" } });
   if (path === "/videos/500") return new Response("error", { status: 500 });
-  if (/^\/videos\/\d+\/status$/.test(path)) return Response.json({ active: true });\n  if (/^\/videos\/\d+$/.test(path)) return Response.json(raw);
+  if (/^\/videos\/\d+\/status$/.test(path)) return Response.json({ active: true });
+  if (/^\/videos\/\d+$/.test(path)) return Response.json(raw);
   if (/^\/(categories|tags|performers|studios)$/.test(path)) return Response.json({ results: [{ name: "Cat", slug: "cat", video_count: 3 }] });
   if (path === "/suggest") return Response.json({ performers: [{ name: "Perf", slug: "perf" }] });
   if (path.startsWith("/performers/")) return Response.json({ name: "Perf", image: "https://evil.example/photo.jpg", bio: "Profile biography" });
