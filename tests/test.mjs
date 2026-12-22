@@ -9,12 +9,12 @@ import { env as assetEnv, raw, calls } from "./serve.mjs";
 const normalized = video(raw);
 assert.equal(normalized.thumbnail, null);
 assert.ok(normalized.player_url);
-assert.equal(video({ id: 2, embed: { url: "javascript:alert(1)" } }).player_url, null);
-assert.equal(video({ id: 2, embed: { url: "https://pornalizer.app:8443/player/2" } }).player_url, null);
+assert.equal(video({ id: 2, embed: { url: "javascript:alert(1)" } }).player_url, "https://adultembed.com/player/embed/2/");
+assert.equal(video({ id: 2, embed: { url: "https://pornalizer.app:8443/player/2" } }).player_url, "https://adultembed.com/player/embed/2/");
 assert.equal(video({ id: "bad", embed: { url: "https://pornalizer.app/player/1" } }).id, null);
 assert.equal(getApiBase({ ADULT_EMBED_API_BASE_URL: "https://evil.example/api/v1" }), "https://adultembed.com/api/v1");
 assert.equal(getApiBase({ ADULT_EMBED_API_BASE_URL: "https://adultembed.com:8443/api/v1" }), "https://adultembed.com/api/v1");
-assert.equal(getApiBase({ ADULT_EMBED_API_BASE_URL: "https://pornalizer.app/api/v1" }), "https://pornalizer.app/api/v1");
+assert.equal(getApiBase({ ADULT_EMBED_API_BASE_URL: "https://pornalizer.app/api/v1" }), "https://adultembed.com/api/v1");
 
 // Strict API allowlist / validation.
 globalThis.fetch = async url => {
@@ -23,7 +23,7 @@ globalThis.fetch = async url => {
   if (path === "/videos/404") return new Response("", { status: 404 });
   if (path === "/videos/429") return new Response("", { status: 429, headers: { "retry-after": "60" } });
   if (path === "/videos/500") return new Response("error", { status: 500 });
-  if (/^\/videos\/\d+$/.test(path)) return Response.json(raw);
+  if (/^\/videos\/\d+\/status$/.test(path)) return Response.json({ active: true });\n  if (/^\/videos\/\d+$/.test(path)) return Response.json(raw);
   if (/^\/(categories|tags|performers|studios)$/.test(path)) return Response.json({ results: [{ name: "Cat", slug: "cat", video_count: 3 }] });
   if (path === "/suggest") return Response.json({ performers: [{ name: "Perf", slug: "perf" }] });
   if (path.startsWith("/performers/")) return Response.json({ name: "Perf", image: "https://evil.example/photo.jpg", bio: "Profile biography" });
@@ -130,7 +130,7 @@ assert.equal(db.videos.size, 4);
 assert.equal(db.videos.get("1").title, "One updated");
 assert.ok(providerCalls.some(url => url.searchParams.get("updated_since")), "incremental sync must use documented updated_since");
 assert.ok(db.runs.length >= 4);
-assert.ok([...db.videos.values()].every(row => row.metadata_json && row.embed_url?.startsWith("https://pornalizer.app/")));
+assert.ok([...db.videos.values()].every(row => row.metadata_json && row.embed_url?.startsWith("https://adultembed.com/player/embed/")));
 
 // Client regression guards: route generation and cancellation are explicit in the shipped app.
 const { readFile } = await import("node:fs/promises");
@@ -141,7 +141,7 @@ assert.match(appSource, /routeVersion/);
 assert.match(appSource, /if \(!current\(ctx\)\) return/);
 assert.match(appSource, /Playback is disabled until this provider link has been verified/);
 assert.match(appSource, /No videos currently pass the source-link and content-quality checks/);
-assert.doesNotMatch(appSource, /h\("iframe"/ , "quarantine mode must not load third-party video players");
+assert.match(appSource, /https:\/\/adultembed\.com\/player\/embed\//, "only the official AdultEmbed player may be embedded");\nassert.match(appSource, /sandbox: "allow-scripts allow-same-origin allow-presentation"/, "player must block popups and top-level navigation");\nassert.match(appSource, /status\?\.active !== true/, "player must be gated by a live provider status check");
 for (const field of ["aliases", "age", "birthplace", "ethnicity", "hair", "eyes", "height", "weight", "measurements"]) {
   assert.ok(appSource.includes(`["${field}"`), `performer profile should render documented field ${field}`);
 }
