@@ -47,11 +47,38 @@
     h("b", {}, item.title || "Untitled"),
     h("small", { class: "mu" }, [item.studio?.name, item.views ? `${Number(item.views).toLocaleString()} views` : ""].filter(Boolean).join(" · ")));
 
-  // Temporary fail-closed mode: keep the public catalogue and all third-party
-  // player/thumbnail navigation disabled until provider records are reviewed.
+  // Render only records returned by the filtered D1 catalogue. Do not load
+  // third-party thumbnails or players until their source URLs are independently reviewed.
   function renderVideoResults(box, data) {
-    box.replaceChildren(h("p", { class: "mu" },
-      "The video catalogue is temporarily unavailable while source links and content quality are being checked. Please check back later."));
+    const items = Array.isArray(data?.results) ? data.results : [];
+    if (!items.length) {
+      box.replaceChildren(h("p", { class: "mu" },
+        "No videos currently pass the source-link and content-quality checks. The catalogue will appear here as records are approved."));
+      return;
+    }
+    const cards = items.map(item => {
+      const details = [
+        item.duration || "",
+        item.views ? `${Number(item.views).toLocaleString()} views` : "",
+        item.orientation || "",
+        item.content_type || ""
+      ].filter(Boolean);
+      const studio = item.studio?.name || "";
+      const performers = Array.isArray(item.performers)
+        ? item.performers.map(person => person?.name).filter(Boolean).slice(0, 3).join(", ")
+        : "";
+      return h("article", { class: "video-card" },
+        h("h3", {}, item.title || "Untitled video"),
+        details.length ? h("p", { class: "mu" }, details.join(" · ")) : null,
+        studio ? h("p", { class: "mu" }, `Studio: ${studio}`) : null,
+        performers ? h("p", { class: "mu" }, `Performers: ${performers}`) : null,
+        h("p", { class: "mu" }, "Playback is disabled until this provider link has been verified.")
+      );
+    });
+    box.replaceChildren(
+      h("p", { class: "mu" }, `${Number(data.total || items.length).toLocaleString()} reviewed catalogue records`),
+      ...cards
+    );
   }
 
   function section(ctx, title, path, query = {}, onLoaded = null) {
