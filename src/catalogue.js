@@ -125,12 +125,12 @@ export async function recentSyncRuns(db, limit = 20) {
 }
 
 export async function sitemapVideoUrls(db, offset = 0, limit = 10000) {
-  const rows = await db.prepare("SELECT provider_id, slug FROM videos WHERE is_active=1 ORDER BY COALESCE(v.published_at, v.first_seen_at) DESC LIMIT ? OFFSET ?")
+  const rows = await db.prepare(`SELECT v.provider_id, v.slug FROM videos v WHERE v.is_active=1 AND ${publicSafetySql} ORDER BY COALESCE(v.published_at, v.first_seen_at) DESC LIMIT ? OFFSET ?`)
     .bind(Math.min(10000, Math.max(1, limit)), Math.max(0, offset)).all();
   return rows?.results || [];
 }
 
 export async function activeVideoCount(db) {
-  const r = await db.prepare("SELECT COUNT(*) AS total FROM videos v WHERE v.is_active=1 AND ${publicSafetySql}").first();
+  const r = await db.prepare(`SELECT COUNT(*) AS total FROM videos v WHERE v.is_active=1 AND ${publicSafetySql}`).first();
   return Number(r?.total || 0);
 }
