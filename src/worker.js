@@ -3,7 +3,7 @@ import { getStoredVideo, listStoredVideos, listStoredTaxonomy, catalogueStats, r
 import { runCatalogueSync } from "./sync.js";
 
 const MEDIA_ORIGINS = HOSTS.map(host => `https://${host}`).join(" ");
-const CSP = `default-src 'self'; img-src 'self' data: ${MEDIA_ORIGINS}; frame-src ${MEDIA_ORIGINS}; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`;
+const CSP = `default-src 'self'; img-src 'self' data: ${MEDIA_ORIGINS}; frame-src https://adultembed.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`;
 const PAGE = /^\/(?:$|(?:search|new|categories|tags|performers|studios|stores|terms|privacy|removal)$|(?:video|category|tag|performer|studio)\/[a-z0-9-]+)$/;
 const ADMIN_COOKIE = "__Host-pornigo-admin";
 const ADMIN_TTL_SECONDS = 8 * 60 * 60;
