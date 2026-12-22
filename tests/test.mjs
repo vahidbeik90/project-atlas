@@ -139,7 +139,9 @@ assert.match(appSource, /routeController\.abort\(\)/);
 assert.match(appSource, /if \(suggestionController\) suggestionController\.abort\(\)/);
 assert.match(appSource, /routeVersion/);
 assert.match(appSource, /if \(!current\(ctx\)\) return/);
-assert.match(appSource, /__PORNIGO_BOOTSTRAP__/);
+assert.match(appSource, /Video temporarily unavailable/);
+assert.match(appSource, /source links and content quality are being checked/);
+assert.doesNotMatch(appSource, /h\("iframe"/ , "quarantine mode must not load third-party video players");
 for (const field of ["aliases", "age", "birthplace", "ethnicity", "hair", "eyes", "height", "weight", "measurements"]) {
   assert.ok(appSource.includes(`["${field}"`), `performer profile should render documented field ${field}`);
 }

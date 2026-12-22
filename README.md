@@ -146,3 +146,8 @@ The automated suite uses mocked provider and D1 fixtures. It covers parameter al
 - A backend email/report submission queue; reporting uses a server-configured `mailto:` link.
 - Strong age verification. The existing click-through gate is not sufficient as a legal age-assurance system.
 - Verified live playback and live Cloudflare deployment; neither is claimed as tested in this deliverable.
+
+
+## Temporary public safety quarantine
+
+The current public frontend is intentionally in fail-closed quarantine mode. Video result lists are hidden and direct video pages do not load provider players, thumbnails, or third-party video URLs. This is a temporary measure because the current live catalogue/player behavior has not been verified. It does not delete or modify any D1 records and does not stop the admin dashboard or synchronization jobs. Do not re-enable public video rendering until representative API records and player behavior have been independently checked, and any provider-required advertising remains intact.

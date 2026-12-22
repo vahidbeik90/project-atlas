@@ -47,9 +47,11 @@
     h("b", {}, item.title || "Untitled"),
     h("small", { class: "mu" }, [item.studio?.name, item.views ? `${Number(item.views).toLocaleString()} views` : ""].filter(Boolean).join(" · ")));
 
+  // Temporary fail-closed mode: keep the public catalogue and all third-party
+  // player/thumbnail navigation disabled until provider records are reviewed.
   function renderVideoResults(box, data) {
-    const items = Array.isArray(data.results) ? data.results : [];
-    box.replaceChildren(...(items.length ? items.map(card) : [h("p", { class: "mu" }, "No videos found. Try fewer filters.")]));
+    box.replaceChildren(h("p", { class: "mu" },
+      "The video catalogue is temporarily unavailable while source links and content quality are being checked. Please check back later."));
   }
 
   function section(ctx, title, path, query = {}, onLoaded = null) {
@@ -125,27 +127,13 @@
   }
 
   async function watch(ctx, id) {
-    let item = null;
-    const initial = window.__PORNIGO_BOOTSTRAP__;
-    if (initial && Number(initial.id) === Number(id) && initial.video) item = initial.video;
-    if (!item) item = await api(`/videos/${id}`, {}, ctx.signal);
     if (!current(ctx)) return;
-    document.title = `${item.title || "Video"} | Pornigo`;
-    const player = safeMedia(item.player_url);
+    document.title = "Video temporarily unavailable | Pornigo";
     ctx.view.append(
-      player ? h("iframe", { src: player, title: item.title || "Video player", allow: "autoplay; fullscreen; encrypted-media", allowfullscreen: true, loading: "eager", referrerpolicy: "strict-origin-when-cross-origin" }) : h("p", { class: "mu" }, "No player is available for this video."),
-      h("h1", {}, item.title || "Untitled"),
-      h("p", { class: "mu" }, item.duration || ""),
-      h("p", {}, item.description || ""),
-      taxonomyLinks("performers", item.performers),
-      taxonomyLinks("studios", item.studio ? [item.studio] : []),
-      taxonomyLinks("categories", item.categories),
-      h("div", { class: "chips" }, (item.tags || []).map(tag => h("a", { href: `/tag/${slug(tag)}` }, tag))),
-      h("p", {}, "Source: AdultEmbed. ", reportLink(item)),
-      section(ctx, "Related videos", `/videos/${id}/related`, { limit: 12 })
+      h("h1", {}, "Video temporarily unavailable"),
+      h("p", { class: "mu" }, "This video is temporarily hidden while we verify the provider source and player links. No external player or advertising page will be opened."),
+      h("p", {}, h("a", { href: "/new" }, "Return to New Videos"))
     );
-    if (item.performers?.[0]) ctx.view.append(section(ctx, `More with ${item.performers[0].name}`, "/search", { performers: item.performers[0].slug, per_page: 8 }));
-    if (item.studio) ctx.view.append(section(ctx, `More from ${item.studio.name}`, "/search", { studios: item.studio.slug, per_page: 8 }));
   }
 
   const profileFields = [
