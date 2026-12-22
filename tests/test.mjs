@@ -139,8 +139,8 @@ assert.match(appSource, /routeController\.abort\(\)/);
 assert.match(appSource, /if \(suggestionController\) suggestionController\.abort\(\)/);
 assert.match(appSource, /routeVersion/);
 assert.match(appSource, /if \(!current\(ctx\)\) return/);
-assert.match(appSource, /Video temporarily unavailable/);
-assert.match(appSource, /source links and content quality are being checked/);
+assert.match(appSource, /Playback is disabled until this provider link has been verified/);
+assert.match(appSource, /No videos currently pass the source-link and content-quality checks/);
 assert.doesNotMatch(appSource, /h\("iframe"/ , "quarantine mode must not load third-party video players");
 for (const field of ["aliases", "age", "birthplace", "ethnicity", "hair", "eyes", "height", "weight", "measurements"]) {
   assert.ok(appSource.includes(`["${field}"`), `performer profile should render documented field ${field}`);
