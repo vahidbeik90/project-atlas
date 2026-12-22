@@ -3,6 +3,7 @@ name: Pornigo tests
 on:
   push:
     branches:
+      - main
       - fix/catalogue-taxonomy-filters
   pull_request:
     branches:
