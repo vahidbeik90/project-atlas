@@ -137,8 +137,8 @@ function videoSlug(value) {
 async function getVideoForPage(env, id, origin) {
   if (env.DB) {
     const stored = await getStoredVideo(env.DB, id);
-    if (stored?.inactive) return { status: 404, video: null };
-    if (stored) return { status: 200, video: stored };
+    if (!stored || stored.inactive) return { status: 404, video: null };
+    return { status: 200, video: stored };
   }
   const result = await adultembed(`/videos/${id}`, new URLSearchParams(), origin, env);
   return { status: result.status, video: result.status === 200 ? result.body : null };
@@ -233,8 +233,8 @@ async function publicApi(request, env, url) {
   const videoMatch = path.match(/^\/videos\/(\d{1,12})$/);
   if (videoMatch && env.DB) {
     const stored = await getStoredVideo(env.DB, videoMatch[1]);
-    if (stored?.inactive) return jsonResponse({ error: "Not available" }, 404);
-    if (stored) return jsonResponse(stored);
+    if (!stored || stored.inactive) return jsonResponse({ error: "Not available" }, 404);
+    return jsonResponse(stored);
   }
   return proxyResponse(await adultembed(path, url.searchParams, url.origin, env));
 }
@@ -246,17 +246,6 @@ export default {
     if (path === "/admin" || path === "/admin/") {
       const response = await asset(env, url.origin, "/admin.html");
       return new Response(response.body, { status: response.status, headers: htmlHeaders() });
-    }
-    // Temporary, non-secret diagnostic: reports presence/length only, never values.
-    if (path === "/api/diagnostics/admin-config" && request.method === "GET") {
-      const password = typeof env.ADMIN_PASSWORD === "string" ? env.ADMIN_PASSWORD : "";
-      const session = typeof env.ADMIN_SESSION_SECRET === "string" ? env.ADMIN_SESSION_SECRET : "";
-      return jsonResponse({
-        admin_password_present: password.length > 0,
-        admin_session_secret_present: session.length > 0,
-        admin_session_secret_length_ok: session.length >= 32,
-        admin_login_configured: password.length > 0 && session.length >= 32
-      });
     }
     if (path.startsWith("/api/admin/")) return adminApi(request, env, url, ctx);
     if (path.startsWith("/api/")) return publicApi(request, env, url);
