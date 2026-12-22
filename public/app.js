@@ -25,7 +25,7 @@
   const safeMedia = value => {
     try {
       const u = new URL(value);
-      return u.protocol === "https:" && ["adultembed.com", "pornalizer.app"].includes(u.hostname) && !u.username && !u.password && !u.port ? u.href : null;
+      return u.protocol === "https:" && ["adultembed.com"].includes(u.hostname) && !u.username && !u.password && !u.port ? u.href : null;
     } catch { return null; }
   };
   const current = ctx => ctx.version === routeVersion && !ctx.signal.aborted && ctx.view.isConnected;
@@ -47,8 +47,7 @@
     h("b", {}, item.title || "Untitled"),
     h("small", { class: "mu" }, [item.studio?.name, item.views ? `${Number(item.views).toLocaleString()} views` : ""].filter(Boolean).join(" · ")));
 
-  // Render only records returned by the filtered D1 catalogue. Do not load
-  // third-party thumbnails or players until their source URLs are independently reviewed.
+  // Cards use only the official AdultEmbed thumbnail host. Playback is loaded on demand.
   function renderVideoResults(box, data) {
     const items = Array.isArray(data?.results) ? data.results : [];
     if (!items.length) {
@@ -57,26 +56,17 @@
       return;
     }
     const cards = items.map(item => {
+      const link = card(item);
       const details = [
-        item.duration || "",
-        item.views ? `${Number(item.views).toLocaleString()} views` : "",
         item.orientation || "",
-        item.content_type || ""
+        item.content_type || "",
+        item.performers?.slice?.(0, 3).map(person => person?.name).filter(Boolean).join(", ") || ""
       ].filter(Boolean);
-      const studio = item.studio?.name || "";
-      const performers = Array.isArray(item.performers)
-        ? item.performers.map(person => person?.name).filter(Boolean).slice(0, 3).join(", ")
-        : "";
-      return h("article", { class: "video-card" },
-        h("h3", {}, item.title || "Untitled video"),
-        details.length ? h("p", { class: "mu" }, details.join(" · ")) : null,
-        studio ? h("p", { class: "mu" }, `Studio: ${studio}`) : null,
-        performers ? h("p", { class: "mu" }, `Performers: ${performers}`) : null,
-        h("p", { class: "mu" }, "Playback is disabled until this provider link has been verified.")
-      );
+      if (details.length) link.append(h("small", { class: "mu" }, details.join(" · ")));
+      return link;
     });
     box.replaceChildren(
-      h("p", { class: "mu" }, `${Number(data.total || items.length).toLocaleString()} reviewed catalogue records`),
+      h("p", { class: "mu" }, `${Number(data.total || items.length).toLocaleString()} catalogue records`),
       ...cards
     );
   }
@@ -155,12 +145,49 @@
 
   async function watch(ctx, id) {
     if (!current(ctx)) return;
-    document.title = "Video temporarily unavailable | Pornigo";
-    ctx.view.append(
-      h("h1", {}, "Video temporarily unavailable"),
-      h("p", { class: "mu" }, "This video is temporarily hidden while we verify the provider source and player links. No external player or advertising page will be opened."),
-      h("p", {}, h("a", { href: "/new" }, "Return to New Videos"))
-    );
+    const record = window.__PORNIGO_BOOTSTRAP__?.video || {};
+    const title = record.title || "Video";
+    document.title = `${title} | Pornigo`;
+    ctx.view.append(h("h1", {}, title), h("p", { class: "mu" }, "Checking whether this video is still available…"));
+    try {
+      const status = await api(`/videos/${id}/status`, {}, ctx.signal);
+      if (!current(ctx)) return;
+      if (status?.active !== true) throw new Error("This video is currently unavailable at its source.");
+      const play = h("button", { type: "button", class: "primary" }, "Play video");
+      const playerBox = h("div", { class: "player-frame" });
+      play.addEventListener("click", () => {
+        if (!current(ctx) || playerBox.childElementCount) return;
+        const frame = h("iframe", {
+          src: `https://adultembed.com/player/embed/${Number(id)}/`,
+          title,
+          loading: "eager",
+          allow: "autoplay; fullscreen; encrypted-media; picture-in-picture",
+          allowfullscreen: true,
+          referrerpolicy: "strict-origin-when-cross-origin",
+          sandbox: "allow-scripts allow-same-origin allow-presentation",
+          style: "display:block;width:100%;aspect-ratio:16/9;border:0;background:#000"
+        });
+        playerBox.replaceChildren(frame);
+        play.remove();
+      });
+      const report = reportLink(id, title);
+      ctx.view.replaceChildren(
+        h("h1", {}, title),
+        h("p", { class: "mu" }, [record.duration || "", record.studio?.name || ""].filter(Boolean).join(" · ")),
+        h("p", {}, "The official AdultEmbed player loads only after you press Play. Pop-up windows and top-level navigation are blocked inside the player frame."),
+        play,
+        playerBox,
+        report
+      );
+    } catch (error) {
+      if (!current(ctx) || error.name === "AbortError") return;
+      ctx.view.replaceChildren(
+        h("h1", {}, title),
+        h("p", { class: "mu" }, error.message || "This video could not be verified and will not be played."),
+        h("p", {}, h("a", { href: "/new" }, "Return to New Videos")),
+        reportLink(id, title)
+      );
+    }
   }
 
   const profileFields = [
