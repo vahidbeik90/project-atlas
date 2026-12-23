@@ -31,6 +31,33 @@ const durationLabel = seconds => {
   return h ? `${h}:${String(m).padStart(2,"0")}:${String(s).padStart(2,"0")}` : `${m}:${String(s).padStart(2,"0")}`;
 };
 
+const KNOWN_SOURCE_LABELS = {
+  "tube.perverzija.com": "Perverzija",
+  "faphouse.com": "FapHouse",
+  "onlyfans.com": "OnlyFans",
+  "fansly.com": "Fansly",
+  "instagram.com": "Instagram",
+  "x.com": "X",
+  "twitter.com": "X",
+  "pornhub.com": "Pornhub",
+  "xvideos.com": "XVideos",
+  "eporner.com": "EPorner",
+  "01tube.com": "01Tube"
+};
+function sourceSiteLabel(value, type) {
+  if (type === "database") return "Perverzija DB";
+  if (type === "watch") return "Perverzija";
+  try {
+    const host = new URL(value).hostname.toLowerCase().replace(/^www\\./, "");
+    if (KNOWN_SOURCE_LABELS[host]) return KNOWN_SOURCE_LABELS[host];
+    const domain = host.replace(/^(site-[a-z0-9-]+|tube|cdn)\\./, "").split(".").slice(-2).join(".");
+    const brand = domain.split(".")[0] || host;
+    return brand.replace(/[-_]+/g, " ").replace(/\\b[a-z]/g, letter => letter.toUpperCase());
+  } catch {
+    return "Original source";
+  }
+}
+
 export function normalizeScene(raw) {
   if (!raw || typeof raw !== "object" || !Number.isSafeInteger(Number(raw.id)) || Number(raw.id) <= 0) return null;
   const urls = raw.urls && typeof raw.urls === "object" ? raw.urls : {};
@@ -72,6 +99,7 @@ export function normalizeScene(raw) {
     views: null,
     source_url: sourceUrl,
     source_link_type: watchUrl ? "watch" : officialUrl ? "official" : "database",
+    source_site: sourceSiteLabel(sourceUrl, watchUrl ? "watch" : officialUrl ? "official" : "database"),
     source_page_url: databasePageUrl,
     official_url: officialUrl,
     attribution_url: ATTRIBUTION_URL
