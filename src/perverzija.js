@@ -233,23 +233,74 @@ async function request(path, params = new URLSearchParams()) {
 // attach a broad/wrong tag to a scene. Require a second, independent signal
 // from the actual scene title or another, more specific tag.
 const CATEGORY_EVIDENCE = Object.freeze({
-  solo: ["solo", "solo sex", "solo play", "solo female", "solo male"],
-  oral: ["oral", "oral sex", "blowjob", "blow job", "deepthroat", "deep throat", "fellatio", "cunnilingus", "rimming", "sixty nine", "69"],
-  blowjob: ["blowjob", "blow job", "bj", "deepthroat", "deep throat", "fellatio", "cock sucking", "sucking cock"],
-  anal: ["anal", "anal sex", "anal penetration", "anal fucking", "anal fuck", "ass fucking", "assfucking", "butt fucking", "buttfuck", "pegging"],
-  lesbian: ["lesbian", "girl on girl", "girls on girls", "female female", "women with women", "f f", "girl girl"],
-  bdsm: ["bdsm", "bondage", "sadism", "masochism", "domination", "submission", "spanking", "whipping", "restraints", "femdom", "maledom"],
-  masturbation: ["masturbation", "masturbating", "masturbate", "self pleasure", "solo masturbation", "female masturbation", "male masturbation"],
-  "rough-sex": ["rough sex", "rough", "hard sex", "aggressive sex", "pounding"],
-  handjob: ["handjob", "hand job", "hand stimulation", "manual stimulation", "jerking off", "wanking"],
-  footjob: ["footjob", "foot job", "feet job"],
-  threesome: ["threesome", "threeway", "three way", "3some", "mmf", "mfm", "ffm", "fmf"],
-  "group-sex": ["group sex", "orgy", "gangbang", "gang bang", "bukkake", "multiple partners"],
-  interracial: ["interracial", "inter racial", "mixed race"],
-  cosplay: ["cosplay", "costume play", "cosplay roleplay"],
-  outdoor: ["outdoor", "outdoors", "public sex", "outside sex", "beach sex", "car sex", "poolside sex"],
-  fetish: ["fetish", "fetish play", "foot fetish", "latex fetish", "leather fetish", "shoe fetish", "stocking fetish"],
-  "toys": ["sex toys", "sex toy", "toy play", "toy use", "vibrator", "dildo", "strap on", "butt plug", "anal toy", "fuck machine"]
+  solo: {
+    title: ["solo", "solo sex", "solo play"],
+    tags: ["solo play", "solo female", "solo male", "solo masturbation"]
+  },
+  oral: {
+    title: ["oral", "oral sex", "blowjob", "blow job", "deepthroat", "deep throat", "fellatio", "cunnilingus", "rimming"],
+    tags: ["blowjob", "blow job", "deepthroat", "deep throat", "fellatio", "cunnilingus", "rimming", "sixty nine"]
+  },
+  blowjob: {
+    title: ["blowjob", "blow job", "bj", "deepthroat", "deep throat", "fellatio", "cock sucking", "sucking cock"],
+    tags: ["blow job", "bj", "deepthroat", "deep throat", "fellatio", "cock sucking", "sucking cock"]
+  },
+  anal: {
+    title: ["anal", "anal sex", "anal penetration", "anal fucking", "anal fuck", "ass fucking", "assfucking", "butt fucking", "buttfuck", "pegging"],
+    tags: ["anal sex", "anal penetration", "anal fucking", "anal fuck", "ass fucking", "assfucking", "butt fucking", "buttfuck", "pegging"]
+  },
+  lesbian: {
+    title: ["lesbian", "girl on girl", "girls on girls", "female female", "women with women", "f f", "girl girl"],
+    tags: ["girl on girl", "girls on girls", "female female", "women with women", "f f", "girl girl", "lesbian sex"]
+  },
+  bdsm: {
+    title: ["bdsm", "bondage", "sadism", "masochism", "domination", "submission", "spanking", "whipping", "femdom", "maledom"],
+    tags: ["bondage", "sadism", "masochism", "domination", "submission", "spanking", "whipping", "restraints", "femdom", "maledom"]
+  },
+  masturbation: {
+    title: ["masturbation", "masturbating", "masturbate", "self pleasure"],
+    tags: ["masturbating", "masturbate", "self pleasure", "solo masturbation", "female masturbation", "male masturbation", "mutual masturbation"]
+  },
+  "rough-sex": {
+    title: ["rough sex", "rough", "hard sex", "aggressive sex"],
+    tags: ["rough sex", "rough play", "hard sex", "aggressive sex", "pounding"]
+  },
+  handjob: {
+    title: ["handjob", "hand job", "hand stimulation", "manual stimulation"],
+    tags: ["hand job", "hand stimulation", "manual stimulation", "jerking off", "wanking"]
+  },
+  footjob: {
+    title: ["footjob", "foot job", "feet job"],
+    tags: ["foot job", "feet job"]
+  },
+  threesome: {
+    title: ["threesome", "threeway", "three way", "3some", "mmf", "mfm", "ffm", "fmf"],
+    tags: ["threeway", "three way", "3some", "mmf", "mfm", "ffm", "fmf"]
+  },
+  "group-sex": {
+    title: ["group sex", "orgy", "gangbang", "gang bang", "bukkake", "multiple partners"],
+    tags: ["group sex", "orgy", "gangbang", "gang bang", "bukkake", "multiple partners"]
+  },
+  interracial: {
+    title: ["interracial", "inter racial", "mixed race"],
+    tags: ["inter racial", "mixed race"]
+  },
+  cosplay: {
+    title: ["cosplay", "costume play"],
+    tags: ["costume play", "cosplay roleplay"]
+  },
+  outdoor: {
+    title: ["outdoor", "outdoors", "public sex", "outside sex", "beach sex", "car sex", "poolside sex"],
+    tags: ["outdoors", "public sex", "outside sex", "beach sex", "car sex", "poolside sex"]
+  },
+  fetish: {
+    title: ["fetish", "fetish play", "foot fetish", "latex fetish", "leather fetish", "shoe fetish", "stocking fetish"],
+    tags: ["fetish play", "foot fetish", "latex fetish", "leather fetish", "shoe fetish", "stocking fetish"]
+  },
+  toys: {
+    title: ["sex toys", "sex toy", "toy play", "vibrator", "dildo", "strap on", "butt plug", "anal toy", "fuck machine"],
+    tags: ["sex toys", "sex toy", "toy play", "toy use", "vibrator", "dildo", "strap on", "butt plug", "anal toy", "fuck machine"]
+  }
 });
 const normalizeCategoryText = value => String(value || "").toLowerCase()
   .replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim();
@@ -264,15 +315,15 @@ function matchesCategory(raw, categorySlug) {
   const evidence = CATEGORY_EVIDENCE[categorySlug];
   if (!evidence) return false;
 
-  // Do not count the canonical category tag itself as proof. It is the field
-  // that may be misclassified upstream and therefore cannot validate itself.
+  // A source category tag is necessary but cannot validate itself. Require
+  // another signal from the scene's own title or a more specific secondary tag.
   const canonicalTag = CATEGORY_TAGS[categorySlug] || categorySlug;
   const independentTags = (Array.isArray(raw?.tags) ? raw.tags : [])
     .filter(tag => tag?.slug !== canonicalTag && tag?.slug !== categorySlug)
     .flatMap(tag => [tag?.slug, tag?.name])
     .filter(Boolean);
   const sceneTitle = raw?.scene_title || raw?.title || "";
-  if (!hasCategoryTerm([sceneTitle, ...independentTags], evidence)) return false;
+  if (!hasCategoryTerm([sceneTitle], evidence.title) && !hasCategoryTerm(independentTags, evidence.tags)) return false;
 
   const cast = Array.isArray(raw?.performers) ? raw.performers : [];
   if (categorySlug === "solo" && cast.length !== 1) return false;
