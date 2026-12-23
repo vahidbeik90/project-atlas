@@ -79,12 +79,12 @@
       item.duration ? h("span", { class: "duration" }, item.duration) : null,
       h("span", { class: "preview-label" }, preview ? "PREVIEW" : poster ? "COVER" : "NO COVER")
     );
-    const destination = safeSourceUrl(item.source_url) || `/video/${item.id}-${slug(item.title)}`;
-    const link = h("a", { class: "card", href: destination, rel: "nofollow noopener noreferrer", "aria-label": `${sourceAction}: ${item.title || "scene"}` },
+    const destination = `/video/${String(item.id).replace(/^pvdb-/, "")}-${slug(item.title)}`;
+    const link = h("a", { class: "card", href: destination, "aria-label": `Open Pornigo details: ${item.title || "scene"}` },
       media,
       h("b", {}, item.title || "Untitled"),
       h("div", { class: "card-meta" },
-        h("span", { class: "card-source" }, sourceName),
+        h("span", { class: "card-source" }, item.source_site || sourceName),
         relativeDate(item.last_updated || item.published_at) ? h("time", { class: "card-date", datetime: item.last_updated || item.published_at }, relativeDate(item.last_updated || item.published_at)) : null
       ),
       h("small", { class: "card-submeta" }, [item.studio?.name || item.network?.name || "", item.duration || ""].filter(Boolean).join(" · "))
@@ -261,6 +261,70 @@
     ctx.view.append(h("h1", {}, type[0].toUpperCase() + type.slice(1)), data.results?.length ? taxonomyLinks(type, data.results) : h("p", { class: "mu" }, "Nothing found."), pager(query, data));
   }
 
+
+  async function videoPage(ctx, rawId) {
+    const id = String(rawId || "").split("-")[0].replace(/^pvdb-/, "");
+    if (!/^\\d{1,12}$/.test(id)) throw new Error("Invalid video.");
+    const scene = await api(`/scene/${id}`, {}, ctx.signal);
+    if (!current(ctx)) return;
+    const poster = safeMedia(scene.thumbnail);
+    const source = safeSourceUrl(scene.source_url);
+    const sourceLabel = scene.source_site || "Original source";
+    const sourceAction = scene.source_link_type === "database" ? "View source record" : scene.source_link_type === "official" ? "Watch on official site" : "Watch at original site";
+    const player = h("section", { class: "detail-player" },
+      poster ? h("img", { class: "detail-poster", src: poster, alt: scene.title || "Video cover", loading: "eager" }) :
+        h("div", { class: "detail-poster detail-poster-empty" }, h("strong", {}, scene.title || "Video"), h("span", {}, "Original cover not supplied by source")),
+      h("div", { class: "detail-player-action" },
+        h("span", { class: "watch-kicker" }, "ORIGINAL SOURCE"),
+        h("p", {}, `This listing stays on Pornigo. Playback is provided by ${sourceLabel}.`),
+        source ? h("a", { class: "watch-button", href: source, target: "_blank", rel: "nofollow noopener noreferrer" }, sourceAction) : h("p", { class: "mu" }, "No playable source link is available.")
+      )
+    );
+    const performers = Array.isArray(scene.performers) ? scene.performers : [];
+    const tags = Array.isArray(scene.tags) ? scene.tags : [];
+    const tagSlugs = Array.isArray(scene.tag_slugs) ? scene.tag_slugs : [];
+    const tagLinks = tags.map((tag, i) => {
+      const label = typeof tag === "string" ? tag : tag?.name;
+      const tagSlug = typeof tag === "object" ? tag.slug : tagSlugs[i];
+      return label && tagSlug ? h("a", { href: `/tag/${tagSlug}` }, label) : null;
+    }).filter(Boolean);
+    const performerLinks = performers.map(person => person?.name && person?.slug
+      ? h("a", { href: `/performer/${person.slug}` }, person.name) : null).filter(Boolean);
+    const studio = scene.studio?.name && scene.studio?.slug
+      ? h("a", { href: `/studio/${scene.studio.slug}` }, scene.studio.name) : null;
+    ctx.view.append(
+      h("a", { class: "detail-back", href: "/" }, "← Browse videos"),
+      h("div", { class: "video-detail" },
+        player,
+        h("section", { class: "detail-info" },
+          h("h1", {}, scene.title || "Untitled video"),
+          h("div", { class: "detail-source" }, "Source: ", sourceLabel, scene.published_at ? ` · ${scene.published_at}` : ""),
+          studio ? h("p", {}, h("b", {}, "Studio: "), studio) : null,
+          performerLinks.length ? h("div", { class: "detail-block" }, h("b", {}, "Performers"), h("div", { class: "chips" }, performerLinks)) : null,
+          tagLinks.length ? h("div", { class: "detail-block" }, h("b", {}, "Tags"), h("div", { class: "chips" }, tagLinks)) : null,
+          h("p", { class: "detail-attribution" }, "Metadata provided by Perverzija DB. The video is not hosted by Pornigo.")
+        )
+      )
+    );
+    const relatedQuery = performers[0]?.slug ? { performers: performers[0].slug, per_page: 8 } :
+      scene.studio?.slug ? { studios: scene.studio.slug, per_page: 8 } : null;
+    if (relatedQuery) ctx.view.append(section(ctx, "Related videos", "/catalogue/videos", relatedQuery));
+    try {
+      const response = await fetch("/catalog.json", { signal: ctx.signal });
+      if (response.ok && current(ctx)) {
+        const stores = await response.json();
+        const eligible = (stores.stores || []).filter(store => store?.affiliate && store?.url);
+        ctx.view.append(h("section", { class: "detail-stores" },
+          h("h2", {}, "Partner stores"),
+          eligible.length ? h("div", { class: "store-grid" }, eligible.map(store => {
+            const url = safeSourceUrl(store.url);
+            return h("div", { class: "store-card" }, h("b", {}, store.name), h("p", {}, store.region || "Available regions"), url ? h("a", { href: url, target: "_blank", rel: "sponsored nofollow noopener" }, "Visit store") : null);
+          })) : h("p", { class: "mu" }, "No verified partner stores are available for this visitor's region yet.")
+        ));
+      }
+    } catch {}
+  }
+
   async function storesPage(ctx) {
     const response = await fetch("/catalog.json", { signal: ctx.signal });
     if (!response.ok) throw new Error("Store catalogue could not be loaded.");
@@ -321,7 +385,7 @@
         if (page === "performer") performerProfile(ctx, arg);
       } else if (["categories", "tags", "performers", "studios"].includes(page)) {
         await taxonomyPage(ctx, page, query);
-      } else if (page === "stores") await storesPage(ctx);
+      } else if (page === "video" && arg) await videoPage(ctx, arg);\n      else if (page === "stores") await storesPage(ctx);
       else if (pages[page]) {
         ctx.view.append(h("h1", {}, pages[page][0]), h("p", {}, pages[page][1]));
         if (page === "removal") {
