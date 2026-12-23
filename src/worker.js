@@ -1,7 +1,7 @@
 import { catalogueStats, recentSyncRuns } from "./catalogue.js";
 import { listScenes as listPerverzijaScenes, listTaxonomy as listPerverzijaTaxonomy, getPerformer as getPerverzijaPerformer } from "./perverzija.js";
 
-const CSP = `default-src 'self'; img-src 'self' data: https://*.perverzija.com; media-src 'self' https://*.perverzija.com; frame-src 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`;
+const CSP = `default-src 'self'; img-src 'self' data: https://*.perverzija.com https://*.kickass.com; media-src 'self' https://*.perverzija.com https://*.kickass.com; frame-src 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`;
 const PAGE = /^\/(?:$|(?:search|new|categories|tags|performers|studios|stores|terms|privacy|removal)$|(?:category|tag|performer|studio)\/[a-z0-9-]+)$/;
 const ADMIN_COOKIE = "__Host-pornigo-admin";
 const ADMIN_TTL_SECONDS = 8 * 60 * 60;
