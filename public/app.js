@@ -48,28 +48,47 @@
     return response.json();
   }
 
+  function relativeDate(value) {
+    if (!value) return "";
+    const date = new Date(`${value}T00:00:00`);
+    if (Number.isNaN(date.getTime())) return "";
+    const days = Math.max(0, Math.floor((Date.now() - date.getTime()) / 86400000));
+    if (days === 0) return "Today";
+    if (days === 1) return "1 day ago";
+    if (days < 30) return `${days} days ago`;
+    const months = Math.floor(days / 30);
+    if (months < 12) return months === 1 ? "1 month ago" : `${months} months ago`;
+    const years = Math.floor(days / 365);
+    return years === 1 ? "1 year ago" : `${years} years ago`;
+  }
+
   const card = item => {
     const preview = safeMedia(item.preview_url);
     const poster = safeMedia(item.thumbnail);
     const sourceType = item.source_link_type || "watch";
-    const sourceLabel = sourceType === "official" ? "Official studio page" : sourceType === "database" ? "Database record" : "Source watch page";
+    const sourceName = item.source_site || (sourceType === "database" ? "Perverzija DB" : sourceType === "official" ? "Official site" : "Perverzija");
+    const sourceAction = sourceType === "official" ? "Open official page" : sourceType === "database" ? "View database record" : "Watch at source";
     const fallbackCover = !poster ? h("div", { class: "cover-fallback" },
       h("span", { class: "cover-kicker" }, "PORNIGO / SCENE"),
-      h("strong", {}, item.studio?.name || item.network?.name || "Scene listing"),
-      h("small", {}, "Cover image unavailable")
+      h("strong", {}, item.studio?.name || item.network?.name || "Scene"),
+      h("small", {}, "Cover unavailable")
     ) : null;
     const media = h("div", { class: "th" },
       poster ? h("img", { src: poster, alt: item.title || "Video thumbnail", loading: "lazy", decoding: "async" }) : fallbackCover,
       preview ? h("video", { class: "card-preview", src: preview, muted: true, playsinline: true, preload: "metadata", loop: true }) : null,
       item.duration ? h("span", { class: "duration" }, item.duration) : null,
-      h("span", { class: "preview-label" }, preview ? "8-SECOND PREVIEW" : poster ? "COVER IMAGE" : "NO COVER")
+      h("span", { class: "preview-label" }, preview ? "PREVIEW" : poster ? "COVER" : "NO COVER")
     );
     const destination = safeSourceUrl(item.source_url) || `/video/${item.id}-${slug(item.title)}`;
-    const actionLabel = sourceType === "official" ? "Open official studio page for" : sourceType === "database" ? "View source database record for" : "Watch";
-    const link = h("a", { class: "card", href: destination, rel: "nofollow noopener noreferrer", "aria-label": `${actionLabel} ${item.title || "scene"}` },
+    const link = h("a", { class: "card", href: destination, rel: "nofollow noopener noreferrer", "aria-label": `${sourceAction}: ${item.title || "scene"}` },
       media,
       h("b", {}, item.title || "Untitled"),
-      h("small", { class: "mu" }, [item.provider_label || item.provider || "Source", item.studio?.name, sourceLabel, item.duration || ""].filter(Boolean).join(" · ")));
+      h("div", { class: "card-meta" },
+        h("span", { class: "card-source" }, sourceName),
+        relativeDate(item.last_updated || item.published_at) ? h("time", { class: "card-date", datetime: item.last_updated || item.published_at }, relativeDate(item.last_updated || item.published_at)) : null
+      ),
+      h("small", { class: "card-submeta" }, [item.studio?.name || item.network?.name || "", item.duration || ""].filter(Boolean).join(" · "))
+    );
     if (preview) {
       const video = media.querySelector("video");
       let previewTimer = null;
@@ -91,7 +110,6 @@
     }
     return link;
   };
-
   // Source previews are shown only when the provider supplies a validated preview URL.
   function renderVideoResults(box, data) {
     const items = Array.isArray(data?.results) ? data.results : [];
@@ -100,16 +118,7 @@
         "No matching scenes were returned by the source. Try another search or filter."));
       return;
     }
-    const cards = items.map(item => {
-      const link = card(item);
-      const details = [
-        item.orientation || "",
-        item.content_type || "",
-        item.performers?.slice?.(0, 3).map(person => person?.name).filter(Boolean).join(", ") || ""
-      ].filter(Boolean);
-      if (details.length) link.append(h("small", { class: "mu" }, details.join(" · ")));
-      return link;
-    });
+    const cards = items.map(item => card(item));
     box.replaceChildren(
       h("p", { class: "mu" }, `${Number(data.total || items.length).toLocaleString()} catalogue records`),
       ...cards
