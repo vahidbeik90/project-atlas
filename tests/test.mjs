@@ -366,6 +366,10 @@ assert.ok(!appSource.includes("Watch on official site") && !appSource.includes("
 assert.ok(appSource.includes("history.pushState({ pornigoRoute: true, scrollY: 0 }, \"\", target.pathname + target.search + target.hash)"), "new SPA routes should start at the top while preserving prior history scroll");
 assert.ok(appSource.includes("history.replaceState({ ...(history.state || {}), scrollY: window.scrollY }, \"\", location.href)"), "SPA navigation must save the scroll position for browser Back");
 assert.ok(appSource.includes('history.scrollRestoration = "manual"'), "the app must control restoration after the category grid is rebuilt");
+assert.ok(appSource.includes("pendingScrollRestoreY"), "scroll saving must not overwrite the destination history entry while restoration is pending");
+assert.ok(appSource.includes("await document.fonts?.ready"), "scroll restoration should wait for fonts before positioning");
+assert.ok(appSource.includes("relevantImages.map"), "scroll restoration should wait for images around the previous viewport");
+assert.ok(appSource.includes("stableFrames >= 3"), "scroll restoration should repeat until asynchronously loaded content stabilizes");
 assert.ok(appSource.includes("from_category=") && appSource.includes('query.from_category'), "video links must retain the originating category context");
 assert.ok(appSource.includes("`/catalogue/categories/${categorySlug}/videos`"), "related videos must include the originating category");
 assert.ok(appSource.includes('sortControl.value = lengthControl.value ? "duration"'), "length filters should sort shortest-first so 10+ and 30+ do not start with the same long clip");
