@@ -5,6 +5,7 @@
   let routeController = null;
   let suggestionTimer = null;
   let suggestionController = null;
+  try { history.scrollRestoration = "manual"; } catch {}
 
   function h(tag, attrs = {}, ...kids) {
     const el = document.createElement(tag);
@@ -31,6 +32,12 @@
   const safeSourceUrl = value => {
     try { const u = new URL(value); return u.protocol === "https:" && !u.username && !u.password && !u.port ? u.href : null; }
     catch { return null; }
+  };
+  const activeCategoryContext = () => {
+    const fromQuery = new URLSearchParams(location.search).get("from_category");
+    const fromPath = location.pathname.match(/^\\/category\\/([a-z0-9-]{1,100})\\/?$/i)?.[1];
+    const value = fromQuery || fromPath;
+    return value && /^[a-z0-9-]{1,100}$/i.test(value) ? value.toLowerCase() : null;
   };
   const current = ctx => ctx.version === routeVersion && !ctx.signal.aborted && ctx.view.isConnected;
 
@@ -74,7 +81,8 @@
       item.duration ? h("span", { class: "duration" }, item.duration) : null,
       h("span", { class: "preview-label" }, preview ? "PREVIEW" : "COVER")
     );
-    const destination = `/video/${String(item.id).replace(/^pvdb-/, "")}-${slug(item.title)}`;
+    const categoryContext = activeCategoryContext();
+    const destination = `/video/${String(item.id).replace(/^pvdb-/, "")}-${slug(item.title)}${categoryContext ? `?from_category=${encodeURIComponent(categoryContext)}` : ""}`;
     const link = h("a", { class: "card", href: destination, "aria-label": `Open Pornigo details: ${item.title || "scene"}` },
       media,
       h("b", {}, item.title || "Untitled"),
@@ -132,18 +140,20 @@
         if (!current(ctx)) return;
         renderVideoResults(box, data);
         onLoaded?.(data);
+        ctx.restoreScroll?.();
       } catch (error) {
         if (!current(ctx) || error.name === "AbortError") return;
         const retry = h("button", { type: "button" }, "Retry");
         retry.onclick = load;
         box.replaceChildren(h("p", { class: "mu" }, error.message), retry);
+        ctx.restoreScroll?.();
       }
     };
     load();
     return el;
   }
 
-  function loadMoreSection(ctx, title, query = {}, excludedId = null, sharedSeen = new Set()) {
+  function loadMoreSection(ctx, title, query = {}, excludedId = null, sharedSeen = new Set(), path = "/catalogue/videos") {
     const box = h("div", { class: "grid" }, h("p", { class: "mu" }, "Loading videos…"));
     const button = h("button", { class: "load-more", type: "button", hidden: true }, "Load more");
     const el = h("section", { class: "load-more-section" }, h("h2", {}, title), box, button);
@@ -155,7 +165,7 @@
       button.disabled = true;
       button.textContent = "Loading…";
       try {
-        const data = await api("/catalogue/videos", { ...query, page: nextPage, per_page: 36 }, ctx.signal);
+        const data = await api(path, { ...query, page: nextPage, per_page: 36 }, ctx.signal);
         if (!current(ctx)) return;
         const results = Array.isArray(data.results) ? data.results : [];
         const fresh = results.filter(item => {
@@ -245,11 +255,19 @@
       go(`${location.pathname}?${new URLSearchParams(Object.entries(values).filter(([, value]) => value))}`);
     };
     filterForm.addEventListener("submit", applyFilters);
-    // Update results immediately when a filter selection changes.
+    // A selected length filter should show the shortest matching clips first.
+    // That way 10+ and 30+ start at their respective duration thresholds.
+    const lengthControl = filterForm.querySelector('select[name="min_duration"]');
+    const sortControl = filterForm.querySelector('select[name="sort"]');
+    lengthControl.addEventListener("change", () => {
+      sortControl.value = lengthControl.value ? "duration" : (query.sort === "duration" ? "newest" : sortControl.value);
+      applyFilters();
+    });
     filterForm.querySelectorAll("select").forEach(control => {
-      control.addEventListener("change", () => applyFilters());
+      if (control.name !== "min_duration") control.addEventListener("change", () => applyFilters());
     });
     const params = { ...query, ...fixed, per_page: 36 };
+    ctx.deferScrollRestore = true;
     const nav = h("div");
     const list = section(ctx, title || (query.query ? `Results for “${query.query}”` : "Videos"), endpoint, params, data => nav.replaceChildren(pager({ ...query, ...fixed }, data, location.pathname)));
     ctx.view.append(filterForm, list, nav);
@@ -305,7 +323,7 @@
   }
 
 
-  async function videoPage(ctx, rawId) {
+  async function videoPage(ctx, rawId, query = {}) {
     const id = String(rawId || "").split("-")[0].replace(/^pvdb-/, "");
     if (!/^\d{1,12}$/.test(id)) throw new Error("Invalid video.");
     const scene = await api(`/scene/${id}`, {}, ctx.signal);
@@ -358,8 +376,15 @@
     } else if (scene.studio?.slug) {
       ctx.view.append(loadMoreSection(ctx, "More from " + scene.studio.name, { studios: scene.studio.slug }, scene.id, relatedSeen));
     }
-    const primaryTag = tagSlugs[0];
-    if (primaryTag) ctx.view.append(loadMoreSection(ctx, "Similar videos", { tags: primaryTag }, scene.id, relatedSeen));
+    const categorySlug = String(query.from_category || "");
+    if (/^[a-z0-9-]{1,100}$/i.test(categorySlug)) {
+      const categoryName = categorySlug.split("-").map(part => part.charAt(0).toUpperCase() + part.slice(1)).join(" ");
+      ctx.view.append(loadMoreSection(ctx, `More in ${categoryName}`, {}, scene.id, relatedSeen, `/catalogue/categories/${categorySlug}/videos`));
+    } else {
+      const primaryTag = tagSlugs[0];
+      if (primaryTag) ctx.view.append(loadMoreSection(ctx, "Similar videos", { tags: primaryTag }, scene.id, relatedSeen));
+    }
+    ctx.restoreScroll?.();
     try {
       const response = await fetch("/catalog.json", { signal: ctx.signal });
       if (response.ok && current(ctx)) {
@@ -396,13 +421,20 @@
     removal: ["Content removal", "To report a video or request removal, include its page address and explain the reason."]
   };
 
-  async function route() {
+  async function route(restoreScrollY = null) {
     if (routeController) routeController.abort();
     clearTimeout(suggestionTimer);
     if (suggestionController) suggestionController.abort();
     suggestionController = null;
     routeController = new AbortController();
     const ctx = { version: ++routeVersion, signal: routeController.signal, view: h("div") };
+    ctx.restoreScroll = () => {
+      if (restoreScrollY == null || ctx.scrollRestoreScheduled) return;
+      ctx.scrollRestoreScheduled = true;
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (current(ctx)) window.scrollTo(0, Math.max(0, Number(restoreScrollY) || 0));
+      }));
+    };
     root.replaceChildren(ctx.view);
     document.getElementById("sug").replaceChildren();
     document.title = "Pornigo";
@@ -442,7 +474,7 @@
         if (page === "performer") performerProfile(ctx, arg);
       } else if (["categories", "tags", "performers", "studios"].includes(page)) {
         await taxonomyPage(ctx, page, query);
-      } else if (page === "video" && arg) await videoPage(ctx, arg);
+      } else if (page === "video" && arg) await videoPage(ctx, arg, query);
       else if (page === "stores") await storesPage(ctx);
       else if (pages[page]) {
         ctx.view.append(h("h1", {}, pages[page][0]), h("p", {}, pages[page][1]));
@@ -455,6 +487,7 @@
         }
       } else ctx.view.append(h("h1", {}, "Page not found"));
       if (current(ctx)) {
+        if (!ctx.deferScrollRestore) ctx.restoreScroll?.();
         const heading = ctx.view.querySelector("h1,h2");
         if (heading) document.title = `${heading.textContent} | Pornigo`;
       }
@@ -464,10 +497,11 @@
   function go(url) {
     const target = new URL(url, location.href);
     if (target.origin !== location.origin) return;
-    history.pushState({ pornigoRoute: true }, "", target.pathname + target.search + target.hash);
+    history.replaceState({ ...(history.state || {}), scrollY: window.scrollY }, "", location.href);
+    history.pushState({ pornigoRoute: true, scrollY: 0 }, "", target.pathname + target.search + target.hash);
     route();
   }
-  addEventListener("popstate", () => route());
+  addEventListener("popstate", event => route(Number.isFinite(event.state?.scrollY) ? event.state.scrollY : 0));
   addEventListener("click", event => {
     const link = event.target.closest("a");
     if (link && !link.target && link.origin === location.origin && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
