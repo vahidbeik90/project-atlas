@@ -44,13 +44,14 @@ assert.equal(sourceNormalized.duration, "30:49");
 assert.equal(sourceNormalized.tag_slugs[0], "romance");
 assert.equal(normalizeScene({ ...sourceScene, duration: null }).duration_seconds, null, "null durations must remain unknown instead of becoming 0:00");
 assert.equal(normalizeScene({ ...sourceScene, duration: null }).duration, "", "unknown durations must not render as 0:00");
-const databaseOnlyScene = normalizeScene({ ...sourceScene, urls: { watch: null, official: null, page: "https://db.perverzija.com/scene/1611928" } });
-assert.equal(databaseOnlyScene.source_url, "https://db.perverzija.com/scene/1611928", "a database record link is a valid last-resort discovery destination");
-assert.equal(databaseOnlyScene.source_link_type, "database");
-assert.equal(normalizeScene({ ...sourceScene, urls: { watch: null, official: "https://faphouse.com/videos/example" } }).source_url,
-  "https://faphouse.com/videos/example", "official studio pages must be used when a watch URL is unavailable");
-assert.equal(normalizeScene({ ...sourceScene, urls: { watch: null, official: null } }), null,
-  "records without a watch URL or official studio page must be excluded");
+assert.equal(normalizeScene({ ...sourceScene, urls: { watch: null, official: null, page: "https://db.perverzija.com/scene/1611928" } }), null,
+  "database-only records must not appear as playable videos");
+assert.equal(normalizeScene({ ...sourceScene, urls: { watch: null, official: "https://adulttime.com/videos/example" } }), null,
+  "official-only destinations are excluded so paid studio pages are never used as playback fallbacks");
+assert.equal(normalizeScene({ ...sourceScene, cover: null }), null,
+  "scenes without a real source cover must be excluded instead of showing a fake poster");
+assert.equal(normalizeScene({ ...sourceScene, cover: "https://cdn.perverzija.com/covers/scene.webp", urls: { watch: null, official: null } }), null,
+  "scenes without a public watch URL must be excluded");
 assert.equal(normalizeScene({ ...sourceScene, urls: { watch: "javascript:alert(1)" } }), null,
   "unsafe watch URLs must be excluded");
 assert.equal(normalizeScene({ ...sourceScene, cover: "https://cdn.perverzija.com.evil.test/cover.jpg" }).thumbnail, null,
@@ -243,7 +244,8 @@ assert.ok(appSource.includes('if (!/^\\d{1,12}$/.test(id))'), "numeric scene IDs
 assert.ok(appSource.includes('control.addEventListener("change", () => applyFilters())'), "catalogue filters must auto-apply when a selection changes");
 assert.ok(appSource.includes("section-more"), "homepage catalogue sections should link to their full listings");
 assert.ok(appSource.includes('const destination = `/video/'), "discovery cards must open the Pornigo scene detail page first");
-assert.ok(appSource.includes('href: source, target: "_blank"'), "scene detail pages must refer out to the original source only after the visitor opens the detail page");
+assert.ok(appSource.includes('onClick: event => { event.preventDefault(); location.replace(source); }'), "clicking the original poster should open its source while replacing the detail history entry");
+assert.ok(!appSource.includes("Watch on official site") && !appSource.includes("This listing stays on Pornigo"), "detail page must not show a separate watch button or placeholder player message");
 assert.ok(appSource.includes('rel: "nofollow noopener noreferrer"'), "external source links must not retain opener privileges");
 assert.ok(appSource.includes("history.pushState({ pornigoRoute: true }, \"\", target.pathname + target.search + target.hash)"));
 assert.ok(appSource.includes("failure.status = response.status"));
