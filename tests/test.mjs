@@ -13,6 +13,8 @@ assert.equal(video({ id: 3, thumbnail: "https://pornalizer.app/media/thumbnails/
 assert.equal(video({ id: 3, thumbnail: "https://pornalizer.app.evil.test/thumb.webp" }).thumbnail, null,
   "thumbnail host matching must use exact hostnames");
 assert.ok(normalized.player_url);
+assert.equal(video({ id: 4, preview_url: "https://adultembed.com/previews/4.mp4" }).preview_url, "https://adultembed.com/previews/4.mp4");
+assert.equal(video({ id: 4, preview_url: "https://evil.example/preview.mp4" }).preview_url, null, "preview URLs must use the same strict provider allowlist");
 assert.equal(video({ id: 2, embed: { url: "javascript:alert(1)" } }).player_url, "https://adultembed.com/player/embed/2/");
 assert.equal(video({ id: 2, embed: { url: "https://pornalizer.app:8443/player/2" } }).player_url, "https://adultembed.com/player/embed/2/");
 assert.equal(video({ id: "bad", embed: { url: "https://pornalizer.app/player/1" } }).id, null);
