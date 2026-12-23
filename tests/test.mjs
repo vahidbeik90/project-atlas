@@ -48,6 +48,8 @@ assert.equal(normalizeScene({ ...sourceScene, urls: { watch: null, official: nul
   "database-only records must not appear as playable videos");
 assert.equal(normalizeScene({ ...sourceScene, urls: { watch: null, official: "https://adulttime.com/videos/example" } }), null,
   "official-only destinations are excluded so paid studio pages are never used as playback fallbacks");
+assert.equal(normalizeScene({ ...sourceScene, urls: { watch: null, official: "https://faphouse.com/videos/example" } }).source_url,
+  "https://faphouse.com/videos/example", "covered public FapHouse video pages should remain discoverable when the API has no watch URL");
 assert.equal(normalizeScene({ ...sourceScene, cover: null }), null,
   "scenes without a real source cover must be excluded instead of showing a fake poster");
 assert.equal(normalizeScene({ ...sourceScene, cover: "https://cdn.perverzija.com/covers/scene.webp", urls: { watch: null, official: null } }), null,
