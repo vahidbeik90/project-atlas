@@ -116,7 +116,7 @@
     }
     const cards = items.map(item => card(item));
     box.replaceChildren(
-      h("p", { class: "mu" }, `${Number(data.total || items.length).toLocaleString()} catalogue records`),
+      h("p", { class: "mu" }, `${items.length} matching videos loaded`),
       ...cards
     );
   }
@@ -139,6 +139,48 @@
         box.replaceChildren(h("p", { class: "mu" }, error.message), retry);
       }
     };
+    load();
+    return el;
+  }
+
+  function loadMoreSection(ctx, title, query = {}, excludedId = null, sharedSeen = new Set()) {
+    const box = h("div", { class: "grid" }, h("p", { class: "mu" }, "Loading videos…"));
+    const button = h("button", { class: "load-more", type: "button", hidden: true }, "Load more");
+    const el = h("section", { class: "load-more-section" }, h("h2", {}, title), box, button);
+    let nextPage = 1;
+    let loading = false;
+    const load = async () => {
+      if (loading || nextPage == null || !current(ctx)) return;
+      loading = true;
+      button.disabled = true;
+      button.textContent = "Loading…";
+      try {
+        const data = await api("/catalogue/videos", { ...query, page: nextPage, per_page: 36 }, ctx.signal);
+        if (!current(ctx)) return;
+        const results = Array.isArray(data.results) ? data.results : [];
+        const fresh = results.filter(item => {
+          const id = String(item.id || "");
+          if (!id || id === String(excludedId || "") || sharedSeen.has(id)) return false;
+          sharedSeen.add(id);
+          return true;
+        });
+        if (box.querySelector(".mu")) box.replaceChildren();
+        box.append(...fresh.map(card));
+        nextPage = data.next_page || null;
+        button.hidden = !nextPage;
+        if (!box.childElementCount) box.append(h("p", { class: "mu" }, "No more related videos were found."));
+        button.disabled = false;
+        button.textContent = "Load more";
+      } catch (error) {
+        if (!current(ctx) || error.name === "AbortError") return;
+        button.disabled = false;
+        button.textContent = "Retry";
+        button.hidden = false;
+      } finally {
+        loading = false;
+      }
+    };
+    button.addEventListener("click", load);
     load();
     return el;
   }
@@ -194,7 +236,7 @@
       select("sort", "Sort", [["newest", "Recently added"], ["-release_date", "Latest release"], ["-duration", "Longest"], ["duration", "Shortest"]]),
       select("kind", "Type", [["", "All types"], ["scene", "Scenes"], ["movie", "Full movies"], ["vr", "VR"]]),
       select("min_duration", "Length", [["", "Any length"], ["600", "10+ minutes"], ["1800", "30+ minutes"]]),
-      h("button", { type: "submit" }, "Apply")
+      
     );
     const applyFilters = event => {
       event?.preventDefault();
@@ -207,7 +249,7 @@
     filterForm.querySelectorAll("select").forEach(control => {
       control.addEventListener("change", () => applyFilters());
     });
-    const params = { ...query, ...fixed, per_page: 48 };
+    const params = { ...query, ...fixed, per_page: 36 };
     const nav = h("div");
     const list = section(ctx, title || (query.query ? `Results for “${query.query}”` : "Videos"), endpoint, params, data => nav.replaceChildren(pager({ ...query, ...fixed }, data, location.pathname)));
     ctx.view.append(filterForm, list, nav);
@@ -311,9 +353,14 @@
         )
       )
     );
-    const relatedQuery = performers[0]?.slug ? { performers: performers[0].slug, per_page: 8 } :
-      scene.studio?.slug ? { studios: scene.studio.slug, per_page: 8 } : null;
-    if (relatedQuery) ctx.view.append(section(ctx, "Related videos", "/catalogue/videos", relatedQuery));
+    const relatedSeen = new Set([String(scene.id)]);
+    if (performers[0]?.slug) {
+      ctx.view.append(loadMoreSection(ctx, "More from " + performers[0].name, { performers: performers[0].slug }, scene.id, relatedSeen));
+    } else if (scene.studio?.slug) {
+      ctx.view.append(loadMoreSection(ctx, "More from " + scene.studio.name, { studios: scene.studio.slug }, scene.id, relatedSeen));
+    }
+    const primaryTag = tagSlugs[0];
+    if (primaryTag) ctx.view.append(loadMoreSection(ctx, "Similar videos", { tags: primaryTag }, scene.id, relatedSeen));
     try {
       const response = await fetch("/catalog.json", { signal: ctx.signal });
       if (response.ok && current(ctx)) {
@@ -385,8 +432,14 @@
         searchPage(ctx, { sort: "newest", ...query }, {}, "New Videos", "/catalogue/videos");
       } else if (page === "search") searchPage(ctx, query, {}, null, "/catalogue/videos");
       else if (["category", "tag", "studio", "performer"].includes(page) && arg) {
-        const key = { category: "categories", tag: "tags", studio: "studios", performer: "performers" }[page];
-        searchPage(ctx, query, { [key]: arg }, arg.replace(/-/g, " "), "/search");
+        if (page === "category") {
+          searchPage(ctx, query, {}, arg.replace(/-/g, " "), "/catalogue/categories/" + arg + "/videos");
+        } else if (page === "tag") {
+          searchPage(ctx, query, {}, arg.replace(/-/g, " "), "/catalogue/tags/" + arg + "/videos");
+        } else {
+          const key = page === "studio" ? "studios" : "performers";
+          searchPage(ctx, query, { [key]: arg }, arg.replace(/-/g, " "), "/search");
+        }
         if (page === "performer") performerProfile(ctx, arg);
       } else if (["categories", "tags", "performers", "studios"].includes(page)) {
         await taxonomyPage(ctx, page, query);
