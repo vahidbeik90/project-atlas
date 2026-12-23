@@ -167,6 +167,14 @@ const pagedScene = (id, duration = 2700) => ({
 });
 globalThis.fetch = async url => {
   const parsed = new URL(url);
+  if (parsed.pathname === "/v1/scenes" && parsed.searchParams.has("min_duration")) {
+    const page = Number(parsed.searchParams.get("page") || 1);
+    return Response.json({
+      data: [300, 600, 1800, 2700].map((duration, index) => pagedScene(1810000 + index, duration)),
+      meta: { total: 4, page, per_page: 100, pages: 1 },
+      links: { next: null }
+    });
+  }
   if (parsed.pathname === "/v1/scenes") {
     const page = Number(parsed.searchParams.get("page") || 1);
     const data = Array.from({ length: 40 }, (_, index) => pagedScene(1800000 + (page - 1) * 40 + index));
@@ -174,14 +182,6 @@ globalThis.fetch = async url => {
       data,
       meta: { total: 120, page, per_page: 100, pages: 3 },
       links: { next: page < 3 ? `https://api.perverzija.com/v1/scenes?page=${page + 1}` : null }
-    });
-  }
-  if (parsed.pathname === "/v1/scenes-duration") {
-    const page = Number(parsed.searchParams.get("page") || 1);
-    return Response.json({
-      data: [300, 600, 1800, 2700].map((duration, index) => pagedScene(1810000 + index, duration)),
-      meta: { total: 4, page, per_page: 100, pages: 1 },
-      links: { next: null }
     });
   }
   return categoryMockFetch(url);
@@ -192,7 +192,7 @@ assert.equal(filledPageOne.body.results.length, 36, "first catalogue page must b
 assert.equal(filledPageTwo.body.results.length, 36, "second catalogue page must be filled to 36 valid scenes");
 assert.equal(filledPageTwo.body.results[0].external_id, "1800036", "second page must continue directly after the first page without gaps");
 assert.equal(new Set([...filledPageOne.body.results, ...filledPageTwo.body.results].map(item => item.external_id)).size, 72, "adjacent catalogue pages must not repeat scenes");
-const durationFiltered = await listPerverzijaTagScenes("duration-test", new URLSearchParams("min_duration=1800&sort=duration"));
+const durationFiltered = await listPerverzijaScenes(new URLSearchParams("min_duration=1800&sort=duration"));
 assert.deepEqual(durationFiltered.body.results.map(item => item.duration_seconds), [1800, 2700], "minimum duration must be enforced against normalized scene duration");
 assert.equal(new URL(perverzijaRequest).searchParams.get("min_duration"), "1800", "duration filters must also be sent to the source API");
 globalThis.fetch = categoryMockFetch;
