@@ -229,50 +229,58 @@ async function request(path, params = new URLSearchParams()) {
   }
 }
 
-const CATEGORY_KEYWORDS = Object.freeze({
+// A canonical source tag is necessary but not sufficient: the source API can
+// attach a broad/wrong tag to a scene. Require a second, independent signal
+// from the actual scene title or another, more specific tag.
+const CATEGORY_EVIDENCE = Object.freeze({
   solo: ["solo", "solo sex", "solo play", "solo female", "solo male"],
-  oral: ["oral", "oral sex", "blowjob", "blow job", "fellatio", "cunnilingus", "rimming"],
-  blowjob: ["blowjob", "blow job", "fellatio", "cock sucking", "sucking cock", "bj"],
-  anal: ["anal", "anal sex", "anal penetration", "ass fucking", "assfucking", "butt fucking"],
-  lesbian: ["lesbian", "girl on girl", "girls on girls", "female female", "women with women", "f/f"],
-  bdsm: ["bdsm", "bondage", "sadism", "masochism", "domination", "submission", "s&m"],
-  masturbation: ["masturbation", "masturbating", "self pleasure", "solo masturbation"],
-  "rough-sex": ["rough sex", "rough", "aggressive sex", "hard sex"],
-  handjob: ["handjob", "hand job", "hand stimulation", "manual stimulation"],
-  footjob: ["footjob", "foot job", "feet job", "foot worship"],
-  threesome: ["threesome", "threeway", "3some", "mmf", "mfm", "ffm", "fmf"],
+  oral: ["oral", "oral sex", "blowjob", "blow job", "deepthroat", "deep throat", "fellatio", "cunnilingus", "rimming", "sixty nine", "69"],
+  blowjob: ["blowjob", "blow job", "bj", "deepthroat", "deep throat", "fellatio", "cock sucking", "sucking cock"],
+  anal: ["anal", "anal sex", "anal penetration", "anal fucking", "anal fuck", "ass fucking", "assfucking", "butt fucking", "buttfuck", "pegging"],
+  lesbian: ["lesbian", "girl on girl", "girls on girls", "female female", "women with women", "f f", "girl girl"],
+  bdsm: ["bdsm", "bondage", "sadism", "masochism", "domination", "submission", "spanking", "whipping", "restraints", "femdom", "maledom"],
+  masturbation: ["masturbation", "masturbating", "masturbate", "self pleasure", "solo masturbation", "female masturbation", "male masturbation"],
+  "rough-sex": ["rough sex", "rough", "hard sex", "aggressive sex", "pounding"],
+  handjob: ["handjob", "hand job", "hand stimulation", "manual stimulation", "jerking off", "wanking"],
+  footjob: ["footjob", "foot job", "feet job"],
+  threesome: ["threesome", "threeway", "three way", "3some", "mmf", "mfm", "ffm", "fmf"],
   "group-sex": ["group sex", "orgy", "gangbang", "gang bang", "bukkake", "multiple partners"],
-  interracial: ["interracial", "inter racial"],
-  cosplay: ["cosplay", "costume play"],
-  outdoor: ["outdoor", "outdoors", "public sex", "outside sex", "beach sex"],
-  fetish: ["fetish", "fetish play", "latex fetish", "foot fetish", "shoe fetish", "leather fetish"],
-  "toys-play": ["toys play", "sex toys", "sex toy", "toy play", "vibrator", "dildo"]
+  interracial: ["interracial", "inter racial", "mixed race"],
+  cosplay: ["cosplay", "costume play", "cosplay roleplay"],
+  outdoor: ["outdoor", "outdoors", "public sex", "outside sex", "beach sex", "car sex", "poolside sex"],
+  fetish: ["fetish", "fetish play", "foot fetish", "latex fetish", "leather fetish", "shoe fetish", "stocking fetish"],
+  "toys": ["sex toys", "sex toy", "toy play", "toy use", "vibrator", "dildo", "strap on", "butt plug", "anal toy", "fuck machine"]
 });
-const CATEGORY_EXCLUSIONS = Object.freeze({
-  lesbian: ["straight", "heterosexual", "mixed", "male", "man", "men", "boy", "boys", "mmf", "mfm", "fmf", "mff", "male female", "man woman"]
-});
-const normalizedWords = values => values.map(value => String(value || "").toLowerCase()
-  .replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim()).filter(Boolean);
-function containsKeyword(haystack, keyword) {
-  return ` ${haystack} `.includes(` ${String(keyword).toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim()} `);
+const normalizeCategoryText = value => String(value || "").toLowerCase()
+  .replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim();
+function hasCategoryTerm(values, terms) {
+  const haystack = values.map(normalizeCategoryText).filter(Boolean);
+  return terms.some(term => {
+    const needle = normalizeCategoryText(term);
+    return needle && haystack.some(value => ` ${value} `.includes(` ${needle} `));
+  });
 }
 function matchesCategory(raw, categorySlug) {
-  const keywords = CATEGORY_KEYWORDS[categorySlug];
-  if (!keywords) return false;
-  const tags = Array.isArray(raw?.tags) ? raw.tags.flatMap(tag => [tag?.slug, tag?.name]) : [];
-  const title = [raw?.title, raw?.scene_title].filter(Boolean);
-  const searchable = normalizedWords([...tags, ...title]).join(" ");
-  if (!keywords.some(keyword => containsKeyword(searchable, keyword))) return false;
-  const excluded = normalizedWords(CATEGORY_EXCLUSIONS[categorySlug] || []);
-  if (excluded.some(keyword => containsKeyword(searchable, keyword))) return false;
+  const evidence = CATEGORY_EVIDENCE[categorySlug];
+  if (!evidence) return false;
+
+  // Do not count the canonical category tag itself as proof. It is the field
+  // that may be misclassified upstream and therefore cannot validate itself.
+  const canonicalTag = CATEGORY_TAGS[categorySlug] || categorySlug;
+  const independentTags = (Array.isArray(raw?.tags) ? raw.tags : [])
+    .filter(tag => tag?.slug !== canonicalTag && tag?.slug !== categorySlug)
+    .flatMap(tag => [tag?.slug, tag?.name])
+    .filter(Boolean);
+  const sceneTitle = raw?.scene_title || raw?.title || "";
+  if (!hasCategoryTerm([sceneTitle, ...independentTags], evidence)) return false;
 
   const cast = Array.isArray(raw?.performers) ? raw.performers : [];
-  if (categorySlug === "lesbian") {
-    const femaleValues = new Set(["female", "f", "woman", "women", "girl"]);
-    if (cast.length < 2 || !cast.every(person => femaleValues.has(String(person?.gender || "").toLowerCase().trim()))) return false;
-  }
   if (categorySlug === "solo" && cast.length !== 1) return false;
-  if (categorySlug === "threesome" && cast.length && cast.length !== 3) return false;
+  if (categorySlug === "lesbian") {
+    const female = new Set(["female", "f", "woman", "women", "girl"]);
+    if (cast.length < 2 || !cast.every(person => female.has(String(person?.gender || "").toLowerCase().trim()))) return false;
+  }
+  if (categorySlug === "threesome" && cast.length !== 3) return false;
   if (categorySlug === "group-sex" && cast.length < 4) return false;
   return true;
 }
@@ -281,7 +289,10 @@ async function listSceneBatch(path, input = new URLSearchParams(), { tagSlug = n
   const invalid = validateQuery(input);
   if (invalid) return { status: 400, body: { error: invalid } };
   const page = Number(input.get("page") || 1);
-  const firstSourcePage = (page - 1) * 2 + 1;
+  // Strict categories scan more source pages so rejected mixed/mislabeled
+  // records do not leave the visible category page nearly empty.
+  const sourcePagesPerPage = categorySlug ? 6 : 2;
+  const firstSourcePage = (page - 1) * sourcePagesPerPage + 1;
   if (!Number.isSafeInteger(firstSourcePage) || firstSourcePage > 10000) {
     return { status: 400, body: { error: "Invalid page number." } };
   }
@@ -295,7 +306,7 @@ async function listSceneBatch(path, input = new URLSearchParams(), { tagSlug = n
   let sourceMeta = { total: 0, pages: 0 };
   let pagesFetched = 0;
 
-  for (let offset = 0; offset < 2; offset++) {
+  for (let offset = 0; offset < sourcePagesPerPage; offset++) {
     const sourcePage = firstSourcePage + offset;
     const pageParams = new URLSearchParams(params);
     pageParams.set("page", String(sourcePage));
@@ -320,7 +331,7 @@ async function listSceneBatch(path, input = new URLSearchParams(), { tagSlug = n
     if (!result.data.links?.next || sourcePage >= Number(meta.pages || 0)) break;
   }
 
-  const totalPages = Math.ceil(sourceMeta.pages / 2);
+  const totalPages = Math.ceil(sourceMeta.pages / sourcePagesPerPage);
   return {
     status: 200,
     body: {
@@ -329,7 +340,7 @@ async function listSceneBatch(path, input = new URLSearchParams(), { tagSlug = n
       total: sourceMeta.total,
       pages: totalPages,
       next_page: page < totalPages ? page + 1 : null,
-      results: rawScenes,
+      results: rawScenes.slice(0, 36),
       source: "perverzija",
       source_label: SOURCE_LABEL,
       attribution_url: ATTRIBUTION_URL
