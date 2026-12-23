@@ -76,6 +76,7 @@ globalThis.fetch = async (url, options) => {
     return Response.json({ data: page === 1 ? [analSceneOne] : [analSceneTwo], meta: { total: 150, page, per_page: 100, pages: 2 }, links: { next: page === 1 ? "https://api.perverzija.com/v1/tags/anal/scenes?page=2&per_page=100" : null } });
   }
   if (sourcePath === "/tags/lesbian/scenes") return Response.json({ data: [lesbianMixedScene, lesbianScene], meta: { total: 2, page: 1, per_page: 100, pages: 1 }, links: { next: null } });
+  if (sourcePath.startsWith("/tags/")) { const slug = sourcePath.split("/")[2]; const valid = ["solo","oral","blowjob","anal","lesbian","bdsm","masturbation","rough-sex","handjob","footjob","threesome","group-sex","interracial","cosplay","outdoor","fetish","toys-play"]; return valid.includes(slug) ? Response.json({ data: { slug, name: slug, scene_count: 10 } }) : new Response("not found", { status: 404 }); }
   if (parsed.pathname.endsWith("/scenes/1611928")) return Response.json({ data: sourceScene });
   if (parsed.pathname.endsWith("/performers/sample-performer")) {
     return Response.json({ data: {
@@ -111,8 +112,11 @@ assert.equal(new URL(perverzijaRequest).pathname, "/v1/tags/anal/scenes", "tag p
 assert.equal(new URL(perverzijaRequest).searchParams.get("per_page"), "100", "two source pages are combined into each Pornigo page");
 const exactLesbian = await listPerverzijaTagScenes("lesbian", new URLSearchParams("page=1&per_page=36"), { category: true });
 assert.deepEqual(exactLesbian.body.results.map(item => item.external_id), ["1611933"], "lesbian category must exclude scenes with male performers");
+assert.equal(exactLesbian.body.results.some(item => item.external_id === "1611932"), false, "lesbian category must exclude mixed-gender cast");
 const categories = await listPerverzijaTaxonomy("categories");
 assert.ok(categories.body.results.some(item => item.slug === "toys"), "categories must be curated separately from the raw tag list");
+assert.ok(categories.body.results.some(item => item.slug === "blowjob") && categories.body.results.some(item => item.slug === "bdsm") && categories.body.results.some(item => item.slug === "masturbation"), "specific categories must be listed only when their exact source tags exist");
+assert.ok(!categories.body.results.some(item => item.slug === "unverified-category"), "unverified categories must not be shown");
 const performer = await getPerverzijaPerformer("sample-performer");
 assert.equal(performer.status, 200);
 assert.equal(performer.body.gender, "female");
