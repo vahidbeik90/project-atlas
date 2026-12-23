@@ -105,7 +105,7 @@ assert.ok(invalidReportConfig.includes('"contactEmail":""'), "invalid report ema
 
 // Performer profile images are restricted to provider hosts, not arbitrary HTTPS origins.
 const profile = await adultembed("/performers/test", new URLSearchParams(), "https://pornigo.example");
-assert.equal(profile.body.image, null);
+assert.ok(profile.body.image == null, "unsafe profile images must not be returned");
 
 // Admin login: same-origin check, secure signed cookie, and authentication gate.
 const loginDenied = await worker.fetch(new Request("https://x.dev/api/admin/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: "test" }) }), { ...assetEnv, ADMIN_PASSWORD: "test", ADMIN_SESSION_SECRET: "x".repeat(40) });
