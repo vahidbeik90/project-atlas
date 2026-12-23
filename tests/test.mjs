@@ -93,7 +93,7 @@ const categoryApiFixtures = Object.fromEntries(categoryFilterCases.map(([slug, t
   const bad = { ...sourceScene, id: baseId + 1, scene_title: "A Generic Scene", tags: [{ slug: tagSlug, name: tagSlug }], performers: people };
   return [tagSlug, [good, bad]];
 }));
-assert.ok(normalizeScene(categoryApiFixtures.solo[1][0]), "solo fixture should normalize into a displayable scene");
+assert.ok(normalizeScene(categoryApiFixtures.solo[1][0]), `solo fixture should normalize: ${JSON.stringify(categoryApiFixtures.solo[1][0])}`);
 
 const originalFetchForSource = globalThis.fetch;
 let perverzijaRequest = "";
