@@ -66,13 +66,11 @@ export function normalizeScene(raw) {
   const urls = raw.urls && typeof raw.urls === "object" ? raw.urls : {};
   const watchUrl = safeHttps(urls.watch);
   if (watchUrl && new URL(watchUrl).hostname !== "tube.perverzija.com") return null;
-  const officialUrl = safeHttps(urls.official);
-  const rawPageUrl = safeHttps(urls.page);
-  const databasePageUrl = rawPageUrl && new URL(rawPageUrl).hostname === "db.perverzija.com" ? rawPageUrl : null;
-  // Some records have no direct watch or official link. A database record is
-  // still a valid discovery destination, but it is labelled as such in the UI.
-  const sourceUrl = watchUrl || officialUrl || databasePageUrl;
-  if (!sourceUrl) return null;
+  // Keep only scenes with a real cover and a public watch-page URL.
+  // Never fall back to a studio's official URL, which may require a paid subscription.
+  const thumbnail = safeHttps(raw.cover, { image: true });
+  if (!watchUrl || !thumbnail) return null;
+  const sourceUrl = watchUrl;
   const tags = refs(raw.tags);
   const performers = refs(raw.performers);
   const studio = ref(raw.studio);
@@ -85,7 +83,7 @@ export function normalizeScene(raw) {
     external_id: String(Number(raw.id)),
     title: cleanText(raw.title || raw.scene_title, 500) || "Untitled scene",
     description: "",
-    thumbnail: safeHttps(raw.cover, { image: true }),
+    thumbnail,
     duration: durationLabel(durationSeconds),
     duration_seconds: durationSeconds,
     published_at: cleanText(raw.release_date, 40) || null,
@@ -101,10 +99,10 @@ export function normalizeScene(raw) {
     network,
     views: null,
     source_url: sourceUrl,
-    source_link_type: watchUrl ? "watch" : officialUrl ? "official" : "database",
-    source_site: sourceSiteLabel(sourceUrl, watchUrl ? "watch" : officialUrl ? "official" : "database"),
-    source_page_url: databasePageUrl,
-    official_url: officialUrl,
+    source_link_type: "watch",
+    source_site: sourceSiteLabel(sourceUrl, "watch"),
+    source_page_url: safeHttps(urls.page),
+    official_url: null,
     attribution_url: ATTRIBUTION_URL
   };
 }
