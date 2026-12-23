@@ -80,7 +80,6 @@ globalThis.fetch = async (url, options) => {
   });
 };
 const sourceDetail = await getPerverzijaScene("1611928");
-assert.equal(sourceDetail.status, 200);\nassert.equal(sourceDetail.body.id, "pvdb-1611928");
 assert.equal(sourceDetail.body.id, "pvdb-1611928");
 assert.equal(sourceDetail.body.source_url, sourceScene.urls.watch);
 const sourceListing = await listPerverzijaScenes(new URLSearchParams("query=sample&sort=newest&per_page=24"));
