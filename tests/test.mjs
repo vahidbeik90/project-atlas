@@ -158,6 +158,45 @@ for (const [slug, tagSlug] of categoryFilterCases) {
   assert.equal(filtered.body.results.length, 1, `${slug} must reject primary-tag-only false positives; url=${perverzijaRequest}; body=${JSON.stringify(filtered.body)}`);
   assert.equal(filtered.body.results[0].tag_slugs.includes(tagSlug), true, `${slug} result must retain its exact source category tag`);
 }
+
+// Filtered catalogue pages are filled from subsequent provider pages instead
+// of returning inconsistent 9/14-item pages after invalid records are removed.
+const categoryMockFetch = globalThis.fetch;
+const pagedScene = (id, duration = 2700) => ({
+  ...sourceScene, id, duration, scene_title: `Paged scene ${id}`, title: `Paged scene ${id}`
+});
+globalThis.fetch = async url => {
+  const parsed = new URL(url);
+  if (parsed.pathname === "/v1/scenes") {
+    const page = Number(parsed.searchParams.get("page") || 1);
+    const data = Array.from({ length: 40 }, (_, index) => pagedScene(1800000 + (page - 1) * 40 + index));
+    return Response.json({
+      data,
+      meta: { total: 120, page, per_page: 100, pages: 3 },
+      links: { next: page < 3 ? `https://api.perverzija.com/v1/scenes?page=${page + 1}` : null }
+    });
+  }
+  if (parsed.pathname === "/v1/scenes-duration") {
+    const page = Number(parsed.searchParams.get("page") || 1);
+    return Response.json({
+      data: [300, 600, 1800, 2700].map((duration, index) => pagedScene(1810000 + index, duration)),
+      meta: { total: 4, page, per_page: 100, pages: 1 },
+      links: { next: null }
+    });
+  }
+  return categoryMockFetch(url);
+};
+const filledPageOne = await listPerverzijaScenes(new URLSearchParams("page=1&per_page=36"));
+const filledPageTwo = await listPerverzijaScenes(new URLSearchParams("page=2&per_page=36"));
+assert.equal(filledPageOne.body.results.length, 36, "first catalogue page must be filled to 36 valid scenes");
+assert.equal(filledPageTwo.body.results.length, 36, "second catalogue page must be filled to 36 valid scenes");
+assert.equal(filledPageTwo.body.results[0].external_id, "1800036", "second page must continue directly after the first page without gaps");
+assert.equal(new Set([...filledPageOne.body.results, ...filledPageTwo.body.results].map(item => item.external_id)).size, 72, "adjacent catalogue pages must not repeat scenes");
+const durationFiltered = await listPerverzijaTagScenes("duration-test", new URLSearchParams("min_duration=1800&sort=duration"));
+assert.deepEqual(durationFiltered.body.results.map(item => item.duration_seconds), [1800, 2700], "minimum duration must be enforced against normalized scene duration");
+assert.equal(new URL(perverzijaRequest).searchParams.get("min_duration"), "1800", "duration filters must also be sent to the source API");
+globalThis.fetch = categoryMockFetch;
+
 const categories = await listPerverzijaTaxonomy("categories");
 assert.ok(categories.body.results.some(item => item.slug === "toys"), "categories must be curated separately from the raw tag list");
 assert.ok(categories.body.results.some(item => item.slug === "blowjob") && categories.body.results.some(item => item.slug === "bdsm") && categories.body.results.some(item => item.slug === "masturbation"), "specific categories must be listed only when their exact source tags exist");
@@ -320,9 +359,15 @@ assert.ok(appSource.includes("href: source"), "the video poster must use normal 
 assert.ok(appSource.includes("per_page: 36"), "catalogue and related sections should load about 36 videos per page");
 assert.ok(appSource.includes('class: "load-more"') && appSource.includes('button.textContent = "Load more"'), "related videos must support incremental Load more");
 assert.ok(!appSource.includes('"Apply"'), "filters must not require a separate Apply button");
+assert.ok(appSource.includes("ctx.restoreScroll?.()"), "category results and detail pages must restore scroll after content is rebuilt");
 assert.ok(appSource.includes('"/catalogue/categories/" + arg + "/videos"') && appSource.includes('"/catalogue/tags/" + arg + "/videos"'), "category and tag pages must have dedicated endpoints");
 assert.ok(!appSource.includes("Watch on official site") && !appSource.includes("This listing stays on Pornigo"), "detail page must not show a separate watch button or placeholder player message");
-assert.ok(appSource.includes("history.pushState({ pornigoRoute: true }, \"\", target.pathname + target.search + target.hash)"));
+assert.ok(appSource.includes("history.pushState({ pornigoRoute: true, scrollY: 0 }, \"\", target.pathname + target.search + target.hash)"), "new SPA routes should start at the top while preserving prior history scroll");
+assert.ok(appSource.includes("history.replaceState({ ...(history.state || {}), scrollY: window.scrollY }, \"\", location.href)"), "SPA navigation must save the scroll position for browser Back");
+assert.ok(appSource.includes('history.scrollRestoration = "manual"'), "the app must control restoration after the category grid is rebuilt");
+assert.ok(appSource.includes("from_category=") && appSource.includes('query.from_category'), "video links must retain the originating category context");
+assert.ok(appSource.includes("`/catalogue/categories/${categorySlug}/videos`"), "related videos must include the originating category");
+assert.ok(appSource.includes('sortControl.value = lengthControl.value ? "duration"'), "length filters should sort shortest-first so 10+ and 30+ do not start with the same long clip");
 assert.ok(appSource.includes("failure.status = response.status"));
 for (const field of ["gender", "aliases", "scene_count", "first_scene", "last_scene", "top_studios", "costars", "top_tags"]) {
   assert.ok(appSource.includes(`["${field}"`), `performer profile should render documented field ${field}`);
