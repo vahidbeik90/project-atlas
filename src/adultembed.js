@@ -1,7 +1,8 @@
 // AdultEmbed provider adapter. Keep API, thumbnail and player host validation separate.
 export const DEFAULT_API_BASE = "https://adultembed.com/api/v1";
 export const API_HOSTS = new Set(["adultembed.com"]);
-export const MEDIA_HOSTS = new Set(["adultembed.com"]);
+export const MEDIA_HOSTS = new Set(["adultembed.com", "pornalizer.app"]);
+export const PLAYER_HOSTS = new Set(["adultembed.com"]);
 export const HOSTS = [...MEDIA_HOSTS];
 
 export function safeProviderUrl(value, allowedHosts = MEDIA_HOSTS) {
@@ -158,7 +159,7 @@ export async function signedPlayerEmbed(id, origin) {
     if (response.status === 429) return fail(429, "The player service is busy. Please retry shortly.", response.headers.get("retry-after") || "60");
     if (!response.ok) return fail(502, "The official player link could not be prepared.");
     const data = await response.json();
-    const allowed = safeProviderUrl(data?.player_url);
+    const allowed = safeProviderUrl(data?.player_url, PLAYER_HOSTS);
     if (!allowed) return fail(502, "The provider returned an invalid player link.");
     const player = new URL(allowed);
     if (player.pathname !== `/player/embed/${videoId}/`) return fail(502, "The provider returned a player link for a different video.");
