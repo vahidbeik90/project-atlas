@@ -65,36 +65,26 @@ assert.ok(perverzijaRequest.startsWith("https://api.perverzija.com/v1/scenes?"))
 assert.equal(new URL(perverzijaRequest).searchParams.get("q"), "sample");
 globalThis.fetch = originalFetchForSource;
 
-// Strict API allowlist / validation.
-globalThis.fetch = async url => {
+// Public Worker routes use only the global Perverzija metadata source.
+globalThis.fetch = async (url, options) => {
   calls.push(String(url));
-  const path = new URL(url).pathname.replace("/api/v1", "");
-  if (/^\/api\/videos\/\d+\/get-embed\/$/.test(path)) {
-    const id = path.match(/\/videos\/(\d+)\/get-embed\//)[1];
-    return Response.json({ player_url: `https://adultembed.com/player/embed/${id}/?sig=test` });
-  }
-  if (path === "/videos/404") return new Response("", { status: 404 });
-  if (path === "/videos/429") return new Response("", { status: 429, headers: { "retry-after": "60" } });
-  if (path === "/videos/500") return new Response("error", { status: 500 });
-  if (/^\/videos\/\d+\/status$/.test(path)) return Response.json({ active: true });
-  if (/^\/videos\/\d+$/.test(path)) return Response.json(raw);
-  if (/^\/(categories|tags|performers|studios)$/.test(path)) return Response.json({ results: [{ name: "Cat", slug: "cat", video_count: 3 }] });
-  if (path === "/suggest") return Response.json({ performers: [{ name: "Perf", slug: "perf" }] });
-  if (path.startsWith("/performers/")) return Response.json({ name: "Perf", image: "https://evil.example/photo.jpg", bio: "Profile biography" });
-  if (path === "/videos/removed") return Response.json({ results: [], next_page: null });
-  return Response.json({ page: 1, pages: 1, next_page: null, results: [raw] });
+  const parsed = new URL(url);
+  const path = parsed.pathname.replace("/v1", "");
+  if (path === "/scenes") return Response.json({ data: [sourceScene], meta: { total: 1, page: Number(parsed.searchParams.get("page") || 1), per_page: 24, pages: 1 }, links: { next: null } });
+  if (path === "/tags" || path === "/performers" || path === "/studios") return Response.json({ data: [{ name: "Sample", slug: "sample", scene_count: 7 }], meta: { total: 1, page: 1, per_page: 100, pages: 1 }, links: { next: null } });
+  return new Response("", { status: 404 });
 };
 const apiCases = [
   ["/api/search?query=a&page=2", 200], ["/api/search?page=0", 400], ["/api/search?evil=1", 400],
   ["/api/search?constructor=1", 400], ["/api/videos/trending?page=51", 200], ["/api/search?page=10001", 400], ["/api/videos/removed?since=2026-12-01", 200],
-  ["/api/videos/1/status", 200], ["/api/videos/1/embed", 200], ["/api/suggest?q=a", 400], ["/api/nope", 404], ["/api/videos/404", 404],
-  ["/api/videos/429", 429], ["/api/videos/500", 502], ["/video/1", 200], ["/video/404", 404], ["/nothing", 404],
+  ["/api/videos/1/status", 404], ["/api/videos/1/embed", 404], ["/api/suggest?q=a", 400], ["/api/nope", 404], ["/api/videos/404", 404],
+  ["/api/videos/429", 404], ["/api/videos/500", 404], ["/video/1", 404], ["/video/404", 404], ["/nothing", 404],
   ["/sitemap.xml", 200], ["/robots.txt", 200]
 ];
 const get = path => worker.fetch(new Request(`https://x.dev${path}`), assetEnv);
 for (const [path, status] of apiCases) assert.equal((await get(path)).status, status, path);
 assert.ok(calls.some(value => value.startsWith("https://api.perverzija.com/v1/scenes?q=a&page=2")), "global discovery must query the permission-aware Perverzija metadata API");
-assert.ok(calls.some(value => value.startsWith("https://adultembed.com/api/videos/1/get-embed/")), "player links must use AdultEmbed's signed-embed endpoint");
+assert.ok(!calls.some(value => value.includes("adultembed.com")), "public discovery must never contact the retired AdultEmbed provider");
 const callsBeforeLocal = calls.length;
 const localSearch = await worker.fetch(new Request("https://x.dev/api/search?query=fixture"), { ...assetEnv, DB: new FakeD1() });
 assert.equal(localSearch.status, 200);
@@ -104,9 +94,9 @@ assert.equal((await localTrending.json()).source, "perverzija", "trending must u
 const localRandom = await worker.fetch(new Request("https://x.dev/api/videos/random?count=8"), { ...assetEnv, DB: new FakeD1() });
 assert.equal((await localRandom.json()).source, "perverzija", "long-form discovery must use the active global metadata source");
 assert.ok(calls.slice(callsBeforeLocal).every(value => value.startsWith("https://api.perverzija.com/")), "D1-backed discovery must query only the approved metadata source, never the legacy AdultEmbed search");
-const html = await (await get("/video/1-x")).text();
-assert.ok(html.includes("&#60;b&#62;") && html.includes('rel="canonical" href="https://x.dev/video/1-fixture-b-title-b-with-a-fairly-long-name"'));
-assert.ok(html.includes("__PORNIGO_BOOTSTRAP__"), "server video JSON bootstrap must be injected");
+const html = await (await get("/terms")).text();
+assert.ok(html.includes('rel="canonical" href="https://x.dev/terms"'));
+assert.ok(html.includes("__PORNIGO_BOOTSTRAP__"), "the server bootstrap slot must remain safely initialized on public pages");
 const reportConfig = await (await worker.fetch(new Request("https://x.dev/terms"), { ...assetEnv, CONTACT_EMAIL: "reports@example.com" })).text();
 assert.ok(reportConfig.includes('"contactEmail":"reports@example.com"'), "configured report email should be injected server-side");
 const invalidReportConfig = await (await worker.fetch(new Request("https://x.dev/terms"), { ...assetEnv, CONTACT_EMAIL: "bad\r\nvalue" })).text();
@@ -196,30 +186,24 @@ assert.ok(providerCalls.some(url => url.searchParams.get("updated_since")), "inc
 assert.ok(db.runs.length >= 4);
 assert.ok([...db.videos.values()].every(row => row.metadata_json && row.embed_url?.startsWith("https://adultembed.com/player/embed/")));
 
-// Client regression guards: route generation and cancellation are explicit in the shipped app.
+// Client regression guards: source watch, hover previews and clean browser history.
 const { readFile } = await import("node:fs/promises");
 const appSource = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
-assert.match(appSource, /routeController\.abort\(\)/);
-assert.match(appSource, /section\(ctx, "Recently indexed", "\/catalogue\/videos"/);
-assert.doesNotMatch(appSource, /Trending this week|section\(ctx, "Most popular"/, "homepage must not render duplicate popularity sections");
-assert.match(appSource, /if \(suggestionController\) suggestionController\.abort\(\)/);
+assert.match(appSource, /routeController\\.abort\\(\\)/);
+assert.match(appSource, /section\\(ctx, "Recently indexed", "\\/catalogue\\/videos"/);
+assert.doesNotMatch(appSource, /Trending this week|section\\(ctx, "Most popular"/, "homepage must not render duplicate popularity sections");
+assert.match(appSource, /if \\(suggestionController\\) suggestionController\\.abort\\(\\)/);
 assert.match(appSource, /routeVersion/);
-assert.match(appSource, /if \(!current\(ctx\)\) return/);
-assert.doesNotMatch(appSource, /Back to Home|Play video|Press Play to request the official player/, "video cards must not require separate home or play buttons");
-assert.match(appSource, /No videos currently pass the source-link and content-quality checks/);
-assert.match(appSource, /safePlayerUrl\(embed\?\.player_url, id\)/, "only a validated provider-signed player URL may be embedded");
-assert.match(appSource, /u\.hostname === "adultembed\.com" && u\.pathname/, "signed player host must remain stricter than thumbnail hosts");
-assert.match(appSource, /sandbox: "allow-scripts allow-same-origin allow-forms allow-presentation"/, "player challenge forms are permitted while popups and top-level navigation remain restricted");
-assert.match(appSource, /history\.pushState\(\{ pornigoRoute: true \}, "", target\.pathname \+ target\.search \+ target\.hash\)/, "normal in-app navigation should add only the destination route");
-assert.match(appSource, /history\.pushState\(\{ pornigoHomeReturn: true \}, "", "\/"\)/, "direct video deep links should create a home entry behind the current page");
+assert.match(appSource, /if \\(!current\\(ctx\\)\\) return/);
+assert.doesNotMatch(appSource, /Back to Home|Play video|Press Play to request the official player|safePlayerUrl|adultembed\\.com/, "public client must not expose legacy player or navigation controls");
 assert.match(appSource, /pointerenter/, "source-provided video previews should play on hover where available");
-assert.match(appSource, /safeSourceUrl\(item\.source_url\)/, "discovery cards must link to the original source watch page");
-assert.match(appSource, /failure\.status = response\.status/);
-assert.doesNotMatch(appSource, /api\(\`\/videos\/\$\{id\}\/status\`/, "video detail should not make a redundant preflight status request");
+assert.match(appSource, /safeSourceUrl\\(item\\.source_url\\)/, "discovery cards must link to the original source watch page");
+assert.match(appSource, /rel: "nofollow noopener noreferrer"/, "external source links must not retain opener privileges");
+assert.match(appSource, /history\\.pushState\\(\\{ pornigoRoute: true \\}, "", target\\.pathname \\+ target\\.search \\+ target\\.hash\\)/, "normal in-app navigation should add only the destination route");
+assert.match(appSource, /failure\\.status = response\\.status/);
 for (const field of ["aliases", "age", "birthplace", "ethnicity", "hair", "eyes", "height", "weight", "measurements"]) {
   assert.ok(appSource.includes(`["${field}"`), `performer profile should render documented field ${field}`);
 }
-const duplicateLinkGuard = appSource.match(/for \(const \[label, raw\] of Object\.entries\(profile\.links\)\)([\s\S]*?)catch \{\}/)?.[1] || "";
-assert.equal((duplicateLinkGuard.match(/links\.push\(/g) || []).length, 1, "performer social links should not be duplicated");
-
+const duplicateLinkGuard = appSource.match(/for \\(const \\[label, raw\\] of Object\\.entries\\(profile\\.links\\)\\)([\\s\\S]*?)catch \\{\\}/)?.[1] || "";
+assert.equal((duplicateLinkGuard.match(/links\\.push\\(/g) || []).length, 1, "performer social links should not be duplicated");
 console.log("Pornigo tests passed: adapter validation, route metadata, performer safety/fields, report configuration, signed admin sessions, resumable D1 sync, incremental updates, duplicate upsert, and removed-video handling.");
