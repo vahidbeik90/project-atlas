@@ -196,7 +196,7 @@ assert.ok(!appSource.includes("Trending this week") && !appSource.includes('sect
 assert.ok(appSource.includes("suggestionController.abort()"));
 assert.ok(appSource.includes("routeVersion"));
 assert.ok(appSource.includes("if (!current(ctx)) return"));
-assert.ok(!/Back to Home|Play video|Press Play to request the official player|safePlayerUrl|adultembed\\.com/.test(appSource), "public client must not expose legacy player or navigation controls");
+assert.ok(!["Back to Home", "Play video", "Press Play to request the official player", "safePlayerUrl", "adultembed.com"].some(value => appSource.includes(value)), "public client must not expose legacy player or navigation controls");
 assert.ok(appSource.includes("pointerenter"), "source-provided video previews should play on hover where available");
 assert.ok(appSource.includes("safeSourceUrl(item.source_url)"), "discovery cards must link to the original source watch page");
 assert.ok(appSource.includes('rel: "nofollow noopener noreferrer"'), "external source links must not retain opener privileges");
@@ -205,6 +205,8 @@ assert.ok(appSource.includes("failure.status = response.status"));
 for (const field of ["aliases", "age", "birthplace", "ethnicity", "hair", "eyes", "height", "weight", "measurements"]) {
   assert.ok(appSource.includes(`["${field}"`), `performer profile should render documented field ${field}`);
 }
-const duplicateLinkGuard = appSource.match(/for \\(const \\[label, raw\\] of Object\\.entries\\(profile\\.links\\)\\)([\\s\\S]*?)catch \\{\\}/)?.[1] || "";
-assert.equal((duplicateLinkGuard.match(/links\\.push\\(/g) || []).length, 1, "performer social links should not be duplicated");
+const linkLoopStart = appSource.indexOf("for (const [label, raw] of Object.entries(profile.links))");
+const linkLoopEnd = appSource.indexOf("catch {}", linkLoopStart);
+const duplicateLinkGuard = linkLoopStart >= 0 && linkLoopEnd > linkLoopStart ? appSource.slice(linkLoopStart, linkLoopEnd) : "";
+assert.equal(duplicateLinkGuard.split("links.push(").length - 1, 1, "performer social links should not be duplicated");
 console.log("Pornigo tests passed: adapter validation, route metadata, performer safety/fields, report configuration, signed admin sessions, resumable D1 sync, incremental updates, duplicate upsert, and removed-video handling.");
