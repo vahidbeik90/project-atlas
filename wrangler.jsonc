@@ -21,7 +21,8 @@
     "d1_databases": [
       {
         "binding": "DB",
-        "database_id": "2bae7f46-6024-416f-b05b-8bff411821da"
+        "database_name": "pornigo-preview",
+        "database_id": "cd239800-3add-4fa2-a995-d1b3235db88e"
       }
     ]
   },
