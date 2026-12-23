@@ -53,6 +53,16 @@ let perverzijaRequest = "";
 globalThis.fetch = async (url, options) => {
   perverzijaRequest = String(url);
   assert.match(options.headers["user-agent"], /Pornigo/);
+  const parsed = new URL(url);
+  if (parsed.pathname.endsWith("/performers/sample-performer")) {
+    return Response.json({ data: {
+      name: "Sample Performer", aliases: ["Sample Alias"], scene_count: 7,
+      first_scene: "2020-01-01", last_scene: "2026-10-27",
+      image: "https://db.perverzija.com/static/p/sample.jpg",
+      urls: { watch: "https://tube.perverzija.com/stars/sample-performer/", page: "https://db.perverzija.com/performer/sample-performer" },
+      info: { birthplace: "Test City", ethnicity: "Not specified", hair_colour: "Brown", eye_colour: "Blue", fake_boobs: false }
+    } });
+  }
   return Response.json({
     data: [sourceScene],
     meta: { total: 1, page: 1, per_page: 24, pages: 1 },
