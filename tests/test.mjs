@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import worker from "../src/worker.js";
 import { adultembed, video, getApiBase } from "../src/adultembed.js";
 import { runCatalogueSync } from "../src/sync.js";
-import { normalizeScene, listScenes as listPerverzijaScenes } from "../src/perverzija.js";
+import { normalizeScene, listScenes as listPerverzijaScenes, getPerformer as getPerverzijaPerformer } from "../src/perverzija.js";
 import { FakeD1 } from "./fake-d1.mjs";
 import { env as assetEnv, raw, calls } from "./serve.mjs";
 
@@ -42,6 +42,7 @@ assert.equal(sourceNormalized.thumbnail, sourceScene.cover);
 assert.equal(normalizeScene({ ...sourceScene, cover: "https://delivery.kickass.com/covers/scene.jpg" }).thumbnail, "https://delivery.kickass.com/covers/scene.jpg", "documented studio CDN cover images must remain visible");
 assert.equal(sourceNormalized.duration, "30:49");
 assert.equal(sourceNormalized.tag_slugs[0], "romance");
+assert.equal(normalizeScene({ ...sourceScene, duration: null }).duration_seconds, null, "null durations must remain unknown instead of becoming 0:00");
 assert.equal(normalizeScene({ ...sourceScene, urls: { watch: "javascript:alert(1)" } }), null,
   "source records without a safe HTTPS watch URL must be excluded");
 assert.equal(normalizeScene({ ...sourceScene, cover: "https://cdn.perverzija.com.evil.test/cover.jpg" }).thumbnail, null,
@@ -64,6 +65,13 @@ assert.equal(sourceListing.body.results[0].id, "pvdb-1611928");
 assert.equal(sourceListing.body.source, "perverzija");
 assert.ok(perverzijaRequest.startsWith("https://api.perverzija.com/v1/scenes?"));
 assert.equal(new URL(perverzijaRequest).searchParams.get("q"), "sample");
+const performer = await getPerverzijaPerformer("sample-performer");
+assert.equal(performer.status, 200);
+assert.equal(performer.body.birthplace, "Test City");
+assert.equal(performer.body.hair, "Brown");
+assert.equal(performer.body.enhanced, false);
+assert.equal(performer.body.links["Watch page"], "https://tube.perverzija.com/stars/sample-performer/");
+assert.equal(performer.body.links["Database record"], "https://db.perverzija.com/performer/sample-performer");
 globalThis.fetch = originalFetchForSource;
 
 // Public Worker routes use only the global Perverzija metadata source.
@@ -72,6 +80,7 @@ globalThis.fetch = async (url, options) => {
   const parsed = new URL(url);
   const path = parsed.pathname.replace("/v1", "");
   if (path === "/scenes") return Response.json({ data: [sourceScene], meta: { total: 1, page: Number(parsed.searchParams.get("page") || 1), per_page: 24, pages: 1 }, links: { next: null } });
+  if (path === "/performers/sample-performer") return Response.json({ data: { name: "Sample Performer", aliases: ["Sample Alias"], scene_count: 7, first_scene: "2020-01-01", last_scene: "2026-10-27", image: "https://db.perverzija.com/static/p/sample.jpg", urls: { watch: "https://tube.perverzija.com/stars/sample-performer/", page: "https://db.perverzija.com/performer/sample-performer" }, info: { birthplace: "Test City", ethnicity: "Not specified", hair_colour: "Brown", eye_colour: "Blue", fake_boobs: false } } });
   if (path === "/tags" || path === "/performers" || path === "/studios") return Response.json({ data: [{ name: "Sample", slug: "sample", scene_count: 7 }], meta: { total: 1, page: 1, per_page: 100, pages: 1 }, links: { next: null } });
   return new Response("", { status: 404 });
 };
