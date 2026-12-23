@@ -67,7 +67,6 @@
     const poster = safeMedia(item.thumbnail);
     const sourceType = item.source_link_type || "watch";
     const sourceName = item.source_site || (sourceType === "database" ? "Perverzija DB" : sourceType === "official" ? "Official site" : "Perverzija");
-    const sourceAction = sourceType === "official" ? "Open official page" : sourceType === "database" ? "View database record" : "Watch at source";
     const image = poster ? h("img", { src: poster, alt: item.title || "Original video cover", loading: "lazy", decoding: "async" }) : null;
     const media = h("div", { class: "th" },
       image,
@@ -272,7 +271,6 @@
     const poster = safeMedia(scene.thumbnail);
     const source = safeSourceUrl(scene.source_url);
     const sourceLabel = scene.source_site || "Original source";
-    const sourceAction = scene.source_link_type === "database" ? "View source record" : scene.source_link_type === "official" ? "Watch on official site" : "Watch at original site";
     const posterContent = poster
       ? h("img", { class: "detail-poster", src: poster, alt: scene.title || "Original video cover", loading: "eager" })
       : h("div", { class: "detail-poster detail-poster-empty" }, h("strong", {}, scene.title || "Video"), h("span", {}, "Original cover unavailable"));
