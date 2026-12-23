@@ -76,6 +76,15 @@ const allowed = new Set([
   "max_duration", "ids"
 ]);
 const validDate = value => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value));
+function validateQuery(input) {
+  const aliases = new Set(["query", "categories", "tags", "performers", "studios", "content_type", "min_duration_seconds", "max_duration_seconds", "orientation", "period", "exclude_id", "count"]);
+  for (const [key, value] of input) {
+    if (!allowed.has(key) && !aliases.has(key)) return "Unsupported query parameter.";
+    if (key === "page" && (!/^\\d+$/.test(value) || Number(value) < 1 || Number(value) > 10000)) return "Invalid page number.";
+    if (key === "per_page" && (!/^\\d+$/.test(value) || Number(value) < 1 || Number(value) > 100)) return "Invalid page size.";
+  }
+  return null;
+}
 function mapQuery(params, { forList = false } = {}) {
   const out = new URLSearchParams();
   for (const [key, raw] of params) {
@@ -137,6 +146,8 @@ async function request(path, params = new URLSearchParams()) {
 }
 
 export async function listScenes(input = new URLSearchParams()) {
+  const invalid = validateQuery(input);
+  if (invalid) return { status: 400, body: { error: invalid } };
   const params = mapQuery(input);
   const result = await request("/scenes", params);
   if (result.status !== 200) return result;
@@ -169,6 +180,8 @@ export async function getScene(id) {
 }
 
 export async function listTaxonomy(type, input = new URLSearchParams()) {
+  const invalid = validateQuery(input);
+  if (invalid) return { status: 400, body: { error: invalid } };
   const path = ({ categories: "tags", tags: "tags", performers: "performers", studios: "studios", platforms: "studios" })[type];
   if (!path) return { status: 400, body: { error: "Invalid taxonomy type." } };
   const params = mapQuery(input, { forList: true });
