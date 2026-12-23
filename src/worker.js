@@ -164,7 +164,9 @@ async function publicApi(request, env, url) {
   // Public discovery now reads from the global Perverzija DB scene index.
   // Records carry their own watch URL; playback stays on that source instead of
   // embedding an unverified third-party player.
-  const sceneMatch = path.match(/^\/scene\/(\d{1,12})$/);\n  if (sceneMatch) return proxyResponse(await getPerverzijaScene(sceneMatch[1]));\n  if (path === "/catalogue/videos" || path === "/search" || path === "/videos/trending" || path === "/videos/random") {
+  const sceneMatch = path.match(/^\/scene\/(\d{1,12})$/);
+  if (sceneMatch) return proxyResponse(await getPerverzijaScene(sceneMatch[1]));
+  if (path === "/catalogue/videos" || path === "/search" || path === "/videos/trending" || path === "/videos/random") {
     const params = new URLSearchParams(url.searchParams);
     if (path === "/videos/trending") { params.delete("period"); params.set("sort", "-added"); }
     if (path === "/videos/random") { params.delete("count"); params.set("sort", "-duration"); }
