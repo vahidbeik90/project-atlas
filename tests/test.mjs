@@ -166,6 +166,7 @@ const pagedScene = (id, duration = 2700) => ({
   ...sourceScene, id, duration, scene_title: `Paged scene ${id}`, title: `Paged scene ${id}`
 });
 globalThis.fetch = async url => {
+  perverzijaRequest = String(url);
   const parsed = new URL(url);
   if (parsed.pathname === "/v1/scenes" && parsed.searchParams.has("min_duration")) {
     const page = Number(parsed.searchParams.get("page") || 1);
