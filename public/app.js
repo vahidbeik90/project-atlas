@@ -68,16 +68,12 @@
     const sourceType = item.source_link_type || "watch";
     const sourceName = item.source_site || (sourceType === "database" ? "Perverzija DB" : sourceType === "official" ? "Official site" : "Perverzija");
     const sourceAction = sourceType === "official" ? "Open official page" : sourceType === "database" ? "View database record" : "Watch at source";
-    const fallbackCover = !poster ? h("div", { class: "cover-fallback" },
-      h("span", { class: "cover-kicker" }, "PORNIGO / SCENE"),
-      h("strong", {}, item.studio?.name || item.network?.name || "Scene"),
-      h("small", {}, "Cover unavailable")
-    ) : null;
+    const image = poster ? h("img", { src: poster, alt: item.title || "Original video cover", loading: "lazy", decoding: "async" }) : null;
     const media = h("div", { class: "th" },
-      poster ? h("img", { src: poster, alt: item.title || "Video thumbnail", loading: "lazy", decoding: "async" }) : fallbackCover,
+      image,
       preview ? h("video", { class: "card-preview", src: preview, muted: true, playsinline: true, preload: "metadata", loop: true }) : null,
       item.duration ? h("span", { class: "duration" }, item.duration) : null,
-      h("span", { class: "preview-label" }, preview ? "PREVIEW" : poster ? "COVER" : "NO COVER")
+      h("span", { class: "preview-label" }, preview ? "PREVIEW" : "COVER")
     );
     const destination = `/video/${String(item.id).replace(/^pvdb-/, "")}-${slug(item.title)}`;
     const link = h("a", { class: "card", href: destination, "aria-label": `Open Pornigo details: ${item.title || "scene"}` },
@@ -89,6 +85,7 @@
       ),
       h("small", { class: "card-submeta" }, [item.studio?.name || item.network?.name || "", item.duration || ""].filter(Boolean).join(" · "))
     );
+    if (image) image.addEventListener("error", () => link.remove(), { once: true });
     if (preview) {
       const video = media.querySelector("video");
       let previewTimer = null;
@@ -276,15 +273,21 @@
     const source = safeSourceUrl(scene.source_url);
     const sourceLabel = scene.source_site || "Original source";
     const sourceAction = scene.source_link_type === "database" ? "View source record" : scene.source_link_type === "official" ? "Watch on official site" : "Watch at original site";
-    const player = h("section", { class: "detail-player" },
-      poster ? h("img", { class: "detail-poster", src: poster, alt: scene.title || "Video cover", loading: "eager" }) :
-        h("div", { class: "detail-poster detail-poster-empty" }, h("strong", {}, scene.title || "Video"), h("span", {}, "Original cover not supplied by source")),
-      h("div", { class: "detail-player-action" },
-        h("span", { class: "watch-kicker" }, "ORIGINAL SOURCE"),
-        h("p", {}, `This listing stays on Pornigo. Playback is provided by ${sourceLabel}.`),
-        source ? h("a", { class: "watch-button", href: source, target: "_blank", rel: "nofollow noopener noreferrer" }, sourceAction) : h("p", { class: "mu" }, "No playable source link is available.")
-      )
-    );
+    const posterContent = poster
+      ? h("img", { class: "detail-poster", src: poster, alt: scene.title || "Original video cover", loading: "eager" })
+      : h("div", { class: "detail-poster detail-poster-empty" }, h("strong", {}, scene.title || "Video"), h("span", {}, "Original cover unavailable"));
+    const posterLink = source ? h("a", {
+      class: "detail-poster-link",
+      href: source,
+      "aria-label": `Watch ${scene.title || "video"} at ${sourceLabel}`,
+      onClick: event => { event.preventDefault(); location.replace(source); }
+    }, posterContent, h("span", { class: "poster-play", "aria-hidden": "true" }, "▶")) : posterContent;
+    if (poster && posterLink instanceof HTMLElement) {
+      posterContent.addEventListener("error", () => {
+        posterLink.replaceChildren(h("div", { class: "detail-poster detail-poster-empty" }, "Original cover unavailable"));
+      }, { once: true });
+    }
+    const player = h("section", { class: "detail-player" }, posterLink);
     const performers = Array.isArray(scene.performers) ? scene.performers : [];
     const tags = Array.isArray(scene.tags) ? scene.tags : [];
     const tagSlugs = Array.isArray(scene.tag_slugs) ? scene.tag_slugs : [];
@@ -298,12 +301,11 @@
     const studio = scene.studio?.name && scene.studio?.slug
       ? h("a", { href: `/studio/${scene.studio.slug}` }, scene.studio.name) : null;
     ctx.view.append(
-      h("a", { class: "detail-back", href: "/" }, "← Browse videos"),
       h("div", { class: "video-detail" },
         player,
         h("section", { class: "detail-info" },
           h("h1", {}, scene.title || "Untitled video"),
-          h("div", { class: "detail-source" }, "Source: ", sourceLabel, scene.published_at ? ` · ${scene.published_at}` : ""),
+          h("div", { class: "detail-source" }, "Available to watch on: ", sourceLabel, scene.published_at ? ` · ${scene.published_at}` : ""),
           studio ? h("p", {}, h("b", {}, "Studio: "), studio) : null,
           performerLinks.length ? h("div", { class: "detail-block" }, h("b", {}, "Performers"), h("div", { class: "chips" }, performerLinks)) : null,
           tagLinks.length ? h("div", { class: "detail-block" }, h("b", {}, "Tags"), h("div", { class: "chips" }, tagLinks)) : null,
