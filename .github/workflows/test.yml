@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - fix/catalogue-taxonomy-filters
+      - redesign-multisource-foundation
   pull_request:
     branches:
       - main
