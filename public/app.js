@@ -5,7 +5,18 @@
   let routeController = null;
   let suggestionTimer = null;
   let suggestionController = null;
+  let pendingScrollRestoreY = null;
+  let scrollSaveFrame = 0;
   try { history.scrollRestoration = "manual"; } catch {}
+  addEventListener("scroll", () => {
+    if (pendingScrollRestoreY != null || scrollSaveFrame) return;
+    scrollSaveFrame = requestAnimationFrame(() => {
+      scrollSaveFrame = 0;
+      if (pendingScrollRestoreY != null) return;
+      const state = history.state || {};
+      if (state.pornigoRoute) history.replaceState({ ...state, scrollY: window.scrollY }, "", location.href);
+    });
+  }, { passive: true });
 
   function h(tag, attrs = {}, ...kids) {
     const el = document.createElement(tag);
@@ -431,9 +442,48 @@
     ctx.restoreScroll = () => {
       if (restoreScrollY == null || ctx.scrollRestoreScheduled) return;
       ctx.scrollRestoreScheduled = true;
-      requestAnimationFrame(() => requestAnimationFrame(() => {
-        if (current(ctx)) window.scrollTo(0, Math.max(0, Number(restoreScrollY) || 0));
-      }));
+      const targetY = Math.max(0, Number(restoreScrollY) || 0);
+      pendingScrollRestoreY = targetY;
+      const restore = async () => {
+        if (!current(ctx)) return;
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        try { await document.fonts?.ready; } catch {}
+        if (!current(ctx)) return;
+        // Wait for images that affect the restored viewport. Lazy images outside
+        // this area must not block navigation.
+        const relevantImages = [...root.querySelectorAll("img")].filter(img => {
+          const rect = img.getBoundingClientRect();
+          const absoluteTop = rect.top + window.scrollY;
+          return absoluteTop < targetY + window.innerHeight * 1.5
+            && absoluteTop + Math.max(rect.height, 180) > targetY - window.innerHeight * 0.5;
+        });
+        await Promise.all(relevantImages.map(img => {
+          if (img.complete) return img.decode?.().catch(() => {}) || Promise.resolve();
+          return new Promise(resolve => {
+            img.addEventListener("load", resolve, { once: true });
+            img.addEventListener("error", resolve, { once: true });
+            setTimeout(resolve, 1200);
+          });
+        }));
+        if (!current(ctx)) return;
+        // The category list is rebuilt asynchronously; repeat restoration while
+        // its height/images settle so late card insertion cannot pull the user
+        // back to the top or leave them at an intermediate position.
+        let previousHeight = -1;
+        let stableFrames = 0;
+        for (let attempt = 0; attempt < 18; attempt++) {
+          if (!current(ctx)) return;
+          window.scrollTo(0, targetY);
+          await new Promise(resolve => setTimeout(resolve, 100));
+          const height = Math.max(document.documentElement.scrollHeight, document.body.scrollHeight);
+          stableFrames = height === previousHeight ? stableFrames + 1 : 0;
+          previousHeight = height;
+          if (stableFrames >= 3 && height >= targetY + window.innerHeight * 0.8) break;
+        }
+        if (current(ctx)) window.scrollTo(0, targetY);
+        pendingScrollRestoreY = null;
+      };
+      restore().catch(() => { pendingScrollRestoreY = null; });
     };
     root.replaceChildren(ctx.view);
     document.getElementById("sug").replaceChildren();
@@ -498,10 +548,15 @@
     const target = new URL(url, location.href);
     if (target.origin !== location.origin) return;
     history.replaceState({ ...(history.state || {}), scrollY: window.scrollY }, "", location.href);
+    pendingScrollRestoreY = null;
     history.pushState({ pornigoRoute: true, scrollY: 0 }, "", target.pathname + target.search + target.hash);
     route();
   }
-  addEventListener("popstate", event => route(Number.isFinite(event.state?.scrollY) ? event.state.scrollY : 0));
+  addEventListener("popstate", event => {
+    const targetY = Number.isFinite(event.state?.scrollY) ? event.state.scrollY : 0;
+    pendingScrollRestoreY = targetY;
+    route(targetY);
+  });
   addEventListener("click", event => {
     const link = event.target.closest("a");
     if (link && !link.target && link.origin === location.origin && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
