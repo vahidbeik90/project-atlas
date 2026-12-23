@@ -93,6 +93,7 @@ const categoryApiFixtures = Object.fromEntries(categoryFilterCases.map(([slug, t
   const bad = { ...sourceScene, id: baseId + 1, scene_title: "A Generic Scene", tags: [{ slug: tagSlug, name: tagSlug }], performers: people };
   return [tagSlug, [good, bad]];
 }));
+assert.ok(normalizeScene(categoryApiFixtures.solo[1][0]), "solo fixture should normalize into a displayable scene");
 
 const originalFetchForSource = globalThis.fetch;
 let perverzijaRequest = "";
@@ -151,7 +152,7 @@ assert.equal(exactLesbian.body.results.some(item => item.external_id === "161193
 for (const [slug, tagSlug] of categoryFilterCases) {
   const filtered = await listPerverzijaTagScenes(slug, new URLSearchParams("page=1&per_page=36"), { category: true });
   assert.equal(filtered.status, 200, `${slug} category request should succeed`);
-  assert.equal(filtered.body.results.length, 1, `${slug} must reject the source's primary-tag-only false positive`);
+  assert.equal(filtered.body.results.length, 1, `${slug} must reject primary-tag-only false positives; url=${perverzijaRequest}; body=${JSON.stringify(filtered.body)}`);
   assert.equal(filtered.body.results[0].tag_slugs.includes(tagSlug), true, `${slug} result must retain its exact source category tag`);
 }
 const categories = await listPerverzijaTaxonomy("categories");
