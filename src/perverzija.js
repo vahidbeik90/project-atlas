@@ -113,7 +113,7 @@ function mapQuery(params, { forList = false } = {}) {
     if (target === "sort") {
       const sortMap = { newest: "-added", popular: "-added", longest: "-duration", shortest: "duration" };
       value = sortMap[value] || value;
-      if (!["added", "release_date", "-release_date", "duration", "-duration", "relevance", "title"].includes(value)) continue;
+      if (!["added", "-added", "release_date", "-release_date", "duration", "-duration", "relevance", "title"].includes(value)) continue;
     }
     out.set(target, value);
   }
