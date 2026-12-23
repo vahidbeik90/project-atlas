@@ -200,12 +200,17 @@
       select("min_duration", "Length", [["", "Any length"], ["600", "10+ minutes"], ["1800", "30+ minutes"]]),
       h("button", { type: "submit" }, "Apply")
     );
-    filterForm.onsubmit = event => {
-      event.preventDefault();
+    const applyFilters = event => {
+      event?.preventDefault();
       const values = { ...query, ...Object.fromEntries(new FormData(filterForm)), ...fixed };
       delete values.page;
       go(`${location.pathname}?${new URLSearchParams(Object.entries(values).filter(([, value]) => value))}`);
     };
+    filterForm.addEventListener("submit", applyFilters);
+    // Update results immediately when a filter selection changes.
+    filterForm.querySelectorAll("select").forEach(control => {
+      control.addEventListener("change", () => applyFilters());
+    });
     const params = { ...query, ...fixed, per_page: 48 };
     const nav = h("div");
     const list = section(ctx, title || (query.query ? `Results for “${query.query}”` : "Videos"), endpoint, params, data => nav.replaceChildren(pager({ ...query, ...fixed }, data, location.pathname)));
@@ -264,7 +269,7 @@
 
   async function videoPage(ctx, rawId) {
     const id = String(rawId || "").split("-")[0].replace(/^pvdb-/, "");
-    if (!/^\\d{1,12}$/.test(id)) throw new Error("Invalid video.");
+    if (!/^\d{1,12}$/.test(id)) throw new Error("Invalid video.");
     const scene = await api(`/scene/${id}`, {}, ctx.signal);
     if (!current(ctx)) return;
     const poster = safeMedia(scene.thumbnail);
