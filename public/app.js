@@ -25,7 +25,7 @@
   const safeMedia = value => {
     try {
       const u = new URL(value);
-      return u.protocol === "https:" && ["adultembed.com", "pornalizer.app"].includes(u.hostname) && !u.username && !u.password && !u.port ? u.href : null;
+      return u.protocol === "https:" && (["adultembed.com", "pornalizer.app"].includes(u.hostname) || u.hostname === "perverzija.com" || u.hostname.endsWith(".perverzija.com")) && !u.username && !u.password && !u.port ? u.href : null;
     } catch { return null; }
   };
   const safePlayerUrl = (value, id) => {
@@ -33,6 +33,10 @@
     if (!safe) return null;
     const u = new URL(safe);
     return u.hostname === "adultembed.com" && u.pathname === `/player/embed/${id}/` ? u.href : null;
+  };
+  const safeSourceUrl = value => {
+    try { const u = new URL(value); return u.protocol === "https:" && !u.username && !u.password && !u.port ? u.href : null; }
+    catch { return null; }
   };
   const current = ctx => ctx.version === routeVersion && !ctx.signal.aborted && ctx.view.isConnected;
 
@@ -59,10 +63,11 @@
       h("span", { class: "duration" }, item.duration || ""),
       h("span", { class: "preview-label" }, preview ? "PREVIEW" : "SOURCE")
     );
-    const link = h("a", { class: "card", href: `/video/${item.id}-${slug(item.title)}` },
+    const destination = safeSourceUrl(item.source_url) || `/video/${item.id}-${slug(item.title)}`;
+    const link = h("a", { class: "card", href: destination, rel: "nofollow noopener noreferrer", "aria-label": `Watch ${item.title || "video"} at source` },
       media,
       h("b", {}, item.title || "Untitled"),
-      h("small", { class: "mu" }, [item.provider || "Source", item.studio?.name, item.views ? `${Number(item.views).toLocaleString()} views` : ""].filter(Boolean).join(" · ")));
+      h("small", { class: "mu" }, [item.provider_label || item.provider || "Source", item.studio?.name, item.duration || ""].filter(Boolean).join(" · ")));
     if (preview) {
       const video = media.querySelector("video");
       link.addEventListener("pointerenter", () => { video.play().catch(() => {}); });
@@ -141,9 +146,8 @@
       return control;
     };
     filterForm.append(
-      select("sort", "Sort", [["newest", "Newest"], ["popular", "Most popular"], ["longest", "Longest"], ["shortest", "Shortest"]]),
-      select("orientation", "Orientation", [["all", "All orientations"], ["straight", "Straight"], ["gay", "Gay"], ["trans", "Trans"], ["bi", "Bi"]]),
-      select("content_type", "Type", [["", "All types"], ["scene", "Studio"], ["amateur", "Amateur"]]),
+      select("sort", "Sort", [["newest", "Recently added"], ["-release_date", "Latest release"], ["-duration", "Longest"], ["duration", "Shortest"]]),
+      select("kind", "Type", [["", "All types"], ["scene", "Scenes"], ["movie", "Full movies"], ["vr", "VR"]]),
       select("min_duration", "Length", [["", "Any length"], ["600", "10+ minutes"], ["1800", "30+ minutes"]]),
       h("button", { type: "submit" }, "Apply")
     );
@@ -296,12 +300,12 @@
     try {
       if (!page) {
         ctx.view.append(h("h1", {}, "Discover more. Explore freely."),
-          section(ctx, "Most viewed", "/videos/trending", { per_page: 8 }),
-          section(ctx, "Recently added", "/catalogue/videos", { sort: "newest", per_page: 8 }),
-          section(ctx, "Something new", "/videos/random", { count: 8 }));
+          section(ctx, "Recently indexed", "/catalogue/videos", { sort: "newest", per_page: 8 }),
+          section(ctx, "Latest studio releases", "/catalogue/videos", { sort: "-release_date", per_page: 8 }),
+          section(ctx, "Full-length movies", "/catalogue/videos", { kind: "movie", sort: "-release_date", per_page: 8 }));
       } else if (page === "new") {
         searchPage(ctx, { sort: "newest", ...query }, {}, "New Videos", "/catalogue/videos");
-      } else if (page === "search") searchPage(ctx, query, {}, null, "/search");
+      } else if (page === "search") searchPage(ctx, query, {}, null, "/catalogue/videos");
       else if (page === "video") {
         const id = (arg || "").match(/^\d{1,12}/)?.[0];
         if (!id) throw new Error("Invalid video address.");
