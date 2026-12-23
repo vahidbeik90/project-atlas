@@ -130,6 +130,7 @@ globalThis.fetch = async (url, options) => {
   const path = parsed.pathname.replace("/v1", "");
   if (path === "/scenes/1611928") return Response.json({ data: sourceScene });
   if (path === "/scenes") return Response.json({ data: [sourceScene], meta: { total: 1, page: Number(parsed.searchParams.get("page") || 1), per_page: 24, pages: 1 }, links: { next: null } });
+  if (path === "/tags/anal/scenes") return Response.json({ data: [analSceneOne], meta: { total: 1, page: Number(parsed.searchParams.get("page") || 1), per_page: 100, pages: 1 }, links: { next: null } });
   if (path === "/performers/sample-performer") return Response.json({ data: { name: "Sample Performer", aliases: ["Sample Alias"], scene_count: 7, first_scene: "2020-01-01", last_scene: "2026-10-27", image: "https://db.perverzija.com/static/p/sample.jpg", urls: { watch: "https://tube.perverzija.com/stars/sample-performer/", page: "https://db.perverzija.com/performer/sample-performer" }, info: { birthplace: "Test City", ethnicity: "Not specified", hair_colour: "Brown", eye_colour: "Blue", fake_boobs: false } } });
   if (path === "/tags" || path === "/performers" || path === "/studios") return Response.json({ data: [{ name: "Sample", slug: "sample", scene_count: 7 }], meta: { total: 1, page: 1, per_page: 100, pages: 1 }, links: { next: null } });
   return new Response("", { status: 404 });
