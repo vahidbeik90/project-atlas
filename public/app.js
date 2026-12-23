@@ -25,14 +25,8 @@
   const safeMedia = value => {
     try {
       const u = new URL(value);
-      return u.protocol === "https:" && (["adultembed.com", "pornalizer.app"].includes(u.hostname) || u.hostname === "perverzija.com" || u.hostname.endsWith(".perverzija.com")) && !u.username && !u.password && !u.port ? u.href : null;
+      return u.protocol === "https:" && (u.hostname === "perverzija.com" || u.hostname.endsWith(".perverzija.com")) && !u.username && !u.password && !u.port ? u.href : null;
     } catch { return null; }
-  };
-  const safePlayerUrl = (value, id) => {
-    const safe = safeMedia(value);
-    if (!safe) return null;
-    const u = new URL(safe);
-    return u.hostname === "adultembed.com" && u.pathname === `/player/embed/${id}/` ? u.href : null;
   };
   const safeSourceUrl = value => {
     try { const u = new URL(value); return u.protocol === "https:" && !u.username && !u.password && !u.port ? u.href : null; }
@@ -163,54 +157,6 @@
     ctx.view.append(filterForm, list, nav);
   }
 
-  function reportLink(id, title) {
-    id = id || "";
-    title = title || "Unknown video";
-    const pageUrl = location.href;
-    const contactEmail = config.contactEmail || "support.pornigo@gmail.com";
-    const subject = `Pornigo content report - video ${id}`;
-    const body = `Please review this video.\n\nVideo ID: ${id}\nTitle: ${title}\nPage: ${pageUrl}\n\nReason for report:\n`;
-    return h("a", { href: `mailto:${contactEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}` }, "Report this video");
-  }
-
-  async function watch(ctx, id) {
-    if (!current(ctx)) return;
-    const record = window.__PORNIGO_BOOTSTRAP__?.video || {};
-    const title = record.title || "Video";
-    document.title = `${title} | Pornigo`;
-    const playerHint = h("p", { class: "mu", "aria-live": "polite" }, "Connecting to the source player…");
-    const playerBox = h("div", { class: "player-frame" });
-    ctx.view.replaceChildren(
-      h("div", { class: "watch-kicker" }, "SOURCE VIDEO"),
-      h("h1", {}, title),
-      h("p", { class: "mu watch-meta" }, [record.duration || "", record.studio?.name || "", record.provider || "Source"].filter(Boolean).join(" · ")),
-      playerHint,
-      playerBox,
-      reportLink(id, title)
-    );
-    try {
-      const embed = await api(`/videos/${id}/embed`, {}, ctx.signal);
-      if (!current(ctx)) return;
-      const playerUrl = safePlayerUrl(embed?.player_url, id);
-      if (!playerUrl) throw new Error("The source did not return a valid player link.");
-      const frame = h("iframe", {
-        src: playerUrl,
-        title,
-        loading: "eager",
-        allow: "autoplay; fullscreen; encrypted-media; picture-in-picture",
-        allowfullscreen: true,
-        referrerpolicy: "strict-origin-when-cross-origin",
-        sandbox: "allow-scripts allow-same-origin allow-forms allow-presentation",
-        style: "display:block;width:100%;height:100%;min-height:220px;border:0;background:#000"
-      });
-      playerBox.replaceChildren(frame);
-      playerHint.textContent = "The source player is provided by the original video service.";
-    } catch (error) {
-      if (!current(ctx) || error.name === "AbortError") return;
-      playerHint.textContent = error.message || "The source player could not be loaded.";
-    }
-  }
-
   const profileFields = [
     ["aliases", "Aliases"], ["age", "Age"], ["birthplace", "Birthplace"], ["ethnicity", "Ethnicity"],
     ["hair", "Hair"], ["eyes", "Eyes"], ["height", "Height"], ["weight", "Weight"],
@@ -316,11 +262,7 @@
       } else if (page === "new") {
         searchPage(ctx, { sort: "newest", ...query }, {}, "New Videos", "/catalogue/videos");
       } else if (page === "search") searchPage(ctx, query, {}, null, "/catalogue/videos");
-      else if (page === "video") {
-        const id = (arg || "").match(/^\d{1,12}/)?.[0];
-        if (!id) throw new Error("Invalid video address.");
-        await watch(ctx, id);
-      } else if (["category", "tag", "studio", "performer"].includes(page) && arg) {
+      else if (["category", "tag", "studio", "performer"].includes(page) && arg) {
         const key = { category: "categories", tag: "tags", studio: "studios", performer: "performers" }[page];
         searchPage(ctx, query, { [key]: arg }, arg.replace(/-/g, " "), "/search");
         if (page === "performer") performerProfile(ctx, arg);
@@ -337,7 +279,7 @@
           } else ctx.view.append(h("p", { class: "mu" }, "Contact email is not configured yet."));
         }
       } else ctx.view.append(h("h1", {}, "Page not found"));
-      if (current(ctx) && page !== "video") {
+      if (current(ctx)) {
         const heading = ctx.view.querySelector("h1,h2");
         if (heading) document.title = `${heading.textContent} | Pornigo`;
       }
@@ -349,13 +291,6 @@
     if (target.origin !== location.origin) return;
     history.pushState({ pornigoRoute: true }, "", target.pathname + target.search + target.hash);
     route();
-  }
-  function ensureHomeReturnForDirectVideo() {
-    if (location.pathname.startsWith("/video/") && !history.state?.pornigoVideoRoute) {
-      const videoUrl = location.pathname + location.search + location.hash;
-      history.replaceState({ pornigoHomeReturn: true }, "", "/");
-      history.pushState({ pornigoVideoRoute: true }, "", videoUrl);
-    }
   }
   addEventListener("popstate", () => route());
   addEventListener("click", event => {
@@ -371,7 +306,7 @@
   };
 
   const gate = document.getElementById("gate");
-  const start = () => { gate.hidden = true; ensureHomeReturnForDirectVideo(); route(); };
+  const start = () => { gate.hidden = true; route(); };
   let ageConfirmed = false;
   try { ageConfirmed = localStorage.getItem("pornigo-age") === "1"; } catch {}
   if (ageConfirmed) start(); else gate.hidden = false;
