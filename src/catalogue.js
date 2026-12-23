@@ -70,7 +70,7 @@ export async function listStoredVideos(db, params = {}) {
   const tags = split(params.get("tags"));
   if (tags.length) { where.push(`EXISTS (SELECT 1 FROM json_each(v.tags_slugs_json) t WHERE t.value IN (${tags.map(() => "?").join(",")}))`); binds.push(...tags); }
   const excludeId = params.get("exclude_id");
-  if (excludeId && /^\\d{1,12}$/.test(excludeId)) { where.push("v.provider_id <> ?"); binds.push(excludeId); }
+  if (excludeId && /^\d{1,12}$/.test(excludeId)) { where.push("v.provider_id <> ?"); binds.push(excludeId); }
 
   const sort = params.get("sort") || "newest";
   const orderBy = ({ newest: "COALESCE(v.published_at, v.first_seen_at) DESC, provider_id DESC", oldest: "COALESCE(v.published_at, v.first_seen_at) ASC, provider_id ASC", updated: "COALESCE(v.last_updated, v.first_seen_at) DESC", popular: "COALESCE(v.views, 0) DESC, COALESCE(v.published_at, v.first_seen_at) DESC", longest: "COALESCE(v.duration_seconds, 0) DESC", shortest: "COALESCE(v.duration_seconds, 0) ASC", random: "RANDOM()" })[sort] || "COALESCE(v.published_at, v.first_seen_at) DESC, provider_id DESC";
