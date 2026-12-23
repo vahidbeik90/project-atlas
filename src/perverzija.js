@@ -33,8 +33,12 @@ const durationLabel = seconds => {
 export function normalizeScene(raw) {
   if (!raw || typeof raw !== "object" || !Number.isSafeInteger(Number(raw.id)) || Number(raw.id) <= 0) return null;
   const urls = raw.urls && typeof raw.urls === "object" ? raw.urls : {};
-  const sourceUrl = safeHttps(urls.watch);
-  if (sourceUrl && new URL(sourceUrl).hostname !== "tube.perverzija.com") return null;
+  const watchUrl = safeHttps(urls.watch);
+  if (watchUrl && new URL(watchUrl).hostname !== "tube.perverzija.com") return null;
+  const officialUrl = safeHttps(urls.official);
+  // Some records have no Perverzija watch URL but do provide the studio's
+  // official scene page. Keep those discoverable and link to that page.
+  const sourceUrl = watchUrl || officialUrl;
   if (!sourceUrl) return null;
   const tags = refs(raw.tags);
   const performers = refs(raw.performers);
@@ -64,8 +68,9 @@ export function normalizeScene(raw) {
     network,
     views: null,
     source_url: sourceUrl,
+    source_link_type: watchUrl ? "watch" : "official",
     source_page_url: safeHttps(urls.page),
-    official_url: safeHttps(urls.official),
+    official_url: officialUrl,
     attribution_url: ATTRIBUTION_URL
   };
 }
