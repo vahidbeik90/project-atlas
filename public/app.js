@@ -77,7 +77,7 @@
     const items = Array.isArray(data?.results) ? data.results : [];
     if (!items.length) {
       box.replaceChildren(h("p", { class: "mu" },
-        "No videos currently pass the source-link and content-quality checks. The catalogue will appear here as records are approved."));
+        "No matching scenes were returned by the source. Try another search or filter."));
       return;
     }
     const cards = items.map(item => {
