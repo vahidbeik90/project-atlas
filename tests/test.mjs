@@ -56,11 +56,12 @@ globalThis.fetch = async (url, options) => {
   const parsed = new URL(url);
   if (parsed.pathname.endsWith("/performers/sample-performer")) {
     return Response.json({ data: {
-      name: "Sample Performer", aliases: ["Sample Alias"], scene_count: 7,
+      name: "Sample Performer", gender: "female", aliases: ["Sample Alias"], scene_count: 7,
       first_scene: "2020-01-01", last_scene: "2026-10-27",
-      image: "https://db.perverzija.com/static/p/sample.jpg",
-      urls: { watch: "https://tube.perverzija.com/stars/sample-performer/", page: "https://db.perverzija.com/performer/sample-performer" },
-      info: { birthplace: "Test City", ethnicity: "Not specified", hair_colour: "Brown", eye_colour: "Blue", fake_boobs: false }
+      studios: [{ name: "Sample Studio", slug: "sample-studio", scenes: 3 }],
+      costars: [{ name: "Other Performer", slug: "other-performer", scenes: 2 }],
+      top_tags: [{ name: "Romance", slug: "romance", scenes: 4 }],
+      urls: { watch: "https://tube.perverzija.com/stars/sample-performer/", page: "https://db.perverzija.com/performer/sample-performer" }
     } });
   }
   return Response.json({
@@ -77,9 +78,10 @@ assert.ok(perverzijaRequest.startsWith("https://api.perverzija.com/v1/scenes?"))
 assert.equal(new URL(perverzijaRequest).searchParams.get("q"), "sample");
 const performer = await getPerverzijaPerformer("sample-performer");
 assert.equal(performer.status, 200);
-assert.equal(performer.body.birthplace, "Test City");
-assert.equal(performer.body.hair, "Brown");
-assert.equal(performer.body.enhanced, false);
+assert.equal(performer.body.gender, "female");
+assert.equal(performer.body.top_studios[0], "Sample Studio");
+assert.equal(performer.body.costars[0], "Other Performer");
+assert.equal(performer.body.top_tags[0], "Romance");
 assert.equal(performer.body.links["Watch page"], "https://tube.perverzija.com/stars/sample-performer/");
 assert.equal(performer.body.links["Database record"], "https://db.perverzija.com/performer/sample-performer");
 globalThis.fetch = originalFetchForSource;
@@ -221,7 +223,7 @@ assert.ok(appSource.includes("safeSourceUrl(item.source_url)"), "discovery cards
 assert.ok(appSource.includes('rel: "nofollow noopener noreferrer"'), "external source links must not retain opener privileges");
 assert.ok(appSource.includes("history.pushState({ pornigoRoute: true }, \"\", target.pathname + target.search + target.hash)"));
 assert.ok(appSource.includes("failure.status = response.status"));
-for (const field of ["aliases", "age", "birthplace", "ethnicity", "hair", "eyes", "height", "weight", "measurements"]) {
+for (const field of ["gender", "aliases", "scene_count", "first_scene", "last_scene", "top_studios", "costars", "top_tags"]) {
   assert.ok(appSource.includes(`["${field}"`), `performer profile should render documented field ${field}`);
 }
 const linkLoopStart = appSource.indexOf("for (const [label, raw] of Object.entries(profile.links))");
