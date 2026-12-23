@@ -246,7 +246,7 @@ const CATEGORY_EVIDENCE = Object.freeze({
     tags: ["blow job", "bj", "deepthroat", "deep throat", "fellatio", "cock sucking", "sucking cock"]
   },
   anal: {
-    title: ["anal", "anal sex", "anal penetration", "anal fucking", "anal fuck", "ass fucking", "assfucking", "butt fucking", "buttfuck", "pegging"],
+    title: ["anal sex", "anal scene", "anal punishment", "anal training", "anal penetration", "anal fucking", "anal fuck", "ass fucking", "assfucking", "butt fucking", "buttfuck", "pegging"],
     tags: ["anal sex", "anal penetration", "anal fucking", "anal fuck", "ass fucking", "assfucking", "butt fucking", "buttfuck", "pegging"]
   },
   lesbian: {
@@ -262,7 +262,7 @@ const CATEGORY_EVIDENCE = Object.freeze({
     tags: ["masturbating", "masturbate", "self pleasure", "solo masturbation", "female masturbation", "male masturbation", "mutual masturbation"]
   },
   "rough-sex": {
-    title: ["rough sex", "rough", "hard sex", "aggressive sex"],
+    title: ["rough sex", "hard sex", "aggressive sex"],
     tags: ["rough sex", "rough play", "hard sex", "aggressive sex", "pounding"]
   },
   handjob: {
