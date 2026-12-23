@@ -8,6 +8,10 @@ import { env as assetEnv, raw, calls } from "./serve.mjs";
 // Adapter validation and URL allowlists.
 const normalized = video(raw);
 assert.equal(normalized.thumbnail, null);
+assert.equal(video({ id: 3, thumbnail: "https://pornalizer.app/media/thumbnails/webp/test.webp" }).thumbnail,
+  "https://pornalizer.app/media/thumbnails/webp/test.webp", "the official alternate thumbnail host must remain usable");
+assert.equal(video({ id: 3, thumbnail: "https://pornalizer.app.evil.test/thumb.webp" }).thumbnail, null,
+  "thumbnail host matching must use exact hostnames");
 assert.ok(normalized.player_url);
 assert.equal(video({ id: 2, embed: { url: "javascript:alert(1)" } }).player_url, "https://adultembed.com/player/embed/2/");
 assert.equal(video({ id: 2, embed: { url: "https://pornalizer.app:8443/player/2" } }).player_url, "https://adultembed.com/player/embed/2/");
@@ -157,6 +161,7 @@ assert.match(appSource, /if \(!current\(ctx\)\) return/);
 assert.match(appSource, /Press Play to request the official player/);
 assert.match(appSource, /No videos currently pass the source-link and content-quality checks/);
 assert.match(appSource, /safePlayerUrl\(embed\?\.player_url, id\)/, "only a validated provider-signed player URL may be embedded");
+assert.match(appSource, /u\.hostname === "adultembed\.com" && u\.pathname/, "signed player host must remain stricter than thumbnail hosts");
 assert.match(appSource, /sandbox: "allow-scripts allow-same-origin allow-forms allow-presentation"/, "player challenge forms are permitted while popups and top-level navigation remain restricted");
 assert.match(appSource, /history\.pushState\(\{ pornigoHomeReturn: true \}, "", "\/"\)/, "opening a video must place the home page behind it in browser history");
 assert.match(appSource, /location\.replace\("\/"\)/, "the page must provide a history-free one-tap return home");
