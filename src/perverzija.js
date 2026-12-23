@@ -325,10 +325,9 @@ function matchesCategory(raw, categorySlug) {
   const sceneTitle = raw?.scene_title || raw?.title || "";
   const titleEvidence = hasCategoryTerm([sceneTitle], evidence.title);
   const tagEvidence = hasCategoryTerm(independentTags, evidence.tags);
-  const cast = Array.isArray(raw?.performers) ? raw.performers : [];
-  const singlePerformerMasturbation = categorySlug === "masturbation" && cast.length === 1;
-  if (!titleEvidence && !tagEvidence && !singlePerformerMasturbation) return false;
+  if (!titleEvidence && !tagEvidence) return false;
 
+  const cast = Array.isArray(raw?.performers) ? raw.performers : [];
   if (categorySlug === "solo" && cast.length !== 1) return false;
   if (categorySlug === "lesbian") {
     const female = new Set(["female", "f", "woman", "women", "girl"]);
