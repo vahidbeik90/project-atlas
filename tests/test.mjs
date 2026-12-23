@@ -20,6 +20,10 @@ assert.equal(getApiBase({ ADULT_EMBED_API_BASE_URL: "https://pornalizer.app/api/
 globalThis.fetch = async url => {
   calls.push(String(url));
   const path = new URL(url).pathname.replace("/api/v1", "");
+  if (/^\/api\/videos\/\d+\/get-embed\/$/.test(path)) {
+    const id = path.match(/\/videos\/(\d+)\/get-embed\//)[1];
+    return Response.json({ player_url: `https://adultembed.com/player/embed/${id}/?sig=test` });
+  }
   if (path === "/videos/404") return new Response("", { status: 404 });
   if (path === "/videos/429") return new Response("", { status: 429, headers: { "retry-after": "60" } });
   if (path === "/videos/500") return new Response("error", { status: 500 });
@@ -34,13 +38,23 @@ globalThis.fetch = async url => {
 const apiCases = [
   ["/api/search?query=a&page=2", 200], ["/api/search?page=0", 400], ["/api/search?evil=1", 400],
   ["/api/search?constructor=1", 400], ["/api/videos/trending?page=51", 400], ["/api/videos/removed?since=2026-12-01", 200],
-  ["/api/videos/1/status", 200], ["/api/suggest?q=a", 400], ["/api/nope", 404], ["/api/videos/404", 404],
+  ["/api/videos/1/status", 200], ["/api/videos/1/embed", 200], ["/api/suggest?q=a", 400], ["/api/nope", 404], ["/api/videos/404", 404],
   ["/api/videos/429", 429], ["/api/videos/500", 502], ["/video/1", 200], ["/video/404", 404], ["/nothing", 404],
   ["/sitemap.xml", 200], ["/robots.txt", 200]
 ];
 const get = path => worker.fetch(new Request(`https://x.dev${path}`), assetEnv);
 for (const [path, status] of apiCases) assert.equal((await get(path)).status, status, path);
 assert.ok(calls.some(value => value.startsWith("https://adultembed.com/api/v1/search?query=a&page=2")));
+assert.ok(calls.some(value => value.startsWith("https://adultembed.com/api/videos/1/get-embed/")), "player links must use AdultEmbed's signed-embed endpoint");
+const callsBeforeLocal = calls.length;
+const localSearch = await worker.fetch(new Request("https://x.dev/api/search?query=fixture"), { ...assetEnv, DB: new FakeD1() });
+assert.equal(localSearch.status, 200);
+assert.equal((await localSearch.json()).source, "catalogue", "public search must use reviewed D1 records when a database is configured");
+const localTrending = await worker.fetch(new Request("https://x.dev/api/videos/trending?per_page=8"), { ...assetEnv, DB: new FakeD1() });
+assert.equal((await localTrending.json()).source, "catalogue", "trending must use reviewed D1 records");
+const localRandom = await worker.fetch(new Request("https://x.dev/api/videos/random?count=8"), { ...assetEnv, DB: new FakeD1() });
+assert.equal((await localRandom.json()).source, "catalogue", "random videos must use reviewed D1 records");
+assert.equal(calls.length, callsBeforeLocal, "D1-backed listing routes must not fetch unreviewed provider results");
 const html = await (await get("/video/1-x")).text();
 assert.ok(html.includes("&#60;b&#62;") && html.includes('rel="canonical" href="https://x.dev/video/1-fixture-b-title-b-with-a-fairly-long-name"'));
 assert.ok(html.includes("__PORNIGO_BOOTSTRAP__"), "server video JSON bootstrap must be injected");
@@ -140,10 +154,12 @@ assert.match(appSource, /routeController\.abort\(\)/);
 assert.match(appSource, /if \(suggestionController\) suggestionController\.abort\(\)/);
 assert.match(appSource, /routeVersion/);
 assert.match(appSource, /if \(!current\(ctx\)\) return/);
-assert.match(appSource, /The official AdultEmbed player loads only after you press Play/);
+assert.match(appSource, /The official player will open here after you press Play/);
 assert.match(appSource, /No videos currently pass the source-link and content-quality checks/);
-assert.match(appSource, /https:\/\/adultembed\.com\/player\/embed\//, "only the official AdultEmbed player may be embedded");
-assert.match(appSource, /sandbox: "allow-scripts allow-same-origin allow-presentation"/, "player must block popups and top-level navigation");
+assert.match(appSource, /safePlayerUrl\(embed\?\.player_url, id\)/, "only a validated provider-signed player URL may be embedded");
+assert.match(appSource, /sandbox: "allow-scripts allow-same-origin allow-forms allow-presentation"/, "player challenge forms are permitted while popups and top-level navigation remain restricted");
+assert.match(appSource, /history\.pushState\(\{ pornigoHomeReturn: true \}, "", "\/"\)/, "opening a video must place the home page behind it in browser history");
+assert.match(appSource, /location\.replace\("\/"\)/, "the page must provide a history-free one-tap return home");
 assert.match(appSource, /status\?\.active !== true/, "player must be gated by a live provider status check");
 for (const field of ["aliases", "age", "birthplace", "ethnicity", "hair", "eyes", "height", "weight", "measurements"]) {
   assert.ok(appSource.includes(`["${field}"`), `performer profile should render documented field ${field}`);
