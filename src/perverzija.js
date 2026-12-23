@@ -407,6 +407,12 @@ async function listSceneBatch(path, input = new URLSearchParams(), { tagSlug = n
     if (!hasSourceNext) break;
   }
 
+  // Enforce duration ordering locally as a safeguard if the provider ignores
+  // its sort parameter. The source request still carries the same sort value.
+  const requestedSort = input.get("sort");
+  if (requestedSort === "duration") rawScenes.sort((a, b) => (a.duration_seconds ?? Number.MAX_SAFE_INTEGER) - (b.duration_seconds ?? Number.MAX_SAFE_INTEGER));
+  else if (requestedSort === "-duration") rawScenes.sort((a, b) => (b.duration_seconds ?? -1) - (a.duration_seconds ?? -1));
+
   const hasMore = rawScenes.length > endIndex || sourceHasMore;
   const estimatedValidTotal = rawScannedCount && sourceMeta.total
     ? Math.max(rawScenes.length, Math.ceil(sourceMeta.total * rawScenes.length / rawScannedCount))
