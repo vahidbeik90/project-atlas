@@ -39,6 +39,7 @@ assert.equal(sourceNormalized.id, "pvdb-1611928");
 assert.equal(sourceNormalized.provider, "perverzija");
 assert.equal(sourceNormalized.source_url, sourceScene.urls.watch);
 assert.equal(sourceNormalized.thumbnail, sourceScene.cover);
+assert.equal(normalizeScene({ ...sourceScene, cover: "https://delivery.kickass.com/covers/scene.jpg" }).thumbnail, "https://delivery.kickass.com/covers/scene.jpg", "documented studio CDN cover images must remain visible");
 assert.equal(sourceNormalized.duration, "30:49");
 assert.equal(sourceNormalized.tag_slugs[0], "romance");
 assert.equal(normalizeScene({ ...sourceScene, urls: { watch: "javascript:alert(1)" } }), null,
