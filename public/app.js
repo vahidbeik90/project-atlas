@@ -158,11 +158,9 @@
   }
 
   const profileFields = [
-    ["aliases", "Aliases"], ["age", "Age"], ["birthplace", "Birthplace"], ["ethnicity", "Ethnicity"],
-    ["hair", "Hair"], ["eyes", "Eyes"], ["height", "Height"], ["weight", "Weight"],
-    ["measurements", "Measurements"], ["natural", "Natural"], ["enhanced", "Enhanced"],
-    ["tattoos", "Tattoos"], ["piercings", "Piercings"], ["career_years", "Career"],
-    ["career_start", "Career started"], ["career_end", "Career ended"]
+    ["gender", "Gender"], ["aliases", "Also credited as"], ["scene_count", "Scenes indexed"],
+    ["first_scene", "First indexed scene"], ["last_scene", "Latest indexed scene"],
+    ["top_studios", "Top studios"], ["costars", "Frequent co-stars"], ["top_tags", "Top tags"]
   ];
   function displayValue(value) {
     if (Array.isArray(value)) return value.filter(x => ["string", "number"].includes(typeof x)).join(", ");
