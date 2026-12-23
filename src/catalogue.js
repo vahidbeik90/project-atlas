@@ -20,7 +20,8 @@ function isQuarantined(video) {
 }
 const publicSafetySql = `LOWER(v.title) NOT LIKE '%leak%' AND LOWER(v.description) NOT LIKE '%leak%'
  AND NOT EXISTS (SELECT 1 FROM json_each(v.categories_json) q WHERE LOWER(COALESCE(json_extract(q.value,'$.slug'),'')) LIKE '%leak%' OR LOWER(COALESCE(json_extract(q.value,'$.name'),'')) LIKE '%leak%')
- AND NOT EXISTS (SELECT 1 FROM json_each(v.tags_slugs_json) q WHERE LOWER(q.value) LIKE '%leak%')`;
+ AND NOT EXISTS (SELECT 1 FROM json_each(v.tags_slugs_json) q WHERE LOWER(q.value) LIKE '%leak%')
+ AND NOT EXISTS (SELECT 1 FROM json_each(v.tags_json) q WHERE LOWER(CAST(q.value AS TEXT)) LIKE '%leak%')`;
 
 
 export async function getStoredVideo(db, id) {
@@ -68,9 +69,11 @@ export async function listStoredVideos(db, params = {}) {
   if (studios.length) { where.push(`json_extract(v.studio_json, '$.slug') IN (${studios.map(() => "?").join(",")})`); binds.push(...studios); }
   const tags = split(params.get("tags"));
   if (tags.length) { where.push(`EXISTS (SELECT 1 FROM json_each(v.tags_slugs_json) t WHERE t.value IN (${tags.map(() => "?").join(",")}))`); binds.push(...tags); }
+  const excludeId = params.get("exclude_id");
+  if (excludeId && /^\\d{1,12}$/.test(excludeId)) { where.push("v.provider_id <> ?"); binds.push(excludeId); }
 
   const sort = params.get("sort") || "newest";
-  const orderBy = ({ newest: "COALESCE(v.published_at, v.first_seen_at) DESC, provider_id DESC", oldest: "COALESCE(v.published_at, v.first_seen_at) ASC, provider_id ASC", updated: "COALESCE(v.last_updated, v.first_seen_at) DESC", popular: "COALESCE(v.views, 0) DESC, COALESCE(v.published_at, v.first_seen_at) DESC", longest: "COALESCE(v.duration_seconds, 0) DESC", shortest: "COALESCE(v.duration_seconds, 0) ASC" })[sort] || "COALESCE(v.published_at, v.first_seen_at) DESC, provider_id DESC";
+  const orderBy = ({ newest: "COALESCE(v.published_at, v.first_seen_at) DESC, provider_id DESC", oldest: "COALESCE(v.published_at, v.first_seen_at) ASC, provider_id ASC", updated: "COALESCE(v.last_updated, v.first_seen_at) DESC", popular: "COALESCE(v.views, 0) DESC, COALESCE(v.published_at, v.first_seen_at) DESC", longest: "COALESCE(v.duration_seconds, 0) DESC", shortest: "COALESCE(v.duration_seconds, 0) ASC", random: "RANDOM()" })[sort] || "COALESCE(v.published_at, v.first_seen_at) DESC, provider_id DESC";
   const whereSql = where.join(" AND ");
   const count = await db.prepare(`SELECT COUNT(*) AS total FROM videos v WHERE ${whereSql}`).bind(...binds).first();
   const rows = await db.prepare(`SELECT v.metadata_json FROM videos v WHERE ${whereSql} ORDER BY ${orderBy} LIMIT ? OFFSET ?`)
