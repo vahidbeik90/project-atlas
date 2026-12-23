@@ -34,11 +34,6 @@
     const u = new URL(safe);
     return u.hostname === "adultembed.com" && u.pathname === `/player/embed/${id}/` ? u.href : null;
   };
-  const homeButton = () => h("button", {
-    type: "button", class: "secondary",
-    style: "position:sticky;top:8px;z-index:5;margin:8px 0",
-    onClick: () => location.replace("/")
-  }, "Back to Home");
   const current = ctx => ctx.version === routeVersion && !ctx.signal.aborted && ctx.view.isConnected;
 
   async function api(path, query = {}, signal) {
@@ -55,12 +50,30 @@
     return response.json();
   }
 
-  const card = item => h("a", { class: "card", href: `/video/${item.id}-${slug(item.title)}` },
-    h("div", { class: "th" }, safeMedia(item.thumbnail) && h("img", { src: safeMedia(item.thumbnail), alt: item.title || "Video thumbnail", loading: "lazy", decoding: "async" }), h("span", {}, item.duration || "")),
-    h("b", {}, item.title || "Untitled"),
-    h("small", { class: "mu" }, [item.studio?.name, item.views ? `${Number(item.views).toLocaleString()} views` : ""].filter(Boolean).join(" · ")));
+  const card = item => {
+    const preview = safeMedia(item.preview_url);
+    const poster = safeMedia(item.thumbnail);
+    const media = h("div", { class: "th" },
+      poster ? h("img", { src: poster, alt: item.title || "Video thumbnail", loading: "lazy", decoding: "async" }) : null,
+      preview ? h("video", { class: "card-preview", src: preview, muted: true, playsinline: true, preload: "none", loop: true }) : null,
+      h("span", { class: "duration" }, item.duration || ""),
+      h("span", { class: "preview-label" }, preview ? "PREVIEW" : "SOURCE")
+    );
+    const link = h("a", { class: "card", href: `/video/${item.id}-${slug(item.title)}` },
+      media,
+      h("b", {}, item.title || "Untitled"),
+      h("small", { class: "mu" }, [item.provider || "Source", item.studio?.name, item.views ? `${Number(item.views).toLocaleString()} views` : ""].filter(Boolean).join(" · ")));
+    if (preview) {
+      const video = media.querySelector("video");
+      link.addEventListener("pointerenter", () => { video.play().catch(() => {}); });
+      link.addEventListener("pointerleave", () => { video.pause(); video.currentTime = 0; });
+      link.addEventListener("focusin", () => { video.play().catch(() => {}); });
+      link.addEventListener("focusout", () => { video.pause(); video.currentTime = 0; });
+    }
+    return link;
+  };
 
-  // Cards use only the official AdultEmbed thumbnail host. Playback is loaded on demand.
+  // Source previews are shown only when the provider supplies a validated preview URL.
   function renderVideoResults(box, data) {
     const items = Array.isArray(data?.results) ? data.results : [];
     if (!items.length) {
@@ -161,57 +174,37 @@
     const record = window.__PORNIGO_BOOTSTRAP__?.video || {};
     const title = record.title || "Video";
     document.title = `${title} | Pornigo`;
-
-    const play = h("button", { type: "button", class: "primary" }, "Play video");
-    const playerHint = h("p", { class: "mu", "aria-live": "polite" }, "Press Play to request the official player.");
-    const playerBox = h("div", {
-      class: "player-frame",
-      style: "width:100%;aspect-ratio:16/9;background:#000;overflow:hidden"
-    });
-    const loadPlayer = async () => {
-      if (!current(ctx) || play.disabled || playerBox.childElementCount) return;
-      play.disabled = true;
-      play.textContent = "Preparing player…";
-      playerHint.textContent = "Requesting a secure player link…";
-      try {
-        const embed = await api(`/videos/${id}/embed`, {}, ctx.signal);
-        if (!current(ctx)) return;
-        const playerUrl = safePlayerUrl(embed?.player_url, id);
-        if (!playerUrl) throw new Error("The provider did not return a valid player link.");
-        const frame = h("iframe", {
-          src: playerUrl,
-          title,
-          loading: "eager",
-          allow: "autoplay; fullscreen; encrypted-media; picture-in-picture",
-          allowfullscreen: true,
-          referrerpolicy: "strict-origin-when-cross-origin",
-          sandbox: "allow-scripts allow-same-origin allow-forms allow-presentation",
-          style: "display:block;width:100%;height:100%;min-height:180px;border:0;background:#000"
-        });
-        playerBox.replaceChildren(frame);
-        play.remove();
-        playerHint.textContent = "The source player may show its own advertisements.";
-      } catch (error) {
-        if (!current(ctx) || error.name === "AbortError") return;
-        playerHint.textContent = error.message || "The official player could not be loaded.";
-        if (error.status === 404) {
-          play.remove();
-        } else {
-          play.disabled = false;
-          play.textContent = "Try again";
-        }
-      }
-    };
-    play.addEventListener("click", loadPlayer);
+    const playerHint = h("p", { class: "mu", "aria-live": "polite" }, "Connecting to the source player…");
+    const playerBox = h("div", { class: "player-frame" });
     ctx.view.replaceChildren(
-      homeButton(),
+      h("div", { class: "watch-kicker" }, "SOURCE VIDEO"),
       h("h1", {}, title),
-      h("p", { class: "mu" }, [record.duration || "", record.studio?.name || ""].filter(Boolean).join(" · ")),
-      play,
+      h("p", { class: "mu watch-meta" }, [record.duration || "", record.studio?.name || "", record.provider || "Source"].filter(Boolean).join(" · ")),
       playerHint,
       playerBox,
       reportLink(id, title)
     );
+    try {
+      const embed = await api(`/videos/${id}/embed`, {}, ctx.signal);
+      if (!current(ctx)) return;
+      const playerUrl = safePlayerUrl(embed?.player_url, id);
+      if (!playerUrl) throw new Error("The source did not return a valid player link.");
+      const frame = h("iframe", {
+        src: playerUrl,
+        title,
+        loading: "eager",
+        allow: "autoplay; fullscreen; encrypted-media; picture-in-picture",
+        allowfullscreen: true,
+        referrerpolicy: "strict-origin-when-cross-origin",
+        sandbox: "allow-scripts allow-same-origin allow-forms allow-presentation",
+        style: "display:block;width:100%;height:100%;min-height:220px;border:0;background:#000"
+      });
+      playerBox.replaceChildren(frame);
+      playerHint.textContent = "The source player is provided by the original video service.";
+    } catch (error) {
+      if (!current(ctx) || error.name === "AbortError") return;
+      playerHint.textContent = error.message || "The source player could not be loaded.";
+    }
   }
 
   const profileFields = [
@@ -339,12 +332,8 @@
 
   function go(url) {
     const target = new URL(url, location.href);
-    if (target.origin === location.origin && target.pathname.startsWith("/video/")) {
-      history.pushState({ pornigoHomeReturn: true }, "", "/");
-      history.pushState({ pornigoVideoRoute: true }, "", target.pathname + target.search + target.hash);
-    } else {
-      history.pushState({ pornigoRoute: true }, "", target.pathname + target.search + target.hash);
-    }
+    if (target.origin !== location.origin) return;
+    history.pushState({ pornigoRoute: true }, "", target.pathname + target.search + target.hash);
     route();
   }
   function ensureHomeReturnForDirectVideo() {
@@ -354,15 +343,7 @@
       history.pushState({ pornigoVideoRoute: true }, "", videoUrl);
     }
   }
-  addEventListener("popstate", event => {
-    // If a player child-frame traversal reaches the top document, skip the
-    // remaining player history and return to the site's home page.
-    if (location.pathname.startsWith("/video/") && event.state?.pornigoVideoRoute) {
-      location.replace("/");
-      return;
-    }
-    route();
-  });
+  addEventListener("popstate", () => route());
   addEventListener("click", event => {
     const link = event.target.closest("a");
     if (link && !link.target && link.origin === location.origin && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
