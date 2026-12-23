@@ -229,7 +229,55 @@ async function request(path, params = new URLSearchParams()) {
   }
 }
 
-async function listSceneBatch(path, input = new URLSearchParams(), { tagSlug = null, strictLesbian = false } = {}) {
+const CATEGORY_KEYWORDS = Object.freeze({
+  solo: ["solo", "solo sex", "solo play", "solo female", "solo male"],
+  oral: ["oral", "oral sex", "blowjob", "blow job", "fellatio", "cunnilingus", "rimming"],
+  blowjob: ["blowjob", "blow job", "fellatio", "cock sucking", "sucking cock", "bj"],
+  anal: ["anal", "anal sex", "anal penetration", "ass fucking", "assfucking", "butt fucking"],
+  lesbian: ["lesbian", "girl on girl", "girls on girls", "female female", "women with women", "f/f"],
+  bdsm: ["bdsm", "bondage", "sadism", "masochism", "domination", "submission", "s&m"],
+  masturbation: ["masturbation", "masturbating", "self pleasure", "solo masturbation"],
+  "rough-sex": ["rough sex", "rough", "aggressive sex", "hard sex"],
+  handjob: ["handjob", "hand job", "hand stimulation", "manual stimulation"],
+  footjob: ["footjob", "foot job", "feet job", "foot worship"],
+  threesome: ["threesome", "threeway", "3some", "mmf", "mfm", "ffm", "fmf"],
+  "group-sex": ["group sex", "orgy", "gangbang", "gang bang", "bukkake", "multiple partners"],
+  interracial: ["interracial", "inter racial"],
+  cosplay: ["cosplay", "costume play"],
+  outdoor: ["outdoor", "outdoors", "public sex", "outside sex", "beach sex"],
+  fetish: ["fetish", "fetish play", "latex fetish", "foot fetish", "shoe fetish", "leather fetish"],
+  "toys-play": ["toys play", "sex toys", "sex toy", "toy play", "vibrator", "dildo"]
+});
+const CATEGORY_EXCLUSIONS = Object.freeze({
+  lesbian: ["straight", "heterosexual", "mixed", "male", "man", "men", "boy", "boys", "mmf", "mfm", "fmf", "mff", "male female", "man woman"]
+});
+const normalizedWords = values => values.map(value => String(value || "").toLowerCase()
+  .replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim()).filter(Boolean);
+function containsKeyword(haystack, keyword) {
+  return ` ${haystack} `.includes(` ${String(keyword).toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim()} `);
+}
+function matchesCategory(raw, categorySlug) {
+  const keywords = CATEGORY_KEYWORDS[categorySlug];
+  if (!keywords) return false;
+  const tags = Array.isArray(raw?.tags) ? raw.tags.flatMap(tag => [tag?.slug, tag?.name]) : [];
+  const title = [raw?.title, raw?.scene_title].filter(Boolean);
+  const searchable = normalizedWords([...tags, ...title]).join(" ");
+  if (!keywords.some(keyword => containsKeyword(searchable, keyword))) return false;
+  const excluded = normalizedWords(CATEGORY_EXCLUSIONS[categorySlug] || []);
+  if (excluded.some(keyword => containsKeyword(searchable, keyword))) return false;
+
+  const cast = Array.isArray(raw?.performers) ? raw.performers : [];
+  if (categorySlug === "lesbian") {
+    const femaleValues = new Set(["female", "f", "woman", "women", "girl"]);
+    if (cast.length < 2 || !cast.every(person => femaleValues.has(String(person?.gender || "").toLowerCase().trim()))) return false;
+  }
+  if (categorySlug === "solo" && cast.length !== 1) return false;
+  if (categorySlug === "threesome" && cast.length && cast.length !== 3) return false;
+  if (categorySlug === "group-sex" && cast.length < 4) return false;
+  return true;
+}
+
+async function listSceneBatch(path, input = new URLSearchParams(), { tagSlug = null, categorySlug = null } = {}) {
   const invalid = validateQuery(input);
   if (invalid) return { status: 400, body: { error: invalid } };
   const page = Number(input.get("page") || 1);
@@ -265,10 +313,7 @@ async function listSceneBatch(path, input = new URLSearchParams(), { tagSlug = n
     pagesFetched++;
     for (const raw of items) {
       if (tagSlug && !(Array.isArray(raw?.tags) && raw.tags.some(tag => tag?.slug === tagSlug))) continue;
-      if (strictLesbian) {
-        const cast = Array.isArray(raw?.performers) ? raw.performers : [];
-        if (cast.length < 2 || !cast.every(person => person?.gender === "female")) continue;
-      }
+      if (categorySlug && !matchesCategory(raw, categorySlug)) continue;
       const scene = normalizeScene(raw);
       if (scene) rawScenes.push(scene);
     }
@@ -306,7 +351,7 @@ export async function listTagScenes(slug, input = new URLSearchParams(), { categ
   }
   return listSceneBatch(`/tags/${tagSlug}/scenes`, input, {
     tagSlug,
-    strictLesbian: tagSlug === "lesbian"
+    categorySlug: category ? String(slug).toLowerCase() : null
   });
 }
 
