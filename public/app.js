@@ -25,7 +25,7 @@
   const safeMedia = value => {
     try {
       const u = new URL(value);
-      return u.protocol === "https:" && (u.hostname === "perverzija.com" || u.hostname.endsWith(".perverzija.com")) && !u.username && !u.password && !u.port ? u.href : null;
+      return u.protocol === "https:" && (u.hostname === "perverzija.com" || u.hostname.endsWith(".perverzija.com") || u.hostname === "kickass.com" || u.hostname.endsWith(".kickass.com")) && !u.username && !u.password && !u.port ? u.href : null;
     } catch { return null; }
   };
   const safeSourceUrl = value => {
