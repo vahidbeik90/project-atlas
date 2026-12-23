@@ -149,14 +149,23 @@
 
   const taxonomyLinks = (kind, items = []) => {
     const page = { categories: "category", performers: "performer", studios: "studio", tags: "tag" }[kind];
+    if (kind === "categories") {
+      return h("div", { class: "category-grid" }, items.map((item, index) =>
+        h("a", { class: `category-tile category-tone-${index % 6}`, href: `/${page}/${item.slug}` },
+          h("span", { class: "category-index" }, String(index + 1).padStart(2, "0")),
+          h("strong", {}, item.name),
+          item.video_count ? h("small", {}, `${Number(item.video_count).toLocaleString()} scenes`) : h("small", {}, "Explore scenes")
+        )
+      ));
+    }
     return h("div", { class: "chips" }, items.map(item => h("a", { href: `/${page}/${item.slug}` }, `${item.name}${item.video_count ? ` (${item.video_count})` : ""}`)));
   };
 
   function pager(query, pageInfo, path = location.pathname) {
-    const page = Math.max(1, Number(query.page || pageInfo?.page || 1));
+    const page = Math.max(1, Math.min(10000, Number(query.page || pageInfo?.page || 1)));
     const reportedPages = Number(pageInfo?.pages || 0);
-    const pages = Math.max(page, Math.min(1000000, reportedPages || (pageInfo?.next_page ? page + 1 : page)));
-    const hasNext = Boolean(pageInfo?.next_page) || page < pages;
+    const pages = Math.max(page, Math.min(10000, reportedPages || (pageInfo?.next_page ? page + 1 : page)));
+    const hasNext = page < pages && (Boolean(pageInfo?.next_page) || page < reportedPages);
     if (page <= 1 && !hasNext) return null;
     const make = (n, label = String(n)) => {
       const values = { ...query, page: n };
@@ -197,7 +206,7 @@
       delete values.page;
       go(`${location.pathname}?${new URLSearchParams(Object.entries(values).filter(([, value]) => value))}`);
     };
-    const params = { ...query, ...fixed, per_page: 24 };
+    const params = { ...query, ...fixed, per_page: 48 };
     const nav = h("div");
     const list = section(ctx, title || (query.query ? `Results for “${query.query}”` : "Videos"), endpoint, params, data => nav.replaceChildren(pager({ ...query, ...fixed }, data, location.pathname)));
     ctx.view.append(filterForm, list, nav);
