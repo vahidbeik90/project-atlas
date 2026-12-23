@@ -58,7 +58,7 @@
     );
     renderState(status.state, status.latest_run);
     renderLogs(logs.runs);
-    await refreshAds();
+    await refreshAds().catch(error => { document.getElementById("ad-message").textContent = error.message; });
   }
   function eventTotal(placement, eventType) {
     return adStats.filter(item => item.placement === placement && item.event_type === eventType)
