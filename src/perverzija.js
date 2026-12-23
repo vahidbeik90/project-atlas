@@ -258,8 +258,8 @@ const CATEGORY_EVIDENCE = Object.freeze({
     tags: ["bondage", "sadism", "masochism", "domination", "submission", "spanking", "whipping", "restraints", "femdom", "maledom"]
   },
   masturbation: {
-    title: ["masturbation", "masturbating", "masturbate", "self pleasure", "self stimulation", "self pleasuring", "playing with herself", "touching herself", "pleasuring herself", "fingering herself", "jerking off", "solo masturbation"],
-    tags: ["masturbating", "masturbate", "self pleasure", "self stimulation", "self pleasuring", "solo masturbation", "female masturbation", "male masturbation", "mutual masturbation", "playing with herself", "touching herself", "fingering herself", "jerking off", "solo female", "solo male"]
+    title: ["masturbation", "masturbating", "masturbate", "self pleasure", "self stimulation", "self pleasuring", "playing with herself", "touching herself", "pleasuring herself", "fingering herself", "jerking off", "solo masturbation", "strokes herself", "stroking himself", "rubbing herself", "uses a vibrator alone"],
+    tags: ["masturbating", "masturbate", "self pleasure", "self stimulation", "self pleasuring", "solo masturbation", "female masturbation", "male masturbation", "mutual masturbation", "playing with herself", "touching herself", "fingering herself", "jerking off", "solo", "solo play", "solo session", "solo female", "solo male", "female solo", "male solo"]
   },
   "rough-sex": {
     title: ["rough sex", "hard sex", "aggressive sex", "rough fucking"],
@@ -294,8 +294,8 @@ const CATEGORY_EVIDENCE = Object.freeze({
     tags: ["outdoors", "public sex", "outside sex", "beach sex", "car sex", "poolside sex"]
   },
   fetish: {
-    title: ["fetish", "fetish play", "foot fetish", "foot worship", "feet worship", "latex", "latex play", "leather fetish", "shoe fetish", "stocking fetish", "nylon fetish", "tickling fetish", "uniform fetish", "pantyhose", "glove fetish", "worshipping feet"],
-    tags: ["fetish play", "foot fetish", "foot worship", "feet worship", "latex fetish", "latex play", "leather fetish", "shoe fetish", "stocking fetish", "nylon fetish", "tickling fetish", "uniform fetish", "pantyhose", "glove fetish", "worshipping feet"]
+    title: ["fetish", "fetish play", "foot fetish", "foot worship", "feet worship", "latex", "latex play", "leather fetish", "shoe fetish", "stocking fetish", "nylon fetish", "tickling fetish", "uniform fetish", "pantyhose", "glove fetish", "worshipping feet", "rubber fetish", "boot worship", "high heel fetish", "balloon fetish", "armpit fetish", "giantess fetish"],
+    tags: ["fetish play", "foot fetish", "foot worship", "feet worship", "latex fetish", "latex play", "latex", "leather fetish", "leather", "rubber fetish", "rubber", "shoe fetish", "shoe worship", "boot worship", "stocking fetish", "stockings", "nylon fetish", "nylons", "tickling fetish", "tickling", "uniform fetish", "pantyhose", "glove fetish", "gloves", "worshipping feet", "high heels", "balloon fetish", "armpit fetish", "giantess fetish"]
   },
   toys: {
     title: ["sex toys", "sex toy", "toy play", "vibrator", "dildo", "strap on", "butt plug", "anal toy", "fuck machine"],
@@ -325,9 +325,12 @@ function matchesCategory(raw, categorySlug) {
   const sceneTitle = raw?.scene_title || raw?.title || "";
   const titleEvidence = hasCategoryTerm([sceneTitle], evidence.title);
   const tagEvidence = hasCategoryTerm(independentTags, evidence.tags);
-  if (!titleEvidence && !tagEvidence) return false;
-
   const cast = Array.isArray(raw?.performers) ? raw.performers : [];
+  const supportedSoloMasturbation = categorySlug === "masturbation"
+    && cast.length === 1
+    && hasCategoryTerm(independentTags, ["solo", "solo play", "solo session", "solo female", "solo male", "female solo", "male solo"]);
+  if (!titleEvidence && !tagEvidence && !supportedSoloMasturbation) return false;
+
   if (categorySlug === "solo" && cast.length !== 1) return false;
   if (categorySlug === "lesbian") {
     const female = new Set(["female", "f", "woman", "women", "girl"]);
