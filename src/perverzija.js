@@ -400,6 +400,14 @@ async function listSceneBatch(path, input = new URLSearchParams(), { tagSlug = n
 }
 
 export async function listScenes(input = new URLSearchParams()) {
+  const categorySlug = cleanText(input.get("categories"), 100).toLowerCase();
+  if (categorySlug) {
+    const tagSlug = CATEGORY_TAGS[categorySlug];
+    if (!tagSlug) return { status: 400, body: { error: "Invalid category filter." } };
+    const params = new URLSearchParams(input);
+    params.delete("categories");
+    return listSceneBatch(`/tags/${tagSlug}/scenes`, params, { tagSlug, categorySlug });
+  }
   return listSceneBatch("/scenes", input);
 }
 
