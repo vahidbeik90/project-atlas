@@ -43,8 +43,12 @@ assert.equal(normalizeScene({ ...sourceScene, cover: "https://delivery.kickass.c
 assert.equal(sourceNormalized.duration, "30:49");
 assert.equal(sourceNormalized.tag_slugs[0], "romance");
 assert.equal(normalizeScene({ ...sourceScene, duration: null }).duration_seconds, null, "null durations must remain unknown instead of becoming 0:00");
+assert.equal(normalizeScene({ ...sourceScene, urls: { watch: null, official: "https://faphouse.com/videos/example" } }).source_url,
+  "https://faphouse.com/videos/example", "official studio pages must be used when a watch URL is unavailable");
+assert.equal(normalizeScene({ ...sourceScene, urls: { watch: null, official: null } }), null,
+  "records without a watch URL or official studio page must be excluded");
 assert.equal(normalizeScene({ ...sourceScene, urls: { watch: "javascript:alert(1)" } }), null,
-  "source records without a safe HTTPS watch URL must be excluded");
+  "unsafe watch URLs must be excluded");
 assert.equal(normalizeScene({ ...sourceScene, cover: "https://cdn.perverzija.com.evil.test/cover.jpg" }).thumbnail, null,
   "source cover URLs must stay on the provider's domain");
 
