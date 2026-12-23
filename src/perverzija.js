@@ -10,7 +10,7 @@ const safeHttps = (value, { image = false } = {}) => {
   try {
     const url = new URL(value);
     if (url.protocol !== "https:" || url.username || url.password || url.port) return null;
-    if (image && !(url.hostname === "perverzija.com" || url.hostname.endsWith(".perverzija.com"))) return null;
+    if (image && !(url.hostname === "perverzija.com" || url.hostname.endsWith(".perverzija.com") || url.hostname === "kickass.com" || url.hostname.endsWith(".kickass.com"))) return null;
     return url.href;
   } catch {
     return null;
@@ -34,6 +34,7 @@ export function normalizeScene(raw) {
   if (!raw || typeof raw !== "object" || !Number.isSafeInteger(Number(raw.id)) || Number(raw.id) <= 0) return null;
   const urls = raw.urls && typeof raw.urls === "object" ? raw.urls : {};
   const sourceUrl = safeHttps(urls.watch);
+  if (sourceUrl && new URL(sourceUrl).hostname !== "tube.perverzija.com") return null;
   if (!sourceUrl) return null;
   const tags = refs(raw.tags);
   const performers = refs(raw.performers);
@@ -48,7 +49,6 @@ export function normalizeScene(raw) {
     title: cleanText(raw.title || raw.scene_title, 500) || "Untitled scene",
     description: "",
     thumbnail: safeHttps(raw.cover, { image: true }),
-    preview_url: safeHttps(raw.preview, { image: true }),
     duration: durationLabel(durationSeconds),
     duration_seconds: durationSeconds,
     published_at: cleanText(raw.release_date, 40) || null,
@@ -111,7 +111,7 @@ function mapQuery(params, { forList = false } = {}) {
     if (target === "q" && value.length > 100) value = value.slice(0, 100);
     if (target === "ids" && !/^\d+(,\d+){0,99}$/.test(value)) continue;
     if (target === "sort") {
-      const sortMap = { newest: "added", popular: "-release_date", longest: "-duration", shortest: "duration" };
+      const sortMap = { newest: "-added", popular: "-added", longest: "-duration", shortest: "duration" };
       value = sortMap[value] || value;
       if (!["added", "release_date", "-release_date", "duration", "-duration", "relevance", "title"].includes(value)) continue;
     }
@@ -220,7 +220,7 @@ export async function getPerformer(slug) {
     body: {
       ...item,
       image: safeHttps(item.image, { image: true }),
-      links: { ...(item.links || {}), watch: item.urls?.watch || null },
+      links: { ...(item.links || {}), watch: safeHttps(item.urls?.watch) && new URL(item.urls.watch).hostname === "tube.perverzija.com" ? item.urls.watch : null },
       attribution_url: ATTRIBUTION_URL
     }
   };
