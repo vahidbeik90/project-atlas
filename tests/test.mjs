@@ -160,7 +160,9 @@ assert.match(appSource, /safePlayerUrl\(embed\?\.player_url, id\)/, "only a vali
 assert.match(appSource, /sandbox: "allow-scripts allow-same-origin allow-forms allow-presentation"/, "player challenge forms are permitted while popups and top-level navigation remain restricted");
 assert.match(appSource, /history\.pushState\(\{ pornigoHomeReturn: true \}, "", "\/"\)/, "opening a video must place the home page behind it in browser history");
 assert.match(appSource, /location\.replace\("\/"\)/, "the page must provide a history-free one-tap return home");
-assert.match(appSource, /status\?\.active !== true/, "player must be gated by a live provider status check");
+assert.match(appSource, /Press Play to request the official player/);
+assert.match(appSource, /failure\.status = response\.status/);
+assert.doesNotMatch(appSource, /api\(\`\/videos\/\$\{id\}\/status\`/, "video detail should not make a redundant preflight status request");
 for (const field of ["aliases", "age", "birthplace", "ethnicity", "hair", "eyes", "height", "weight", "measurements"]) {
   assert.ok(appSource.includes(`["${field}"`), `performer profile should render documented field ${field}`);
 }
