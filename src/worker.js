@@ -166,7 +166,7 @@ async function publicApi(request, env, url) {
   // embedding an unverified third-party player.
   if (path === "/catalogue/videos" || path === "/search" || path === "/videos/trending" || path === "/videos/random") {
     const params = new URLSearchParams(url.searchParams);
-    if (path === "/videos/trending") { params.delete("period"); params.set("sort", "added"); }
+    if (path === "/videos/trending") { params.delete("period"); params.set("sort", "-added"); }
     if (path === "/videos/random") { params.delete("count"); params.set("sort", "-duration"); }
     if (!params.has("per_page")) params.set("per_page", "24");
     return proxyResponse(await listPerverzijaScenes(params));
