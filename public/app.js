@@ -303,8 +303,7 @@
     try {
       if (!page) {
         ctx.view.append(h("h1", {}, "Discover more. Explore freely."),
-          section(ctx, "Trending this week", "/videos/trending", { per_page: 8 }),
-          section(ctx, "Most popular", "/search", { sort: "popular", per_page: 8 }),
+          section(ctx, "Most viewed", "/videos/trending", { per_page: 8 }),
           section(ctx, "Recently added", "/catalogue/videos", { sort: "newest", per_page: 8 }),
           section(ctx, "Something new", "/videos/random", { count: 8 }));
       } else if (page === "new") {
