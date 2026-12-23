@@ -66,11 +66,16 @@ export function normalizeScene(raw) {
   const urls = raw.urls && typeof raw.urls === "object" ? raw.urls : {};
   const watchUrl = safeHttps(urls.watch);
   if (watchUrl && new URL(watchUrl).hostname !== "tube.perverzija.com") return null;
-  // Keep only scenes with a real cover and a public watch-page URL.
-  // Never fall back to a studio's official URL, which may require a paid subscription.
+  const officialUrl = safeHttps(urls.official);
+  const officialHost = officialUrl ? new URL(officialUrl).hostname : "";
+  // The source API frequently leaves urls.watch empty and supplies a public
+  // FapHouse video URL instead. Accept that known video-page host, but never
+  // fall back to arbitrary studio/official URLs that may be subscription pages.
+  const approvedOfficial = officialHost === "faphouse.com" || officialHost.endsWith(".faphouse.com")
+    ? officialUrl : null;
   const thumbnail = safeHttps(raw.cover, { image: true });
-  if (!watchUrl || !thumbnail) return null;
-  const sourceUrl = watchUrl;
+  if (!thumbnail || (!watchUrl && !approvedOfficial)) return null;
+  const sourceUrl = watchUrl || approvedOfficial;
   const tags = refs(raw.tags);
   const performers = refs(raw.performers);
   const studio = ref(raw.studio);
@@ -99,10 +104,10 @@ export function normalizeScene(raw) {
     network,
     views: null,
     source_url: sourceUrl,
-    source_link_type: "watch",
-    source_site: sourceSiteLabel(sourceUrl, "watch"),
+    source_link_type: watchUrl ? "watch" : "official",
+    source_site: sourceSiteLabel(sourceUrl, watchUrl ? "watch" : "official"),
     source_page_url: safeHttps(urls.page),
-    official_url: null,
+    official_url: approvedOfficial,
     attribution_url: ATTRIBUTION_URL
   };
 }
