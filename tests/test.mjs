@@ -155,6 +155,8 @@ assert.ok([...db.videos.values()].every(row => row.metadata_json && row.embed_ur
 const { readFile } = await import("node:fs/promises");
 const appSource = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
 assert.match(appSource, /routeController\.abort\(\)/);
+assert.match(appSource, /section\(ctx, "Most viewed", "\/videos\/trending"/);
+assert.doesNotMatch(appSource, /Trending this week|section\(ctx, "Most popular"/, "homepage must not render duplicate popularity sections");
 assert.match(appSource, /if \(suggestionController\) suggestionController\.abort\(\)/);
 assert.match(appSource, /routeVersion/);
 assert.match(appSource, /if \(!current\(ctx\)\) return/);
