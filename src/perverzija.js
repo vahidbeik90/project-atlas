@@ -24,6 +24,7 @@ const ref = value => value && typeof value === "object" ? {
 const refs = value => Array.isArray(value) ? value.map(ref).filter(x => x && x.name && x.slug) : [];
 const slugList = value => Array.isArray(value) ? value.map(x => cleanText(x?.slug, 120)).filter(x => /^[a-z0-9-]+$/.test(x)) : [];
 const durationLabel = seconds => {
+  if (seconds == null || seconds === "") return "";
   const n = Number(seconds);
   if (!Number.isSafeInteger(n) || n < 0) return "";
   const h = Math.floor(n / 3600), m = Math.floor((n % 3600) / 60), s = n % 60;
@@ -36,9 +37,11 @@ export function normalizeScene(raw) {
   const watchUrl = safeHttps(urls.watch);
   if (watchUrl && new URL(watchUrl).hostname !== "tube.perverzija.com") return null;
   const officialUrl = safeHttps(urls.official);
-  // Some records have no Perverzija watch URL but do provide the studio's
-  // official scene page. Keep those discoverable and link to that page.
-  const sourceUrl = watchUrl || officialUrl;
+  const rawPageUrl = safeHttps(urls.page);
+  const databasePageUrl = rawPageUrl && new URL(rawPageUrl).hostname === "db.perverzija.com" ? rawPageUrl : null;
+  // Some records have no direct watch or official link. A database record is
+  // still a valid discovery destination, but it is labelled as such in the UI.
+  const sourceUrl = watchUrl || officialUrl || databasePageUrl;
   if (!sourceUrl) return null;
   const tags = refs(raw.tags);
   const performers = refs(raw.performers);
@@ -68,8 +71,8 @@ export function normalizeScene(raw) {
     network,
     views: null,
     source_url: sourceUrl,
-    source_link_type: watchUrl ? "watch" : "official",
-    source_page_url: safeHttps(urls.page),
+    source_link_type: watchUrl ? "watch" : officialUrl ? "official" : "database",
+    source_page_url: databasePageUrl,
     official_url: officialUrl,
     attribution_url: ATTRIBUTION_URL
   };
@@ -79,6 +82,28 @@ const allowed = new Set([
   "q", "page", "per_page", "sort", "kind", "studio", "network", "performer", "tag",
   "released_after", "released_before", "added_after", "added_before", "min_duration",
   "max_duration", "ids"
+]);
+const CATEGORY_TAGS = Object.freeze({
+  solo: "solo",
+  oral: "oral",
+  anal: "anal",
+  lesbian: "lesbian",
+  interracial: "interracial",
+  cosplay: "cosplay",
+  outdoor: "outdoor",
+  fetish: "fetish",
+  toys: "toys-play"
+});
+const CURATED_CATEGORIES = Object.freeze([
+  { slug: "solo", name: "Solo" },
+  { slug: "oral", name: "Oral" },
+  { slug: "anal", name: "Anal" },
+  { slug: "lesbian", name: "Lesbian" },
+  { slug: "interracial", name: "Interracial" },
+  { slug: "cosplay", name: "Cosplay" },
+  { slug: "outdoor", name: "Outdoor" },
+  { slug: "fetish", name: "Fetish" },
+  { slug: "toys", name: "Toys & accessories" }
 ]);
 const validDate = value => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value));
 function validateQuery(input) {
@@ -97,7 +122,11 @@ function mapQuery(params, { forList = false } = {}) {
     let target = key;
     let value = String(raw);
     if (key === "query") target = "q";
-    else if (key === "categories" || key === "tags") target = "tag";
+    else if (key === "categories") {
+      target = "tag";
+      value = CATEGORY_TAGS[value] || "";
+      if (!value) continue;
+    } else if (key === "tags") target = "tag";
     else if (key === "performers") target = "performer";
     else if (key === "studios") target = "studio";
     else if (key === "content_type") target = "kind";
@@ -187,7 +216,18 @@ export async function getScene(id) {
 export async function listTaxonomy(type, input = new URLSearchParams()) {
   const invalid = validateQuery(input);
   if (invalid) return { status: 400, body: { error: invalid } };
-  const path = ({ categories: "tags", tags: "tags", performers: "performers", studios: "studios", platforms: "studios" })[type];
+  if (type === "categories") {
+    const query = cleanText(input.get("query"), 100).toLowerCase();
+    const results = CURATED_CATEGORIES.filter(item => !query || item.name.toLowerCase().includes(query));
+    return {
+      status: 200,
+      body: {
+        page: 1, per_page: results.length, total: results.length, pages: 1,
+        next_page: null, results, source: "perverzija", attribution_url: ATTRIBUTION_URL
+      }
+    };
+  }
+  const path = ({ tags: "tags", performers: "performers", studios: "studios", platforms: "studios" })[type];
   if (!path) return { status: 400, body: { error: "Invalid taxonomy type." } };
   const params = mapQuery(input, { forList: true });
   const result = await request(`/${path}`, params);
