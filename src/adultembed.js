@@ -136,3 +136,34 @@ export async function adultembed(path, search, origin, env = {}) {
     return fail(502, "Provider unreachable");
   }
 }
+
+
+/**
+ * Request a short-lived player URL bound to this site.
+ * The provider documents this POST endpoint for official embeds.
+ */
+export async function signedPlayerEmbed(id, origin) {
+  const videoId = String(id);
+  if (!/^\\d{1,12}$/.test(videoId)) return fail(400, "Invalid video ID");
+  try {
+    const response = await fetch(`https://adultembed.com/api/videos/${videoId}/get-embed/`, {
+      method: "POST",
+      headers: {
+        accept: "application/json",
+        "X-Site-URL": origin || "https://pornigo.example"
+      },
+      signal: AbortSignal.timeout(10000)
+    });
+    if (response.status === 404) return fail(404, "This video is no longer available.");
+    if (response.status === 429) return fail(429, "The player service is busy. Please retry shortly.", response.headers.get("retry-after") || "60");
+    if (!response.ok) return fail(502, "The official player link could not be prepared.");
+    const data = await response.json();
+    const allowed = safeProviderUrl(data?.player_url);
+    if (!allowed) return fail(502, "The provider returned an invalid player link.");
+    const player = new URL(allowed);
+    if (player.pathname !== `/player/embed/${videoId}/`) return fail(502, "The provider returned a player link for a different video.");
+    return { status: 200, ttl: 0, body: { player_url: player.href } };
+  } catch {
+    return fail(502, "The official player could not be reached. Please retry.");
+  }
+}
