@@ -239,6 +239,8 @@ assert.ok(appSource.includes("pointerenter"), "source-provided video previews sh
 assert.ok(appSource.includes("setTimeout(stopPreview, 8000)"), "available preview clips should stop after eight seconds");
 assert.ok(appSource.includes("cover-fallback"), "scenes without cover images should receive a designed fallback");
 assert.ok(appSource.includes("pager-pages"), "search and taxonomy pages should render numbered pagination");
+assert.ok(appSource.includes('if (!/^\\d{1,12}$/.test(id))'), "numeric scene IDs must pass detail-page validation");
+assert.ok(appSource.includes('control.addEventListener("change", () => applyFilters())'), "catalogue filters must auto-apply when a selection changes");
 assert.ok(appSource.includes("section-more"), "homepage catalogue sections should link to their full listings");
 assert.ok(appSource.includes('const destination = `/video/'), "discovery cards must open the Pornigo scene detail page first");
 assert.ok(appSource.includes('href: source, target: "_blank"'), "scene detail pages must refer out to the original source only after the visitor opens the detail page");
