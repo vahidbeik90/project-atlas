@@ -234,7 +234,7 @@ async function request(path, params = new URLSearchParams()) {
 // from the actual scene title or another, more specific tag.
 const CATEGORY_EVIDENCE = Object.freeze({
   solo: {
-    title: ["solo", "solo sex", "solo play"],
+    title: ["solo", "solo sex", "solo play", "solo session"],
     tags: ["solo play", "solo female", "solo male", "solo masturbation"]
   },
   oral: {
@@ -246,24 +246,24 @@ const CATEGORY_EVIDENCE = Object.freeze({
     tags: ["blow job", "bj", "deepthroat", "deep throat", "fellatio", "cock sucking", "sucking cock"]
   },
   anal: {
-    title: ["anal sex", "anal scene", "anal punishment", "anal training", "anal penetration", "anal fucking", "anal fuck", "ass fucking", "assfucking", "butt fucking", "buttfuck", "pegging"],
-    tags: ["anal sex", "anal penetration", "anal fucking", "anal fuck", "ass fucking", "assfucking", "butt fucking", "buttfuck", "pegging"]
+    title: ["anal sex", "anal scene", "anal punishment", "anal training", "anal penetration", "anal fucking", "anal fuck", "ass fucking", "assfucking", "butt fucking", "buttfuck", "pegging", "anal creampie", "anal pov"],
+    tags: ["anal sex", "anal penetration", "anal fucking", "anal fuck", "ass fucking", "assfucking", "butt fucking", "buttfuck", "pegging", "anal creampie", "anal pov", "anal plug", "anal beads"]
   },
   lesbian: {
-    title: ["lesbian", "girl on girl", "girls on girls", "female female", "women with women", "f f", "girl girl"],
-    tags: ["girl on girl", "girls on girls", "female female", "women with women", "f f", "girl girl", "lesbian sex"]
+    title: ["lesbian", "girl on girl", "girls on girls", "female female", "women with women", "f f", "girl girl", "girlgirl", "female couple", "women together"],
+    tags: ["girl on girl", "girls on girls", "female female", "women with women", "f f", "girl girl", "lesbian sex", "female couple", "women together"]
   },
   bdsm: {
     title: ["bdsm", "bondage", "sadism", "masochism", "domination", "submission", "spanking", "whipping", "femdom", "maledom"],
     tags: ["bondage", "sadism", "masochism", "domination", "submission", "spanking", "whipping", "restraints", "femdom", "maledom"]
   },
   masturbation: {
-    title: ["masturbation", "masturbating", "masturbate", "self pleasure"],
-    tags: ["masturbating", "masturbate", "self pleasure", "solo masturbation", "female masturbation", "male masturbation", "mutual masturbation"]
+    title: ["masturbation", "masturbating", "masturbate", "self pleasure", "self stimulation", "self pleasuring", "playing with herself", "touching herself", "pleasuring herself", "fingering herself", "jerking off", "solo masturbation"],
+    tags: ["masturbating", "masturbate", "self pleasure", "self stimulation", "self pleasuring", "solo masturbation", "female masturbation", "male masturbation", "mutual masturbation", "playing with herself", "touching herself", "fingering herself", "jerking off", "solo female", "solo male"]
   },
   "rough-sex": {
-    title: ["rough sex", "hard sex", "aggressive sex"],
-    tags: ["rough sex", "rough play", "hard sex", "aggressive sex", "pounding"]
+    title: ["rough sex", "hard sex", "aggressive sex", "rough fucking"],
+    tags: ["rough sex", "rough play", "hard sex", "aggressive sex", "pounding", "rough fucking"]
   },
   handjob: {
     title: ["handjob", "hand job", "hand stimulation", "manual stimulation"],
@@ -282,11 +282,11 @@ const CATEGORY_EVIDENCE = Object.freeze({
     tags: ["group sex", "orgy", "gangbang", "gang bang", "bukkake", "multiple partners"]
   },
   interracial: {
-    title: ["interracial", "inter racial", "mixed race"],
-    tags: ["inter racial", "mixed race"]
+    title: ["interracial", "inter racial", "mixed race", "black and white", "ebony"],
+    tags: ["inter racial", "mixed race", "black and white", "ebony", "white man black woman", "black man white woman", "wmbw", "bwwm", "bbwm", "wbbw"]
   },
   cosplay: {
-    title: ["cosplay", "costume play"],
+    title: ["cosplay", "costume play", "dressed as"],
     tags: ["costume play", "cosplay roleplay"]
   },
   outdoor: {
@@ -294,8 +294,8 @@ const CATEGORY_EVIDENCE = Object.freeze({
     tags: ["outdoors", "public sex", "outside sex", "beach sex", "car sex", "poolside sex"]
   },
   fetish: {
-    title: ["fetish", "fetish play", "foot fetish", "latex fetish", "leather fetish", "shoe fetish", "stocking fetish"],
-    tags: ["fetish play", "foot fetish", "latex fetish", "leather fetish", "shoe fetish", "stocking fetish"]
+    title: ["fetish", "fetish play", "foot fetish", "foot worship", "feet worship", "latex", "latex play", "leather fetish", "shoe fetish", "stocking fetish", "nylon fetish", "tickling fetish", "uniform fetish", "pantyhose", "glove fetish", "worshipping feet"],
+    tags: ["fetish play", "foot fetish", "foot worship", "feet worship", "latex fetish", "latex play", "leather fetish", "shoe fetish", "stocking fetish", "nylon fetish", "tickling fetish", "uniform fetish", "pantyhose", "glove fetish", "worshipping feet"]
   },
   toys: {
     title: ["sex toys", "sex toy", "toy play", "vibrator", "dildo", "strap on", "butt plug", "anal toy", "fuck machine"],
@@ -323,9 +323,12 @@ function matchesCategory(raw, categorySlug) {
     .flatMap(tag => [tag?.slug, tag?.name])
     .filter(Boolean);
   const sceneTitle = raw?.scene_title || raw?.title || "";
-  if (!hasCategoryTerm([sceneTitle], evidence.title) && !hasCategoryTerm(independentTags, evidence.tags)) return false;
-
+  const titleEvidence = hasCategoryTerm([sceneTitle], evidence.title);
+  const tagEvidence = hasCategoryTerm(independentTags, evidence.tags);
   const cast = Array.isArray(raw?.performers) ? raw.performers : [];
+  const singlePerformerMasturbation = categorySlug === "masturbation" && cast.length === 1;
+  if (!titleEvidence && !tagEvidence && !singlePerformerMasturbation) return false;
+
   if (categorySlug === "solo" && cast.length !== 1) return false;
   if (categorySlug === "lesbian") {
     const female = new Set(["female", "f", "woman", "women", "girl"]);
@@ -339,26 +342,29 @@ function matchesCategory(raw, categorySlug) {
 async function listSceneBatch(path, input = new URLSearchParams(), { tagSlug = null, categorySlug = null } = {}) {
   const invalid = validateQuery(input);
   if (invalid) return { status: 400, body: { error: invalid } };
-  const page = Number(input.get("page") || 1);
-  // Strict categories scan more source pages so rejected mixed/mislabeled
-  // records do not leave the visible category page nearly empty.
-  const sourcePagesPerPage = categorySlug ? 6 : 2;
-  const firstSourcePage = (page - 1) * sourcePagesPerPage + 1;
-  if (!Number.isSafeInteger(firstSourcePage) || firstSourcePage > 10000) {
-    return { status: 400, body: { error: "Invalid page number." } };
-  }
 
-  // The source returns 100 records per page. Two source pages are combined
-  // into one Pornigo page, so records rejected for missing covers/watch URLs
-  // do not leave the visible catalogue stuck at only a handful of cards.
+  const page = Number(input.get("page") || 1);
+  const pageSize = 36;
+  const startIndex = (page - 1) * pageSize;
+  const endIndex = page * pageSize;
+  const minDuration = Number(input.get("min_duration_seconds") || input.get("min_duration") || 0);
+  const maxDuration = Number(input.get("max_duration_seconds") || input.get("max_duration") || 0);
+
+  // The provider page count is based on raw records. Scan forward until we
+  // have enough displayable, correctly classified scenes for the requested
+  // Pornigo page; otherwise categories with many rejected records appear as
+  // irregular 9/14/20-item pages.
   const params = mapQuery(input);
   params.set("per_page", "100");
   const rawScenes = [];
+  const seen = new Set();
   let sourceMeta = { total: 0, pages: 0 };
   let pagesFetched = 0;
+  let rawScannedCount = 0;
+  let sourceHasMore = false;
+  const scanLimit = Math.min(50, Math.max(30, page * 24));
 
-  for (let offset = 0; offset < sourcePagesPerPage; offset++) {
-    const sourcePage = firstSourcePage + offset;
+  for (let sourcePage = 1; sourcePage <= scanLimit; sourcePage++) {
     const pageParams = new URLSearchParams(params);
     pageParams.set("page", String(sourcePage));
     const result = await request(path, pageParams);
@@ -366,38 +372,65 @@ async function listSceneBatch(path, input = new URLSearchParams(), { tagSlug = n
       if (pagesFetched === 0) return result;
       break;
     }
+
     const items = Array.isArray(result.data.data) ? result.data.data : [];
     const meta = result.data.meta || {};
-    if (offset === 0) sourceMeta = {
-      total: Number(meta.total || 0),
-      pages: Number(meta.pages || 0)
-    };
-    pagesFetched++;
-    for (const raw of items) {
-      if (tagSlug && !(Array.isArray(raw?.tags) && raw.tags.some(tag => tag?.slug === tagSlug))) continue;
-      if (categorySlug && !matchesCategory(raw, categorySlug)) continue;
-      const scene = normalizeScene(raw);
-      if (scene) rawScenes.push(scene);
+    if (pagesFetched === 0) {
+      sourceMeta = {
+        total: Number(meta.total || 0),
+        pages: Number(meta.pages || 0)
+      };
     }
-    if (!result.data.links?.next || sourcePage >= Number(meta.pages || 0)) break;
+    pagesFetched++;
+    rawScannedCount += items.length;
+
+    for (const raw of items) {
+      if (tagSlug && !(Array.isArray(raw?.tags) && raw.tags.some(tag => String(tag?.slug || "").toLowerCase() === tagSlug.toLowerCase()))) continue;
+      if (categorySlug && !matchesCategory(raw, categorySlug)) continue;
+
+      const scene = normalizeScene(raw);
+      if (!scene) continue;
+      const seconds = scene.duration_seconds;
+      if (minDuration && (seconds == null || seconds < minDuration)) continue;
+      if (maxDuration && (seconds == null || seconds > maxDuration)) continue;
+
+      const id = String(scene.external_id || scene.id || "");
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      rawScenes.push(scene);
+    }
+
+    const hasSourceNext = Boolean(result.data.links?.next)
+      && (!sourceMeta.pages || sourcePage < sourceMeta.pages);
+    sourceHasMore = hasSourceNext;
+    // One look-ahead scene is enough to know the next Pornigo page exists.
+    if (rawScenes.length > endIndex) break;
+    if (!hasSourceNext) break;
   }
 
-  const totalPages = Math.ceil(sourceMeta.pages / sourcePagesPerPage);
+  const hasMore = rawScenes.length > endIndex || sourceHasMore;
+  const estimatedValidTotal = rawScannedCount && sourceMeta.total
+    ? Math.max(rawScenes.length, Math.ceil(sourceMeta.total * rawScenes.length / rawScannedCount))
+    : rawScenes.length + (sourceHasMore ? pageSize : 0);
+  const estimatedPages = Math.max(page, Math.ceil(estimatedValidTotal / pageSize));
+  const pages = hasMore ? Math.max(page + 1, estimatedPages) : page;
+
   return {
     status: 200,
     body: {
       page,
-      per_page: 36,
-      total: sourceMeta.total,
-      pages: totalPages,
-      next_page: page < totalPages ? page + 1 : null,
-      results: rawScenes.slice(0, 36),
+      per_page: pageSize,
+      total: estimatedValidTotal,
+      pages,
+      next_page: hasMore ? page + 1 : null,
+      results: rawScenes.slice(startIndex, endIndex),
       source: "perverzija",
       source_label: SOURCE_LABEL,
       attribution_url: ATTRIBUTION_URL
     }
   };
 }
+
 
 export async function listScenes(input = new URLSearchParams()) {
   const categorySlug = cleanText(input.get("categories"), 100).toLowerCase();
