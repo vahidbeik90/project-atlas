@@ -79,18 +79,6 @@
       await initialize();
     } catch (error) { loginMessage.textContent = error.message; }
   };
-  async function startSync(button) {
-    button.disabled = true;
-    message.textContent = "Starting a synchronization batch…";
-    try {
-      const result = await request("/api/admin/sync", { method: "POST", body: "{}" });
-      message.textContent = result.message || "Synchronization started.";
-      await refresh();
-    } catch (error) { message.textContent = error.message; }
-    finally { button.disabled = false; }
-  }
-  document.getElementById("sync-now").onclick = event => startSync(event.currentTarget);
-  document.getElementById("retry").onclick = event => startSync(event.currentTarget);
   document.getElementById("refresh").onclick = () => refresh().catch(error => { message.textContent = error.message; });
   document.getElementById("logout").onclick = async () => {
     try { await request("/api/admin/logout", { method: "POST", body: "{}" }); } catch {}
