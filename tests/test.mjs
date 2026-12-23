@@ -226,7 +226,7 @@ assert.ok(providerCalls.some(url => url.searchParams.get("updated_since")), "inc
 assert.ok(db.runs.length >= 4);
 assert.ok([...db.videos.values()].every(row => row.metadata_json && row.embed_url?.startsWith("https://adultembed.com/player/embed/")));
 
-// Client regression guards: source watch, hover previews and clean browser history.
+// Client regression guards: internal scene pages, hover previews and clean browser history.
 const { readFile } = await import("node:fs/promises");
 const appSource = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
 assert.ok(appSource.includes("routeController.abort()"));
@@ -241,7 +241,8 @@ assert.ok(appSource.includes("setTimeout(stopPreview, 8000)"), "available previe
 assert.ok(appSource.includes("cover-fallback"), "scenes without cover images should receive a designed fallback");
 assert.ok(appSource.includes("pager-pages"), "search and taxonomy pages should render numbered pagination");
 assert.ok(appSource.includes("section-more"), "homepage catalogue sections should link to their full listings");
-assert.ok(appSource.includes("safeSourceUrl(item.source_url)"), "discovery cards must link to the original source watch page");
+assert.ok(appSource.includes('const destination = `/video/'), "discovery cards must open the Pornigo scene detail page first");
+assert.ok(appSource.includes('href: source, target: "_blank"'), "scene detail pages must refer out to the original source only after the visitor opens the detail page");
 assert.ok(appSource.includes('rel: "nofollow noopener noreferrer"'), "external source links must not retain opener privileges");
 assert.ok(appSource.includes("history.pushState({ pornigoRoute: true }, \"\", target.pathname + target.search + target.hash)"));
 assert.ok(appSource.includes("failure.status = response.status"));
