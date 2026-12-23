@@ -215,28 +215,24 @@ export async function getPerformer(slug) {
   const result = await request(`/performers/${slug}`);
   if (result.status !== 200) return result;
   const item = result.data.data || {};
-  const info = item.info && typeof item.info === "object" ? item.info : {};
+  const names = values => Array.isArray(values)
+    ? values.map(value => cleanText(value?.name, 180)).filter(Boolean).slice(0, 15)
+    : [];
   const watchUrl = safeHttps(item.urls?.watch);
   const pageUrl = safeHttps(item.urls?.page);
   return {
     status: 200,
     body: {
       name: cleanText(item.name, 180),
-      aliases: Array.isArray(item.aliases) ? item.aliases.filter(x => typeof x === "string").slice(0, 30) : [],
-      birthplace: cleanText(info.birthplace, 180),
-      ethnicity: cleanText(info.ethnicity, 100),
-      hair: cleanText(info.hair_colour, 60),
-      eyes: cleanText(info.eye_colour, 60),
-      height: cleanText(info.height, 30),
-      weight: cleanText(info.weight, 30),
-      measurements: cleanText(info.measurements, 40),
-      tattoos: cleanText(info.tattoos, 300),
-      piercings: cleanText(info.piercings, 200),
-      enhanced: typeof info.fake_boobs === "boolean" ? info.fake_boobs : null,
-      image: safeHttps(item.image, { image: true }),
-      scene_count: Number(item.scene_count || 0),
+      gender: cleanText(item.gender, 30),
+      aliases: Array.isArray(item.aliases) ? item.aliases.filter(x => typeof x === "string").map(x => cleanText(x, 100)).filter(Boolean).slice(0, 30) : [],
+      scene_count: Number.isSafeInteger(Number(item.scene_count)) ? Number(item.scene_count) : 0,
       first_scene: cleanText(item.first_scene, 40),
       last_scene: cleanText(item.last_scene, 40),
+      top_studios: names(item.studios),
+      costars: names(item.costars),
+      top_tags: names(item.top_tags),
+      image: safeHttps(item.image, { image: true }),
       links: {
         "Watch page": watchUrl && new URL(watchUrl).hostname === "tube.perverzija.com" ? watchUrl : null,
         "Database record": pageUrl && new URL(pageUrl).hostname === "db.perverzija.com" ? pageUrl : ATTRIBUTION_URL
