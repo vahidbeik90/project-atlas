@@ -37,7 +37,8 @@
           <input id="ad-id" type="hidden">
           <label for="ad-name">Campaign name</label><input id="ad-name" maxlength="100" required>
           <label for="ad-placement">Placement</label><select id="ad-placement"><option value="home_top">Homepage top</option><option value="feed_inline">Between video cards</option><option value="detail_sidebar">Video detail sidebar</option><option value="detail_related">Above related videos</option><option value="preroll">Pre-roll before source video</option></select>
-          <div id="ad-banner-fields"><label for="ad-image">Banner image URL (HTTPS)</label><input id="ad-image" type="url" placeholder="https://..."><label for="ad-target">Advertiser destination URL (HTTPS)</label><input id="ad-target" type="url" placeholder="https://..." required></div>
+          <div id="ad-banner-fields"><label for="ad-image">Banner image URL (HTTPS)</label><input id="ad-image" type="url" placeholder="https://..."></div>
+          <label for="ad-target">Advertiser destination URL (HTTPS)</label><input id="ad-target" type="url" placeholder="https://..." required>
           <div id="ad-video-fields" hidden><label for="ad-media">Pre-roll video file URL (HTTPS, MP4/WebM)</label><input id="ad-media" type="url" placeholder="https://..."><label for="ad-skip">Allow skip after (seconds)</label><input id="ad-skip" type="number" min="5" max="30" value="5"></div>
           <label for="ad-countries">Target countries (two-letter codes, comma-separated; blank = all countries)</label><input id="ad-countries" placeholder="US,GB,DE,AT">
           <label class="inline-check"><input id="ad-enabled" type="checkbox"> Enable campaign</label>
