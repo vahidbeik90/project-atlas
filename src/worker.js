@@ -1,5 +1,5 @@
 import { catalogueStats, recentSyncRuns } from "./catalogue.js";
-import { listScenes as listPerverzijaScenes, listTaxonomy as listPerverzijaTaxonomy, getPerformer as getPerverzijaPerformer } from "./perverzija.js";
+import { listScenes as listPerverzijaScenes, listTaxonomy as listPerverzijaTaxonomy, getPerformer as getPerverzijaPerformer, getScene as getPerverzijaScene } from "./perverzija.js";
 
 const CSP = `default-src 'self'; img-src 'self' data: https://*.perverzija.com https://*.kickass.com; media-src 'self' https://*.perverzija.com https://*.kickass.com; frame-src 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`;
 const PAGE = /^\/(?:$|(?:search|new|categories|tags|performers|studios|stores|terms|privacy|removal)$|(?:category|tag|performer|studio)\/[a-z0-9-]+)$/;
@@ -164,7 +164,7 @@ async function publicApi(request, env, url) {
   // Public discovery now reads from the global Perverzija DB scene index.
   // Records carry their own watch URL; playback stays on that source instead of
   // embedding an unverified third-party player.
-  if (path === "/catalogue/videos" || path === "/search" || path === "/videos/trending" || path === "/videos/random") {
+  const sceneMatch = path.match(/^\\/scene\\/(\\d{1,12})$/);\n  if (sceneMatch) return proxyResponse(await getPerverzijaScene(sceneMatch[1]));\n  if (path === "/catalogue/videos" || path === "/search" || path === "/videos/trending" || path === "/videos/random") {
     const params = new URLSearchParams(url.searchParams);
     if (path === "/videos/trending") { params.delete("period"); params.set("sort", "-added"); }
     if (path === "/videos/random") { params.delete("count"); params.set("sort", "-duration"); }
