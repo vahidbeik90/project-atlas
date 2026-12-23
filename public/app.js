@@ -36,6 +36,7 @@
   };
   const homeButton = () => h("button", {
     type: "button", class: "secondary",
+    style: "position:sticky;top:8px;z-index:5;margin:8px 0",
     onClick: () => location.replace("/")
   }, "Back to Home");
   const current = ctx => ctx.version === routeVersion && !ctx.signal.aborted && ctx.view.isConnected;
@@ -47,7 +48,9 @@
     if (!response.ok) {
       let message = response.status === 404 ? "This item is no longer available." : response.status === 429 ? "Too many requests. Wait a minute and retry." : "The request could not be completed. Try again shortly.";
       try { const error = await response.json(); if (typeof error.error === "string" && error.error) message = error.error; } catch {}
-      throw new Error(message);
+      const failure = new Error(message);
+      failure.status = response.status;
+      throw failure;
     }
     return response.json();
   }
@@ -158,67 +161,57 @@
     const record = window.__PORNIGO_BOOTSTRAP__?.video || {};
     const title = record.title || "Video";
     document.title = `${title} | Pornigo`;
-    ctx.view.append(homeButton(), h("h1", {}, title), h("p", { class: "mu" }, "Checking whether this video is still available…"));
-    try {
-      const status = await api(`/videos/${id}/status`, {}, ctx.signal);
-      if (!current(ctx)) return;
-      if (status?.active !== true) throw new Error("This video is currently unavailable at its source.");
 
-      const play = h("button", { type: "button", class: "primary" }, "Play video");
-      const playerHint = h("p", { class: "mu", "aria-live": "polite" }, "The official player will open here after you press Play.");
-      const playerBox = h("div", {
-        class: "player-frame",
-        style: "width:100%;aspect-ratio:16/9;background:#000;overflow:hidden"
-      });
-      const loadPlayer = async () => {
-        if (!current(ctx) || play.disabled || playerBox.childElementCount) return;
-        play.disabled = true;
-        play.textContent = "Preparing player…";
-        playerHint.textContent = "Requesting a secure player link…";
-        try {
-          const embed = await api(`/videos/${id}/embed`, {}, ctx.signal);
-          if (!current(ctx)) return;
-          const playerUrl = safePlayerUrl(embed?.player_url, id);
-          if (!playerUrl) throw new Error("The provider did not return a valid player link.");
-          const frame = h("iframe", {
-            src: playerUrl,
-            title,
-            loading: "eager",
-            allow: "autoplay; fullscreen; encrypted-media; picture-in-picture",
-            allowfullscreen: true,
-            referrerpolicy: "strict-origin-when-cross-origin",
-            sandbox: "allow-scripts allow-same-origin allow-forms allow-presentation",
-            style: "display:block;width:100%;height:100%;min-height:180px;border:0;background:#000"
-          });
-          playerBox.replaceChildren(frame);
+    const play = h("button", { type: "button", class: "primary" }, "Play video");
+    const playerHint = h("p", { class: "mu", "aria-live": "polite" }, "Press Play to request the official player.");
+    const playerBox = h("div", {
+      class: "player-frame",
+      style: "width:100%;aspect-ratio:16/9;background:#000;overflow:hidden"
+    });
+    const loadPlayer = async () => {
+      if (!current(ctx) || play.disabled || playerBox.childElementCount) return;
+      play.disabled = true;
+      play.textContent = "Preparing player…";
+      playerHint.textContent = "Requesting a secure player link…";
+      try {
+        const embed = await api(`/videos/${id}/embed`, {}, ctx.signal);
+        if (!current(ctx)) return;
+        const playerUrl = safePlayerUrl(embed?.player_url, id);
+        if (!playerUrl) throw new Error("The provider did not return a valid player link.");
+        const frame = h("iframe", {
+          src: playerUrl,
+          title,
+          loading: "eager",
+          allow: "autoplay; fullscreen; encrypted-media; picture-in-picture",
+          allowfullscreen: true,
+          referrerpolicy: "strict-origin-when-cross-origin",
+          sandbox: "allow-scripts allow-same-origin allow-forms allow-presentation",
+          style: "display:block;width:100%;height:100%;min-height:180px;border:0;background:#000"
+        });
+        playerBox.replaceChildren(frame);
+        play.remove();
+        playerHint.textContent = "The source player may show its own advertisements.";
+      } catch (error) {
+        if (!current(ctx) || error.name === "AbortError") return;
+        playerHint.textContent = error.message || "The official player could not be loaded.";
+        if (error.status === 404) {
           play.remove();
-          playerHint.textContent = "The source player may show its own advertisements. Pop-up windows and top-level navigation are restricted.";
-        } catch (error) {
-          if (!current(ctx) || error.name === "AbortError") return;
-          playerHint.textContent = error.message || "The official player could not be loaded.";
+        } else {
           play.disabled = false;
           play.textContent = "Try again";
         }
-      };
-      play.addEventListener("click", loadPlayer);
-      ctx.view.replaceChildren(
-        homeButton(),
-        h("h1", {}, title),
-        h("p", { class: "mu" }, [record.duration || "", record.studio?.name || ""].filter(Boolean).join(" · ")),
-        play,
-        playerHint,
-        playerBox,
-        reportLink(id, title)
-      );
-    } catch (error) {
-      if (!current(ctx) || error.name === "AbortError") return;
-      ctx.view.replaceChildren(
-        homeButton(),
-        h("h1", {}, title),
-        h("p", { class: "mu" }, error.message || "This video could not be verified and will not be played."),
-        reportLink(id, title)
-      );
-    }
+      }
+    };
+    play.addEventListener("click", loadPlayer);
+    ctx.view.replaceChildren(
+      homeButton(),
+      h("h1", {}, title),
+      h("p", { class: "mu" }, [record.duration || "", record.studio?.name || ""].filter(Boolean).join(" · ")),
+      play,
+      playerHint,
+      playerBox,
+      reportLink(id, title)
+    );
   }
 
   const profileFields = [
