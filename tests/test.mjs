@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import worker from "../src/worker.js";
 import { adultembed, video, getApiBase } from "../src/adultembed.js";
 import { runCatalogueSync } from "../src/sync.js";
+import { normalizeScene, listScenes as listPerverzijaScenes } from "../src/perverzija.js";
 import { FakeD1 } from "./fake-d1.mjs";
 import { env as assetEnv, raw, calls } from "./serve.mjs";
 
@@ -21,6 +22,48 @@ assert.equal(video({ id: "bad", embed: { url: "https://pornalizer.app/player/1" 
 assert.equal(getApiBase({ ADULT_EMBED_API_BASE_URL: "https://evil.example/api/v1" }), "https://adultembed.com/api/v1");
 assert.equal(getApiBase({ ADULT_EMBED_API_BASE_URL: "https://adultembed.com:8443/api/v1" }), "https://adultembed.com/api/v1");
 assert.equal(getApiBase({ ADULT_EMBED_API_BASE_URL: "https://pornalizer.app/api/v1" }), "https://adultembed.com/api/v1");
+
+
+// Multi-source metadata adapter: Perverzija DB records must resolve to a safe source URL.
+const sourceScene = {
+  id: 1611928, title: "Studio - Performer - Scene", scene_title: "Scene",
+  kind: "scene", release_date: "2026-10-26", added_date: "2026-10-27",
+  duration: 1849, studio: { slug: "sample-studio", name: "Sample Studio" },
+  performers: [{ slug: "sample-performer", name: "Sample Performer" }],
+  tags: [{ slug: "romance", name: "Romance" }],
+  cover: "https://cdn.perverzija.com/covers/scene.webp",
+  urls: { watch: "https://tube.perverzija.com/watch/1611928", page: "https://db.perverzija.com/scene/1611928" }
+};
+const sourceNormalized = normalizeScene(sourceScene);
+assert.equal(sourceNormalized.id, "pvdb-1611928");
+assert.equal(sourceNormalized.provider, "perverzija");
+assert.equal(sourceNormalized.source_url, sourceScene.urls.watch);
+assert.equal(sourceNormalized.thumbnail, sourceScene.cover);
+assert.equal(sourceNormalized.duration, "30:49");
+assert.equal(sourceNormalized.tag_slugs[0], "romance");
+assert.equal(normalizeScene({ ...sourceScene, urls: { watch: "javascript:alert(1)" } }), null,
+  "source records without a safe HTTPS watch URL must be excluded");
+assert.equal(normalizeScene({ ...sourceScene, cover: "https://cdn.perverzija.com.evil.test/cover.jpg" }).thumbnail, null,
+  "source cover URLs must stay on the provider's domain");
+
+const originalFetchForSource = globalThis.fetch;
+let perverzijaRequest = "";
+globalThis.fetch = async (url, options) => {
+  perverzijaRequest = String(url);
+  assert.match(options.headers["user-agent"], /Pornigo/);
+  return Response.json({
+    data: [sourceScene],
+    meta: { total: 1, page: 1, per_page: 24, pages: 1 },
+    links: { next: null }
+  });
+};
+const sourceListing = await listPerverzijaScenes(new URLSearchParams("query=sample&sort=newest&per_page=24"));
+assert.equal(sourceListing.status, 200);
+assert.equal(sourceListing.body.results[0].id, "pvdb-1611928");
+assert.equal(sourceListing.body.source, "perverzija");
+assert.ok(perverzijaRequest.startsWith("https://api.perverzija.com/v1/scenes?"));
+assert.equal(new URL(perverzijaRequest).searchParams.get("q"), "sample");
+globalThis.fetch = originalFetchForSource;
 
 // Strict API allowlist / validation.
 globalThis.fetch = async url => {
@@ -157,19 +200,20 @@ assert.ok([...db.videos.values()].every(row => row.metadata_json && row.embed_ur
 const { readFile } = await import("node:fs/promises");
 const appSource = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
 assert.match(appSource, /routeController\.abort\(\)/);
-assert.match(appSource, /section\(ctx, "Most viewed", "\/videos\/trending"/);
+assert.match(appSource, /section\(ctx, "Recently indexed", "\/catalogue\/videos"/);
 assert.doesNotMatch(appSource, /Trending this week|section\(ctx, "Most popular"/, "homepage must not render duplicate popularity sections");
 assert.match(appSource, /if \(suggestionController\) suggestionController\.abort\(\)/);
 assert.match(appSource, /routeVersion/);
 assert.match(appSource, /if \(!current\(ctx\)\) return/);
-assert.match(appSource, /Press Play to request the official player/);
+assert.doesNotMatch(appSource, /Back to Home|Play video|Press Play to request the official player/, "video cards must not require separate home or play buttons");
 assert.match(appSource, /No videos currently pass the source-link and content-quality checks/);
 assert.match(appSource, /safePlayerUrl\(embed\?\.player_url, id\)/, "only a validated provider-signed player URL may be embedded");
 assert.match(appSource, /u\.hostname === "adultembed\.com" && u\.pathname/, "signed player host must remain stricter than thumbnail hosts");
 assert.match(appSource, /sandbox: "allow-scripts allow-same-origin allow-forms allow-presentation"/, "player challenge forms are permitted while popups and top-level navigation remain restricted");
-assert.match(appSource, /history\.pushState\(\{ pornigoHomeReturn: true \}, "", "\/"\)/, "opening a video must place the home page behind it in browser history");
-assert.match(appSource, /location\.replace\("\/"\)/, "the page must provide a history-free one-tap return home");
-assert.match(appSource, /Press Play to request the official player/);
+assert.match(appSource, /history\.pushState\(\{ pornigoRoute: true \}, "", target\.pathname \+ target\.search \+ target\.hash\)/, "normal in-app navigation should add only the destination route");
+assert.match(appSource, /history\.pushState\(\{ pornigoHomeReturn: true \}, "", "\/"\)/, "direct video deep links should create a home entry behind the current page");
+assert.match(appSource, /pointerenter/, "source-provided video previews should play on hover where available");
+assert.match(appSource, /safeSourceUrl\(item\.source_url\)/, "discovery cards must link to the original source watch page");
 assert.match(appSource, /failure\.status = response\.status/);
 assert.doesNotMatch(appSource, /api\(\`\/videos\/\$\{id\}\/status\`/, "video detail should not make a redundant preflight status request");
 for (const field of ["aliases", "age", "birthplace", "ethnicity", "hair", "eyes", "height", "weight", "measurements"]) {
