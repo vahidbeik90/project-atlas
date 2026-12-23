@@ -58,7 +58,8 @@
       h("span", { class: "preview-label" }, poster ? "PREVIEW" : "SOURCE")
     );
     const destination = safeSourceUrl(item.source_url) || `/video/${item.id}-${slug(item.title)}`;
-    const link = h("a", { class: "card", href: destination, rel: "nofollow noopener noreferrer", "aria-label": `Watch ${item.title || "video"} at source` },
+    const actionLabel = item.source_link_type === "official" ? "Open official page for" : "Watch";
+    const link = h("a", { class: "card", href: destination, rel: "nofollow noopener noreferrer", "aria-label": `${actionLabel} ${item.title || "video"} at source` },
       media,
       h("b", {}, item.title || "Untitled"),
       h("small", { class: "mu" }, [item.provider_label || item.provider || "Source", item.studio?.name, item.duration || ""].filter(Boolean).join(" · ")));
