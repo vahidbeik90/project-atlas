@@ -1,9 +1,10 @@
 import { adultembed, HOSTS, signedPlayerEmbed } from "./adultembed.js";
 import { getStoredVideo, listStoredVideos, listStoredTaxonomy, catalogueStats, recentSyncRuns, activeVideoCount, sitemapVideoUrls } from "./catalogue.js";
 import { runCatalogueSync } from "./sync.js";
+import { listScenes as listPerverzijaScenes, listTaxonomy as listPerverzijaTaxonomy, getPerformer as getPerverzijaPerformer } from "./perverzija.js";
 
 const MEDIA_ORIGINS = HOSTS.map(host => `https://${host}`).join(" ");
-const CSP = `default-src 'self'; img-src 'self' data: ${MEDIA_ORIGINS}; frame-src https://adultembed.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`;
+const CSP = `default-src 'self'; img-src 'self' data: ${MEDIA_ORIGINS} https://*.perverzija.com; frame-src https://adultembed.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`;
 const PAGE = /^\/(?:$|(?:search|new|categories|tags|performers|studios|stores|terms|privacy|removal)$|(?:video|category|tag|performer|studio)\/[a-z0-9-]+)$/;
 const ADMIN_COOKIE = "__Host-pornigo-admin";
 const ADMIN_TTL_SECONDS = 8 * 60 * 60;
@@ -214,22 +215,39 @@ async function staticSitemap(url) {
 async function publicApi(request, env, url) {
   const path = url.pathname.slice(4);
   if (request.method !== "GET" && request.method !== "HEAD") return jsonResponse({ error: "Method not allowed" }, 405, { allow: "GET, HEAD" });
-  if (path === "/catalogue/videos") {
-    if (env.DB) return jsonResponse(await listStoredVideos(env.DB, url.searchParams));
+  // Public discovery now reads from the global Perverzija DB scene index.
+  // Records carry their own watch URL; playback stays on that source instead of
+  // embedding an unverified third-party player.
+  if (path === "/catalogue/videos" || path === "/search" || path === "/videos/trending" || path === "/videos/random") {
     const params = new URLSearchParams(url.searchParams);
-    if (!params.has("sort")) params.set("sort", "newest");
+    if (path === "/videos/trending") { params.delete("period"); params.set("sort", "added"); }
+    if (path === "/videos/random") { params.delete("count"); params.set("sort", "-duration"); }
     if (!params.has("per_page")) params.set("per_page", "24");
-    return proxyResponse(await adultembed("/search", params, url.origin, env));
+    return proxyResponse(await listPerverzijaScenes(params));
   }
   if (path === "/catalogue/taxonomy") {
     const type = url.searchParams.get("type");
     if (!["categories", "tags", "performers", "studios", "platforms"].includes(type)) return jsonResponse({ error: "Invalid taxonomy type" }, 400);
     const params = new URLSearchParams(url.searchParams);
     params.delete("type");
-    if (env.DB) return jsonResponse(await listStoredTaxonomy(env.DB, type, params));
-    if (type === "platforms") return jsonResponse({ page: 1, per_page: 100, total: 0, pages: 0, next_page: null, results: [], source: "catalogue" });
-    return proxyResponse(await adultembed(`/${type}`, params, url.origin, env));
+    return proxyResponse(await listPerverzijaTaxonomy(type, params));
   }
+  if (path === "/suggest") {
+    const q = url.searchParams.get("q") || "";
+    if (q.length < 2 || q.length > 60) return jsonResponse({ error: "Invalid query" }, 400);
+    const params = new URLSearchParams({ q, per_page: "6" });
+    const [performers, tags] = await Promise.all([
+      listPerverzijaTaxonomy("performers", params),
+      listPerverzijaTaxonomy("tags", params)
+    ]);
+    return jsonResponse({
+      performers: performers.status === 200 ? performers.body.results : [],
+      categories: tags.status === 200 ? tags.body.results : [],
+      source: "perverzija"
+    });
+  }
+  const performerMatch = path.match(/^\/performers\/([a-z0-9-]{1,100})$/i);
+  if (performerMatch) return proxyResponse(await getPerverzijaPerformer(performerMatch[1]));
   const playerMatch = path.match(/^\/videos\/(\d{1,12})\/embed$/);
   if (playerMatch) {
     if (env.DB) {
