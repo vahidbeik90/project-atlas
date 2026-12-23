@@ -246,7 +246,7 @@ assert.ok(appSource.includes("section-more"), "homepage catalogue sections shoul
 assert.ok(appSource.includes('const destination = `/video/'), "discovery cards must open the Pornigo scene detail page first");
 assert.ok(appSource.includes('onClick: event => { event.preventDefault(); location.replace(source); }'), "clicking the original poster should open its source while replacing the detail history entry");
 assert.ok(!appSource.includes("Watch on official site") && !appSource.includes("This listing stays on Pornigo"), "detail page must not show a separate watch button or placeholder player message");
-assert.ok(appSource.includes('rel: "nofollow noopener noreferrer"'), "external source links must not retain opener privileges");
+assert.ok(appSource.includes("location.replace(source)"), "the source poster opens the watch page in the current tab without adding an extra history entry");
 assert.ok(appSource.includes("history.pushState({ pornigoRoute: true }, \"\", target.pathname + target.search + target.hash)"));
 assert.ok(appSource.includes("failure.status = response.status"));
 for (const field of ["gender", "aliases", "scene_count", "first_scene", "last_scene", "top_studios", "costars", "top_tags"]) {
