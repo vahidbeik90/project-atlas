@@ -279,6 +279,65 @@ const tamperedSession = await worker.fetch(new Request("https://x.dev/api/admin/
 }), { ...assetEnv, DB: fakeDb, ADMIN_SESSION_SECRET: "x".repeat(40) });
 assert.equal(tamperedSession.status, 401, "tampered admin cookies must be rejected");
 
+
+const emptyPublicAds = await worker.fetch(new Request("https://x.dev/api/ads?placement=preroll"), assetEnv);
+assert.equal(emptyPublicAds.status, 200);
+assert.deepEqual((await emptyPublicAds.json()).ads, [], "the public site must fail closed when no ad campaign is configured");
+const adsDb = new FakeD1();
+const adsAdminHeaders = { origin: "https://x.dev", cookie: sessionCookie.split(";")[0], "content-type": "application/json" };
+const disabledPreroll = {
+  id: "test-preroll", name: "Test pre-roll", placement: "preroll", target_url: "https://advertiser.example/",
+  media_url: "https://cdn.advertiser.example/pre-roll.mp4", skip_after_seconds: 5, enabled: false, countries: []
+};
+const savedPreroll = await worker.fetch(new Request("https://x.dev/api/admin/ads", {
+  method: "POST", headers: adsAdminHeaders, body: JSON.stringify(disabledPreroll)
+}), { ...assetEnv, DB: adsDb, ADMIN_SESSION_SECRET: "x".repeat(40) });
+assert.equal(savedPreroll.status, 200, "authenticated admin may save a disabled pre-roll campaign");
+const publicDisabled = await worker.fetch(new Request("https://x.dev/api/ads?placement=preroll"), { ...assetEnv, DB: adsDb });
+assert.deepEqual((await publicDisabled.json()).ads, [], "disabled pre-roll campaigns must never be served");
+const enabledPreroll = await worker.fetch(new Request("https://x.dev/api/admin/ads", {
+  method: "POST", headers: adsAdminHeaders, body: JSON.stringify({ ...disabledPreroll, enabled: true })
+}), { ...assetEnv, DB: adsDb, ADMIN_SESSION_SECRET: "x".repeat(40) });
+assert.equal(enabledPreroll.status, 200);
+const activePreroll = await worker.fetch(new Request("https://x.dev/api/ads?placement=preroll"), { ...assetEnv, DB: adsDb });
+const activeAds = await activePreroll.json();
+assert.equal(activeAds.ads.length, 1);
+assert.equal(activeAds.ads[0].format, "video");
+assert.equal(activeAds.ads[0].skip_after_seconds, 5);
+const bannerSaved = await worker.fetch(new Request("https://x.dev/api/admin/ads", {
+  method: "POST", headers: adsAdminHeaders, body: JSON.stringify({
+    id: "test-banner", name: "Live Cam partner", placement: "detail_related",
+    image_url: "https://cdn.advertiser.example/banner.webp", target_url: "https://live.example/",
+    enabled: true, countries: ["AT","DE"]
+  })
+}), { ...assetEnv, DB: adsDb, ADMIN_SESSION_SECRET: "x".repeat(40) });
+assert.equal(bannerSaved.status, 200);
+const wrongCountry = await worker.fetch(new Request("https://x.dev/api/ads?placement=detail_related", { headers: { "cf-ipcountry": "US" } }), { ...assetEnv, DB: adsDb });
+assert.deepEqual((await wrongCountry.json()).ads, [], "country-targeted ads must not be sent to other countries");
+const allowedCountry = await worker.fetch(new Request("https://x.dev/api/ads?placement=detail_related", { headers: { "cf-ipcountry": "AT" } }), { ...assetEnv, DB: adsDb });
+assert.equal((await allowedCountry.json()).ads.length, 1);
+const eventResponse = await worker.fetch(new Request("https://x.dev/api/ad-events", {
+  method: "POST", headers: { origin: "https://x.dev", "content-type": "application/json" },
+  body: JSON.stringify({ id: "test-banner", placement: "detail_related", event_type: "impression" })
+}), { ...assetEnv, DB: adsDb });
+assert.equal(eventResponse.status, 202);
+const crossOriginEvent = await worker.fetch(new Request("https://x.dev/api/ad-events", {
+  method: "POST", headers: { origin: "https://evil.example", "content-type": "application/json" },
+  body: JSON.stringify({ id: "test-banner", placement: "detail_related", event_type: "click" })
+}), { ...assetEnv, DB: adsDb });
+assert.equal(crossOriginEvent.status, 403, "cross-origin event posts must be rejected");
+const adsAdminList = await worker.fetch(new Request("https://x.dev/api/admin/ads", {
+  headers: { cookie: sessionCookie.split(";")[0] }
+}), { ...assetEnv, DB: adsDb, ADMIN_SESSION_SECRET: "x".repeat(40) });
+const adsAdminData = await adsAdminList.json();
+assert.equal(adsAdminData.creatives.length, 2);
+assert.ok(adsAdminData.stats.some(item => item.placement === "detail_related" && item.event_type === "impression" && item.total === 1));
+const invalidAd = await worker.fetch(new Request("https://x.dev/api/admin/ads", {
+  method: "POST", headers: adsAdminHeaders,
+  body: JSON.stringify({ ...disabledPreroll, id: "bad-ad", media_url: "javascript:alert(1)" })
+}), { ...assetEnv, DB: adsDb, ADMIN_SESSION_SECRET: "x".repeat(40) });
+assert.equal(invalidAd.status, 400, "unsafe advertiser video URLs must be rejected");
+
 // Sync tests use a small in-memory D1 test double and provider fixtures.
 const db = new FakeD1();
 const providerCalls = [];
@@ -356,7 +415,17 @@ assert.ok(appSource.includes('control.addEventListener("change", () => applyFilt
 assert.ok(appSource.includes("section-more"), "homepage catalogue sections should link to their full listings");
 assert.ok(appSource.includes('const destination = `/video/'), "discovery cards must open the Pornigo scene detail page first");
 assert.ok(!appSource.includes("location.replace(source)"), "opening the original source must preserve the Pornigo detail page in browser history");
-assert.ok(appSource.includes("href: source"), "the video poster must use normal same-tab browser navigation to the original source");
+assert.ok(appSource.includes("href: source"), "the video poster must retain the original same-tab source destination");
+assert.ok(appSource.includes("showPreRoll(source)"), "the source poster must pass through the optional pre-roll gate");
+assert.ok(appSource.includes('adSlot("feed_inline", ctx)'), "video result lists must support between-card banner placements");
+assert.ok(appSource.includes('adSlot("detail_sidebar", ctx)') && appSource.includes('adSlot("detail_related", ctx)'), "video detail pages must expose managed banner placements");
+assert.ok(appSource.includes('recordAdEvent(ad, "preroll", "impression")'), "pre-roll impressions must be tracked");
+assert.ok(appSource.includes("ad.skip_after_seconds"), "pre-roll skip timing must be campaign-configurable");
+assert.ok(appSource.includes("location.assign(source)"), "the original source must open in the same tab after the pre-roll gate");
+const { readFile: readAdminFile } = await import("node:fs/promises");
+const adminHtmlSource = await readAdminFile(new URL("../public/admin.html", import.meta.url), "utf8");
+const adminJsSource = await readAdminFile(new URL("../public/admin.js", import.meta.url), "utf8");
+assert.ok(adminHtmlSource.includes("Advertising manager") && adminJsSource.includes("/api/admin/ads"), "admin dashboard must expose campaign management");
 assert.ok(appSource.includes("per_page: 36"), "catalogue and related sections should load about 36 videos per page");
 assert.ok(appSource.includes('class: "load-more"') && appSource.includes('button.textContent = "Load more"'), "related videos must support incremental Load more");
 assert.ok(!appSource.includes('"Apply"'), "filters must not require a separate Apply button");
