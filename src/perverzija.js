@@ -1,0 +1,214 @@
+// Perverzija DB is a metadata catalogue with watch links back to the source.
+// We display its records with attribution and send playback to the supplied watch URL;
+// we do not scrape the linked sites, extract streams, or frame pages without permission.
+const BASE = "https://api.perverzija.com/v1";
+const ATTRIBUTION_URL = "https://db.perverzija.com";
+const SOURCE_LABEL = "Perverzija DB";
+
+const safeHttps = (value, { image = false } = {}) => {
+  if (typeof value !== "string" || value.length > 2048) return null;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || url.username || url.password || url.port) return null;
+    if (image && !(url.hostname === "perverzija.com" || url.hostname.endsWith(".perverzija.com"))) return null;
+    return url.href;
+  } catch {
+    return null;
+  }
+};
+const cleanText = (value, max = 500) => typeof value === "string" ? value.trim().slice(0, max) : "";
+const ref = value => value && typeof value === "object" ? {
+  name: cleanText(value.name, 180),
+  slug: cleanText(value.slug, 120)
+} : null;
+const refs = value => Array.isArray(value) ? value.map(ref).filter(x => x && x.name && x.slug) : [];
+const slugList = value => Array.isArray(value) ? value.map(x => cleanText(x?.slug, 120)).filter(x => /^[a-z0-9-]+$/.test(x)) : [];
+const durationLabel = seconds => {
+  const n = Number(seconds);
+  if (!Number.isSafeInteger(n) || n < 0) return "";
+  const h = Math.floor(n / 3600), m = Math.floor((n % 3600) / 60), s = n % 60;
+  return h ? `${h}:${String(m).padStart(2,"0")}:${String(s).padStart(2,"0")}` : `${m}:${String(s).padStart(2,"0")}`;
+};
+
+export function normalizeScene(raw) {
+  if (!raw || typeof raw !== "object" || !Number.isSafeInteger(Number(raw.id)) || Number(raw.id) <= 0) return null;
+  const urls = raw.urls && typeof raw.urls === "object" ? raw.urls : {};
+  const sourceUrl = safeHttps(urls.watch);
+  if (!sourceUrl) return null;
+  const tags = refs(raw.tags);
+  const performers = refs(raw.performers);
+  const studio = ref(raw.studio);
+  const network = ref(raw.network);
+  const durationSeconds = Number.isSafeInteger(Number(raw.duration)) && Number(raw.duration) >= 0 ? Number(raw.duration) : null;
+  return {
+    id: `pvdb-${Number(raw.id)}`,
+    provider: "perverzija",
+    provider_label: SOURCE_LABEL,
+    external_id: String(Number(raw.id)),
+    title: cleanText(raw.title || raw.scene_title, 500) || "Untitled scene",
+    description: "",
+    thumbnail: safeHttps(raw.cover, { image: true }),
+    preview_url: safeHttps(raw.preview, { image: true }),
+    duration: durationLabel(durationSeconds),
+    duration_seconds: durationSeconds,
+    published_at: cleanText(raw.release_date, 40) || null,
+    last_updated: cleanText(raw.added_date, 40) || null,
+    orientation: null,
+    content_type: cleanText(raw.kind, 30) || null,
+    resolution: null,
+    tags: tags.map(x => x.name),
+    tag_slugs: slugList(raw.tags),
+    categories: tags,
+    performers,
+    studio,
+    network,
+    views: null,
+    source_url: sourceUrl,
+    source_page_url: safeHttps(urls.page),
+    official_url: safeHttps(urls.official),
+    attribution_url: ATTRIBUTION_URL
+  };
+}
+
+const allowed = new Set([
+  "q", "page", "per_page", "sort", "kind", "studio", "network", "performer", "tag",
+  "released_after", "released_before", "added_after", "added_before", "min_duration",
+  "max_duration", "ids"
+]);
+const validDate = value => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value));
+function mapQuery(params, { forList = false } = {}) {
+  const out = new URLSearchParams();
+  for (const [key, raw] of params) {
+    if (raw == null || raw === "") continue;
+    let target = key;
+    let value = String(raw);
+    if (key === "query") target = "q";
+    else if (key === "categories" || key === "tags") target = "tag";
+    else if (key === "performers") target = "performer";
+    else if (key === "studios") target = "studio";
+    else if (key === "content_type") target = "kind";
+    else if (key === "min_duration_seconds") target = "min_duration";
+    else if (key === "max_duration_seconds") target = "max_duration";
+    else if (key === "orientation" || key === "period" || key === "exclude_id") continue;
+    if (!allowed.has(target)) continue;
+    if (target === "page" && (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > 10000)) continue;
+    if (target === "per_page" && (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > 100)) value = "24";
+    if (target === "kind" && !["scene", "movie", "vr"].includes(value)) continue;
+    if (["released_after", "released_before", "added_after", "added_before"].includes(target) && !validDate(value)) continue;
+    if (["studio", "network", "performer", "tag"].includes(target) && !/^[a-z0-9-]+(?:,[a-z0-9-]+)*$/i.test(value)) continue;
+    if (target === "min_duration" || target === "max_duration") {
+      if (!/^\d{1,6}$/.test(value) || Number(value) > 86400) continue;
+    }
+    if (target === "q" && value.length > 100) value = value.slice(0, 100);
+    if (target === "ids" && !/^\d+(,\d+){0,99}$/.test(value)) continue;
+    if (target === "sort") {
+      const sortMap = { newest: "added", popular: "-release_date", longest: "-duration", shortest: "duration" };
+      value = sortMap[value] || value;
+      if (!["added", "release_date", "-release_date", "duration", "-duration", "relevance", "title"].includes(value)) continue;
+    }
+    out.set(target, value);
+  }
+  if (!out.has("page")) out.set("page", "1");
+  if (!out.has("per_page")) out.set("per_page", forList ? "100" : "24");
+  return out;
+}
+
+async function request(path, params = new URLSearchParams()) {
+  const url = new URL(BASE + path);
+  for (const [key, value] of params) url.searchParams.set(key, value);
+  try {
+    const response = await fetch(url, {
+      headers: {
+        accept: "application/json",
+        "user-agent": "Pornigo/1.0 (+https://pornigo-site.workers.dev; support.pornigo@gmail.com)"
+      },
+      signal: AbortSignal.timeout(12000),
+      cf: { cacheTtl: 1800, cacheEverything: true }
+    });
+    if (response.status === 404) return { status: 404, body: { error: "Source record not found." } };
+    if (response.status === 429) return { status: 429, body: { error: "The catalogue source rate limit was reached. Please retry later." } };
+    if (!response.ok) return { status: 502, body: { error: "The catalogue source is temporarily unavailable." } };
+    const data = await response.json();
+    if (!data || typeof data !== "object") return { status: 502, body: { error: "The catalogue source returned an invalid response." } };
+    return { status: 200, data };
+  } catch {
+    return { status: 502, body: { error: "The catalogue source could not be reached." } };
+  }
+}
+
+export async function listScenes(input = new URLSearchParams()) {
+  const params = mapQuery(input);
+  const result = await request("/scenes", params);
+  if (result.status !== 200) return result;
+  const data = Array.isArray(result.data.data) ? result.data.data : [];
+  const meta = result.data.meta || {};
+  const currentPage = Number(meta.page || params.get("page") || 1);
+  return {
+    status: 200,
+    body: {
+      page: currentPage,
+      per_page: Number(meta.per_page || params.get("per_page") || 24),
+      total: Number(meta.total || 0),
+      pages: Number(meta.pages || 0),
+      next_page: result.data.links?.next ? currentPage + 1 : null,
+      results: data.map(normalizeScene).filter(Boolean),
+      source: "perverzija",
+      source_label: SOURCE_LABEL,
+      attribution_url: ATTRIBUTION_URL
+    }
+  };
+}
+
+export async function getScene(id) {
+  const match = String(id).match(/^(?:pvdb-)?(\d{1,12})$/);
+  if (!match) return { status: 400, body: { error: "Invalid scene ID." } };
+  const result = await request(`/scenes/${match[1]}`);
+  if (result.status !== 200) return result;
+  const scene = normalizeScene(result.data.data);
+  return scene ? { status: 200, body: scene } : { status: 404, body: { error: "Scene is not available for linking." } };
+}
+
+export async function listTaxonomy(type, input = new URLSearchParams()) {
+  const path = ({ categories: "tags", tags: "tags", performers: "performers", studios: "studios", platforms: "studios" })[type];
+  if (!path) return { status: 400, body: { error: "Invalid taxonomy type." } };
+  const params = mapQuery(input, { forList: true });
+  const result = await request(`/${path}`, params);
+  if (result.status !== 200) return result;
+  const values = Array.isArray(result.data.data) ? result.data.data : [];
+  const results = values.map(item => ({
+    name: cleanText(item.name, 180),
+    slug: cleanText(item.slug, 120),
+    video_count: Number(item.scene_count || item.video_count || 0)
+  })).filter(item => item.name && /^[a-z0-9-]+$/i.test(item.slug));
+  const meta = result.data.meta || {};
+  const page = Number(meta.page || params.get("page") || 1);
+  return {
+    status: 200,
+    body: {
+      page,
+      per_page: Number(meta.per_page || params.get("per_page") || 100),
+      total: Number(meta.total || results.length),
+      pages: Number(meta.pages || 0),
+      next_page: result.data.links?.next ? page + 1 : null,
+      results,
+      source: "perverzija",
+      attribution_url: ATTRIBUTION_URL
+    }
+  };
+}
+
+export async function getPerformer(slug) {
+  if (!/^[a-z0-9-]{1,100}$/i.test(String(slug))) return { status: 400, body: { error: "Invalid performer." } };
+  const result = await request(`/performers/${slug}`);
+  if (result.status !== 200) return result;
+  const item = result.data.data || {};
+  return {
+    status: 200,
+    body: {
+      ...item,
+      image: safeHttps(item.image, { image: true }),
+      links: { ...(item.links || {}), watch: item.urls?.watch || null },
+      attribution_url: ATTRIBUTION_URL
+    }
+  };
+}
