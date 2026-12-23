@@ -1,7 +1,8 @@
 import { catalogueStats, recentSyncRuns } from "./catalogue.js";
+import { AD_PLACEMENTS, listPublicAds, listAdminAds, saveAdCreative, recordAdEvent } from "./ads.js";
 import { listScenes as listPerverzijaScenes, listTaxonomy as listPerverzijaTaxonomy, getPerformer as getPerverzijaPerformer, getScene as getPerverzijaScene, listTagScenes as listPerverzijaTagScenes } from "./perverzija.js";
 
-const CSP = `default-src 'self'; img-src 'self' data: https://*.perverzija.com https://*.kickass.com; media-src 'self' https://*.perverzija.com https://*.kickass.com; frame-src 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`;
+const CSP = `default-src 'self'; img-src 'self' data: https:; media-src 'self' https:; frame-src 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`;
 const PAGE = /^\/(?:$|(?:search|new|categories|tags|performers|studios|stores|terms|privacy|removal)$|(?:category|tag|performer|studio)\/[a-z0-9-]+|video\/\d{1,12}-[a-z0-9-]+)$/;
 const ADMIN_COOKIE = "__Host-pornigo-admin";
 const ADMIN_TTL_SECONDS = 8 * 60 * 60;
@@ -114,6 +115,18 @@ async function adminApi(request, env, url, ctx) {
   if (path === "/api/admin/logout" && request.method === "POST") return logout(request, url);
   if (!await verifySession(request, env)) return jsonResponse({ error: "Authentication required" }, 401);
   if (!env.DB) return jsonResponse({ error: "D1 database binding DB is not configured" }, 503);
+  if (request.method === "GET" && path === "/api/admin/ads") {
+    try { return jsonResponse(await listAdminAds(env.DB)); }
+    catch { return jsonResponse({ error: "Advertising tables are not installed yet. Apply migration 0002_ads.sql to this D1 database." }, 503); }
+  }
+  if (request.method === "POST" && path === "/api/admin/ads") {
+    if (!sameOrigin(request, url)) return jsonResponse({ error: "Invalid origin" }, 403);
+    let body;
+    try { body = await requestJson(request, 8192); }
+    catch { return jsonResponse({ error: "Invalid advertising campaign request" }, 400); }
+    try { return jsonResponse({ saved: await saveAdCreative(env.DB, body) }); }
+    catch (error) { return jsonResponse({ error: error.message || "Campaign could not be saved." }, 400); }
+  }
   if (request.method === "GET" && path === "/api/admin/status") return jsonResponse(await catalogueStats(env.DB));
   if (request.method === "GET" && path === "/api/admin/logs") {
     const limit = Math.min(50, Math.max(1, Number(url.searchParams.get("limit") || 20)));
@@ -160,6 +173,22 @@ async function sitemap(url) {
 }
 async function publicApi(request, env, url) {
   const path = url.pathname.slice(4);
+  if (path === "/ad-events" && request.method === "POST") {
+    if (!sameOrigin(request, url)) return jsonResponse({ error: "Invalid origin" }, 403);
+    let body;
+    try { body = await requestJson(request, 1024); }
+    catch { return jsonResponse({ error: "Invalid event request" }, 400); }
+    try {
+      await recordAdEvent(env.DB, body, request.cf?.country || request.headers.get("cf-ipcountry") || "XX");
+      return jsonResponse({ recorded: true }, 202);
+    } catch (error) { return jsonResponse({ error: error.message || "Event could not be recorded." }, 400); }
+  }
+  if (request.method === "GET" && path === "/ads") {
+    const placement = url.searchParams.get("placement") || "";
+    if (!AD_PLACEMENTS.includes(placement)) return jsonResponse({ error: "Invalid ad placement" }, 400);
+    const ads = await listPublicAds(env.DB, placement, request.cf?.country || request.headers.get("cf-ipcountry") || "XX");
+    return jsonResponse({ ads });
+  }
   if (request.method !== "GET" && request.method !== "HEAD") return jsonResponse({ error: "Method not allowed" }, 405, { allow: "GET, HEAD" });
   // Public discovery now reads from the global Perverzija DB scene index.
   // Records carry their own watch URL; playback stays on that source instead of
