@@ -1,5 +1,5 @@
 import { catalogueStats, recentSyncRuns } from "./catalogue.js";
-import { listScenes as listPerverzijaScenes, listTaxonomy as listPerverzijaTaxonomy, getPerformer as getPerverzijaPerformer, getScene as getPerverzijaScene } from "./perverzija.js";
+import { listScenes as listPerverzijaScenes, listTaxonomy as listPerverzijaTaxonomy, getPerformer as getPerverzijaPerformer, getScene as getPerverzijaScene, listTagScenes as listPerverzijaTagScenes } from "./perverzija.js";
 
 const CSP = `default-src 'self'; img-src 'self' data: https://*.perverzija.com https://*.kickass.com; media-src 'self' https://*.perverzija.com https://*.kickass.com; frame-src 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`;
 const PAGE = /^\/(?:$|(?:search|new|categories|tags|performers|studios|stores|terms|privacy|removal)$|(?:category|tag|performer|studio)\/[a-z0-9-]+|video\/\d{1,12}-[a-z0-9-]+)$/;
@@ -166,6 +166,10 @@ async function publicApi(request, env, url) {
   // embedding an unverified third-party player.
   const sceneMatch = path.match(/^\/scene\/(\d{1,12})$/);
   if (sceneMatch) return proxyResponse(await getPerverzijaScene(sceneMatch[1]));
+  const categoryScenesMatch = path.match(/^\/catalogue\/categories\/([a-z0-9-]{1,100})\/videos$/i);
+  if (categoryScenesMatch) return proxyResponse(await listPerverzijaTagScenes(categoryScenesMatch[1], new URLSearchParams(url.searchParams), { category: true }));
+  const tagScenesMatch = path.match(/^\/catalogue\/tags\/([a-z0-9-]{1,100})\/videos$/i);
+  if (tagScenesMatch) return proxyResponse(await listPerverzijaTagScenes(tagScenesMatch[1], new URLSearchParams(url.searchParams)));
   if (path === "/catalogue/videos" || path === "/search" || path === "/videos/trending" || path === "/videos/random") {
     const params = new URLSearchParams(url.searchParams);
     if (path === "/videos/trending") { params.delete("period"); params.set("sort", "-added"); }
