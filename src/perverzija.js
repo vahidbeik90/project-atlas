@@ -80,7 +80,7 @@ function validateQuery(input) {
   const aliases = new Set(["query", "categories", "tags", "performers", "studios", "content_type", "min_duration_seconds", "max_duration_seconds", "orientation", "period", "exclude_id", "count"]);
   for (const [key, value] of input) {
     if (!allowed.has(key) && !aliases.has(key)) return "Unsupported query parameter.";
-    if (key === "page" && (!/^\\d+$/.test(value) || Number(value) < 1 || Number(value) > 10000)) return "Invalid page number.";
+    if (key === "page" && (!/^[0-9]+$/.test(value) || Number(value) < 1 || Number(value) > 10000)) return "Invalid page number.";
     if (key === "per_page" && (!/^\\d+$/.test(value) || Number(value) < 1 || Number(value) > 100)) return "Invalid page size.";
   }
   return null;
