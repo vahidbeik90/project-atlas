@@ -60,8 +60,8 @@
     renderLogs(logs.runs);
     await refreshAds().catch(error => { document.getElementById("ad-message").textContent = error.message; });
   }
-  function eventTotal(placement, eventType) {
-    return adStats.filter(item => item.placement === placement && item.event_type === eventType)
+  function eventTotal(creativeId, eventType) {
+    return adStats.filter(item => item.creative_id === creativeId && item.event_type === eventType)
       .reduce((sum, item) => sum + Number(item.total || 0), 0);
   }
   function parseCountries(value) {
@@ -73,7 +73,7 @@
     for (const campaign of adCampaigns) {
       const tr = node("tr");
       const values = [campaign.name, campaign.placement, campaign.format, campaign.enabled ? "Enabled" : "Disabled",
-        eventTotal(campaign.placement, "impression"), eventTotal(campaign.placement, "click")];
+        eventTotal(campaign.id, "impression"), eventTotal(campaign.id, "click")];
       values.forEach((value, index) => {
         const cell = node("td", String(value));
         if (index === 3) cell.className = campaign.enabled ? "status-enabled" : "status-disabled";
