@@ -17,14 +17,6 @@
       "migrations_dir": "migrations"
     }
   ],
-  "triggers": {
-    "crons": ["0 */3 * * *"]
-  },
-  "vars": {
-    "ADULT_EMBED_API_BASE_URL": "https://adultembed.com/api/v1",
-    "SYNC_MAX_PAGES_PER_RUN": "4",
-    "SYNC_BOOTSTRAP_MAX_PAGES": "10"
-  },
   "observability": {
     "enabled": true
   }
