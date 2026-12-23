@@ -144,7 +144,7 @@ export async function adultembed(path, search, origin, env = {}) {
  */
 export async function signedPlayerEmbed(id, origin) {
   const videoId = String(id);
-  if (!/^\\d{1,12}$/.test(videoId)) return fail(400, "Invalid video ID");
+  if (!/^\d{1,12}$/.test(videoId)) return fail(400, "Invalid video ID");
   try {
     const response = await fetch(`https://adultembed.com/api/videos/${videoId}/get-embed/`, {
       method: "POST",
