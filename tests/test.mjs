@@ -54,8 +54,8 @@ assert.equal(normalizeScene({ ...sourceScene, cover: "https://cdn.perverzija.com
   "scenes without a public watch URL must be excluded");
 assert.equal(normalizeScene({ ...sourceScene, urls: { watch: "javascript:alert(1)" } }), null,
   "unsafe watch URLs must be excluded");
-assert.equal(normalizeScene({ ...sourceScene, cover: "https://cdn.perverzija.com.evil.test/cover.jpg" }).thumbnail, null,
-  "source cover URLs must stay on the provider's domain");
+assert.equal(normalizeScene({ ...sourceScene, cover: "https://cdn.perverzija.com.evil.test/cover.jpg" }), null,
+  "scenes with an untrusted cover host must be excluded");
 
 const originalFetchForSource = globalThis.fetch;
 let perverzijaRequest = "";
