@@ -1,4 +1,4 @@
-import { adultembed, HOSTS } from "./adultembed.js";
+import { adultembed, HOSTS, signedPlayerEmbed } from "./adultembed.js";
 import { getStoredVideo, listStoredVideos, listStoredTaxonomy, catalogueStats, recentSyncRuns, activeVideoCount, sitemapVideoUrls } from "./catalogue.js";
 import { runCatalogueSync } from "./sync.js";
 
@@ -230,6 +230,47 @@ async function publicApi(request, env, url) {
     if (type === "platforms") return jsonResponse({ page: 1, per_page: 100, total: 0, pages: 0, next_page: null, results: [], source: "catalogue" });
     return proxyResponse(await adultembed(`/${type}`, params, url.origin, env));
   }
+  const playerMatch = path.match(/^\/videos\/(\d{1,12})\/embed$/);
+  if (playerMatch) {
+    if (env.DB) {
+      const stored = await getStoredVideo(env.DB, playerMatch[1]);
+      if (!stored || stored.inactive) return jsonResponse({ error: "Not available" }, 404);
+    }
+    return proxyResponse(await signedPlayerEmbed(playerMatch[1], url.origin));
+  }
+
+  if (env.DB && ["/search", "/videos/trending", "/videos/random"].includes(path)) {
+    const params = new URLSearchParams(url.searchParams);
+    if (path === "/videos/trending") {
+      params.delete("period");
+      params.set("sort", "popular");
+    } else if (path === "/videos/random") {
+      const count = Math.max(1, Math.min(10, Number.parseInt(params.get("count") || "8", 10) || 8));
+      params.delete("count");
+      params.set("per_page", String(count));
+      params.set("sort", "random");
+      params.set("page", "1");
+    }
+    return jsonResponse(await listStoredVideos(env.DB, params));
+  }
+
+  const relatedMatch = path.match(/^\/videos\/(\d{1,12})\/related$/);
+  if (relatedMatch && env.DB) {
+    const currentVideo = await getStoredVideo(env.DB, relatedMatch[1]);
+    if (!currentVideo || currentVideo.inactive) return jsonResponse({ error: "Not available" }, 404);
+    const params = new URLSearchParams(url.searchParams);
+    const limit = Math.max(1, Math.min(50, Number.parseInt(params.get("limit") || "12", 10) || 12));
+    params.delete("limit");
+    params.set("per_page", String(limit));
+    params.set("sort", "popular");
+    params.set("exclude_id", relatedMatch[1]);
+    const performers = (currentVideo.performers || []).map(x => x?.slug).filter(x => /^[a-z0-9-]{1,100}$/.test(x || "")).slice(0, 5);
+    const tags = (currentVideo.tag_slugs || []).filter(x => /^[a-z0-9-]{1,100}$/.test(x || "")).slice(0, 5);
+    if (performers.length) params.set("performers", performers.join(","));
+    else if (tags.length) params.set("tags", tags.join(","));
+    return jsonResponse(await listStoredVideos(env.DB, params));
+  }
+
   const videoMatch = path.match(/^\/videos\/(\d{1,12})$/);
   if (videoMatch && env.DB) {
     const stored = await getStoredVideo(env.DB, videoMatch[1]);
