@@ -238,7 +238,7 @@ assert.ok(appSource.includes("if (!current(ctx)) return"));
 assert.ok(!["Back to Home", "Play video", "Press Play to request the official player", "safePlayerUrl", "adultembed.com"].some(value => appSource.includes(value)), "public client must not expose legacy player or navigation controls");
 assert.ok(appSource.includes("pointerenter"), "source-provided video previews should play on hover where available");
 assert.ok(appSource.includes("setTimeout(stopPreview, 8000)"), "available preview clips should stop after eight seconds");
-assert.ok(appSource.includes("cover-fallback"), "scenes without cover images should receive a designed fallback");
+assert.ok(appSource.includes('if (image) image.addEventListener("error", () => link.remove()'), "cards with broken source covers must be removed rather than showing fake posters");
 assert.ok(appSource.includes("pager-pages"), "search and taxonomy pages should render numbered pagination");
 assert.ok(appSource.includes('if (!/^\\d{1,12}$/.test(id))'), "numeric scene IDs must pass detail-page validation");
 assert.ok(appSource.includes('control.addEventListener("change", () => applyFilters())'), "catalogue filters must auto-apply when a selection changes");
