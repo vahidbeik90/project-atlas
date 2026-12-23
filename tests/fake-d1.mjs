@@ -15,24 +15,24 @@ export class FakeD1 {
   }
   async execute(sql, values, mode) {
     const q = sql.replace(/\s+/g, " ").trim();
-    if (/SELECT \\* FROM ad_creatives WHERE placement=\\? AND enabled=1/i.test(q)) {
+    if (q.includes("SELECT * FROM ad_creatives WHERE placement=? AND enabled=1")) {
       const results = [...this.adCreatives.values()].filter(row => row.placement === values[0] && row.enabled === 1)
         .sort((a,b) => b.updated_at.localeCompare(a.updated_at)).slice(0,20);
       return { results };
     }
-    if (/SELECT \\* FROM ad_creatives ORDER BY updated_at DESC/i.test(q)) {
+    if (q.includes("SELECT * FROM ad_creatives ORDER BY updated_at DESC")) {
       return { results: [...this.adCreatives.values()].sort((a,b) => b.updated_at.localeCompare(a.updated_at)) };
     }
-    if (/SELECT placement,event_type,COUNT\\(\\*\\) AS total FROM ad_events/i.test(q)) {
+    if (q.includes("SELECT creative_id,placement,event_type,COUNT(*) AS total FROM ad_events")) {
       const counts = new Map();
       for (const event of this.adEvents) {
         if (event.created_at < values[0]) continue;
-        const key = event.placement + "|" + event.event_type;
+        const key = event.creative_id + "|" + event.placement + "|" + event.event_type;
         counts.set(key, (counts.get(key) || 0) + 1);
       }
       return { results: [...counts].map(([key,total]) => {
-        const [placement,event_type] = key.split("|");
-        return { placement,event_type,total };
+        const [creative_id,placement,event_type] = key.split("|");
+        return { creative_id,placement,event_type,total };
       }) };
     }
     if (/INSERT INTO ad_creatives/i.test(q)) {
