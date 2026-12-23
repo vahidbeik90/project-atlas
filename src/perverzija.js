@@ -120,8 +120,16 @@ const allowed = new Set([
 const CATEGORY_TAGS = Object.freeze({
   solo: "solo",
   oral: "oral",
+  blowjob: "blowjob",
   anal: "anal",
   lesbian: "lesbian",
+  bdsm: "bdsm",
+  masturbation: "masturbation",
+  "rough-sex": "rough-sex",
+  handjob: "handjob",
+  footjob: "footjob",
+  threesome: "threesome",
+  "group-sex": "group-sex",
   interracial: "interracial",
   cosplay: "cosplay",
   outdoor: "outdoor",
@@ -131,8 +139,16 @@ const CATEGORY_TAGS = Object.freeze({
 const CURATED_CATEGORIES = Object.freeze([
   { slug: "solo", name: "Solo" },
   { slug: "oral", name: "Oral" },
+  { slug: "blowjob", name: "Blowjob" },
   { slug: "anal", name: "Anal" },
   { slug: "lesbian", name: "Lesbian" },
+  { slug: "bdsm", name: "BDSM" },
+  { slug: "masturbation", name: "Masturbation" },
+  { slug: "rough-sex", name: "Rough Sex" },
+  { slug: "handjob", name: "Handjob" },
+  { slug: "footjob", name: "Footjob" },
+  { slug: "threesome", name: "Threesome" },
+  { slug: "group-sex", name: "Group Sex" },
   { slug: "interracial", name: "Interracial" },
   { slug: "cosplay", name: "Cosplay" },
   { slug: "outdoor", name: "Outdoor" },
@@ -251,7 +267,7 @@ async function listSceneBatch(path, input = new URLSearchParams(), { tagSlug = n
       if (tagSlug && !(Array.isArray(raw?.tags) && raw.tags.some(tag => tag?.slug === tagSlug))) continue;
       if (strictLesbian) {
         const cast = Array.isArray(raw?.performers) ? raw.performers : [];
-        if (cast.length < 2 || cast.some(person => person?.gender === "male") || !cast.some(person => person?.gender === "female")) continue;
+        if (cast.length < 2 || !cast.every(person => person?.gender === "female")) continue;
       }
       const scene = normalizeScene(raw);
       if (scene) rawScenes.push(scene);
@@ -308,7 +324,17 @@ export async function listTaxonomy(type, input = new URLSearchParams()) {
   if (invalid) return { status: 400, body: { error: invalid } };
   if (type === "categories") {
     const query = cleanText(input.get("query"), 100).toLowerCase();
-    const results = CURATED_CATEGORIES.filter(item => !query || item.name.toLowerCase().includes(query));
+    // Only publish categories whose exact source tag exists. Never show a
+    // decorative category that silently falls back to the general catalogue.
+    const checked = await Promise.all(CURATED_CATEGORIES.map(async item => {
+      if (query && !item.name.toLowerCase().includes(query)) return null;
+      const tag = await request(`/tags/${CATEGORY_TAGS[item.slug]}`);
+      if (tag.status !== 200) return null;
+      const raw = tag.data?.data || tag.data;
+      if (!raw || raw.slug !== CATEGORY_TAGS[item.slug]) return null;
+      return { ...item, video_count: Number(raw.scene_count || 0) };
+    }));
+    const results = checked.filter(Boolean);
     return {
       status: 200,
       body: {
