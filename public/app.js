@@ -61,7 +61,7 @@
       poster ? h("img", { src: poster, alt: item.title || "Video thumbnail", loading: "lazy", decoding: "async" }) : null,
       preview ? h("video", { class: "card-preview", src: preview, muted: true, playsinline: true, preload: "none", loop: true }) : null,
       h("span", { class: "duration" }, item.duration || ""),
-      h("span", { class: "preview-label" }, preview ? "PREVIEW" : "SOURCE")
+      h("span", { class: "preview-label" }, poster ? "PREVIEW" : "SOURCE")
     );
     const destination = safeSourceUrl(item.source_url) || `/video/${item.id}-${slug(item.title)}`;
     const link = h("a", { class: "card", href: destination, rel: "nofollow noopener noreferrer", "aria-label": `Watch ${item.title || "video"} at source` },
@@ -299,7 +299,17 @@
 
     try {
       if (!page) {
-        ctx.view.append(h("h1", {}, "Discover more. Explore freely."),
+        ctx.view.append(
+          h("section", { class: "hero" },
+            h("div", { class: "hero-kicker" }, "PORNIGO / GLOBAL SCENE INDEX"),
+            h("h1", {}, "Find scenes. Follow the source."),
+            h("p", {}, "Search releases, studios, performers and tags in one discovery space. Every watch link opens at its original source."),
+            h("div", { class: "hero-tags" },
+              h("a", { href: "/new" }, "LATEST ADDITIONS"),
+              h("a", { href: "/studios" }, "STUDIOS"),
+              h("a", { href: "/performers" }, "PERFORMERS")
+            )
+          ),
           section(ctx, "Recently indexed", "/catalogue/videos", { sort: "newest", per_page: 8 }),
           section(ctx, "Latest studio releases", "/catalogue/videos", { sort: "-release_date", per_page: 8 }),
           section(ctx, "Full-length movies", "/catalogue/videos", { kind: "movie", sort: "-release_date", per_page: 8 }));
