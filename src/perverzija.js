@@ -48,11 +48,14 @@ function sourceSiteLabel(value, type) {
   if (type === "database") return "Perverzija DB";
   if (type === "watch") return "Perverzija";
   try {
-    const host = new URL(value).hostname.toLowerCase().replace(/^www\\./, "");
+    let host = new URL(value).hostname.toLowerCase();
+    if (host.startsWith("www.")) host = host.slice(4);
     if (KNOWN_SOURCE_LABELS[host]) return KNOWN_SOURCE_LABELS[host];
-    const domain = host.replace(/^(site-[a-z0-9-]+|tube|cdn)\\./, "").split(".").slice(-2).join(".");
+    const parts = host.split(".");
+    if (parts.length > 2 && (parts[0].startsWith("site-") || parts[0] === "tube" || parts[0] === "cdn")) parts.shift();
+    const domain = parts.slice(-2).join(".");
     const brand = domain.split(".")[0] || host;
-    return brand.replace(/[-_]+/g, " ").replace(/\\b[a-z]/g, letter => letter.toUpperCase());
+    return brand.split(/[-_]/).map(word => word ? word[0].toUpperCase() + word.slice(1) : "").join(" ");
   } catch {
     return "Original source";
   }
