@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import worker from "../src/worker.js";
 import { adultembed, video, getApiBase } from "../src/adultembed.js";
 import { runCatalogueSync } from "../src/sync.js";
-import { normalizeScene, listScenes as listPerverzijaScenes, listTaxonomy as listPerverzijaTaxonomy, getPerformer as getPerverzijaPerformer, getScene as getPerverzijaScene } from "../src/perverzija.js";
+import { normalizeScene, listScenes as listPerverzijaScenes, listTaxonomy as listPerverzijaTaxonomy, getPerformer as getPerverzijaPerformer, getScene as getPerverzijaScene, listTagScenes as listPerverzijaTagScenes } from "../src/perverzija.js";
 import { FakeD1 } from "./fake-d1.mjs";
 import { env as assetEnv, raw, calls } from "./serve.mjs";
 
@@ -59,12 +59,23 @@ assert.equal(normalizeScene({ ...sourceScene, urls: { watch: "javascript:alert(1
 assert.equal(normalizeScene({ ...sourceScene, cover: "https://cdn.perverzija.com.evil.test/cover.jpg" }), null,
   "scenes with an untrusted cover host must be excluded");
 
+const analSceneOne = { ...sourceScene, id: 1611930, tags: [{ slug: "anal", name: "Anal" }], performers: [{ slug: "female-one", name: "Female One", gender: "female" }, { slug: "male-one", name: "Male One", gender: "male" }] };
+const analSceneTwo = { ...sourceScene, id: 1611931, tags: [{ slug: "anal", name: "Anal" }], performers: [{ slug: "female-two", name: "Female Two", gender: "female" }, { slug: "male-two", name: "Male Two", gender: "male" }] };
+const lesbianMixedScene = { ...sourceScene, id: 1611932, tags: [{ slug: "lesbian", name: "Lesbian" }], performers: [{ slug: "female-three", name: "Female Three", gender: "female" }, { slug: "male-three", name: "Male Three", gender: "male" }] };
+const lesbianScene = { ...sourceScene, id: 1611933, tags: [{ slug: "lesbian", name: "Lesbian" }], performers: [{ slug: "female-four", name: "Female Four", gender: "female" }, { slug: "female-five", name: "Female Five", gender: "female" }] };
+
 const originalFetchForSource = globalThis.fetch;
 let perverzijaRequest = "";
 globalThis.fetch = async (url, options) => {
   perverzijaRequest = String(url);
   assert.match(options.headers["user-agent"], /Pornigo/);
   const parsed = new URL(url);
+  const sourcePath = parsed.pathname.replace("/v1", "");
+  if (sourcePath === "/tags/anal/scenes") {
+    const page = Number(parsed.searchParams.get("page") || 1);
+    return Response.json({ data: page === 1 ? [analSceneOne] : [analSceneTwo], meta: { total: 150, page, per_page: 100, pages: 2 }, links: { next: page === 1 ? "https://api.perverzija.com/v1/tags/anal/scenes?page=2&per_page=100" : null } });
+  }
+  if (sourcePath === "/tags/lesbian/scenes") return Response.json({ data: [lesbianMixedScene, lesbianScene], meta: { total: 2, page: 1, per_page: 100, pages: 1 }, links: { next: null } });
   if (parsed.pathname.endsWith("/scenes/1611928")) return Response.json({ data: sourceScene });
   if (parsed.pathname.endsWith("/performers/sample-performer")) {
     return Response.json({ data: {
@@ -93,6 +104,13 @@ assert.ok(perverzijaRequest.startsWith("https://api.perverzija.com/v1/scenes?"))
 assert.equal(new URL(perverzijaRequest).searchParams.get("q"), "sample");
 await listPerverzijaScenes(new URLSearchParams("categories=toys"));
 assert.equal(new URL(perverzijaRequest).searchParams.get("tag"), "toys-play", "curated categories must map to their underlying source tag");
+const exactAnal = await listPerverzijaTagScenes("anal", new URLSearchParams("page=1&per_page=36"));
+assert.equal(exactAnal.status, 200);
+assert.deepEqual(exactAnal.body.results.map(item => item.external_id), ["1611930", "1611931"]);
+assert.equal(new URL(perverzijaRequest).pathname, "/v1/tags/anal/scenes", "tag pages must use the dedicated exact-tag endpoint");
+assert.equal(new URL(perverzijaRequest).searchParams.get("per_page"), "100", "two source pages are combined into each Pornigo page");
+const exactLesbian = await listPerverzijaTagScenes("lesbian", new URLSearchParams("page=1&per_page=36"), { category: true });
+assert.deepEqual(exactLesbian.body.results.map(item => item.external_id), ["1611933"], "lesbian category must exclude scenes with male performers");
 const categories = await listPerverzijaTaxonomy("categories");
 assert.ok(categories.body.results.some(item => item.slug === "toys"), "categories must be curated separately from the raw tag list");
 const performer = await getPerverzijaPerformer("sample-performer");
@@ -120,12 +138,13 @@ const apiCases = [
   ["/api/search?query=a&page=2", 200], ["/api/search?page=0", 400], ["/api/search?evil=1", 400],
   ["/api/search?constructor=1", 400], ["/api/videos/trending?page=51", 200], ["/api/search?page=10001", 400], ["/api/videos/removed?since=2026-12-01", 404],
   ["/api/videos/1/status", 404], ["/api/videos/1/embed", 404], ["/api/suggest?q=a", 400], ["/api/nope", 404], ["/api/videos/404", 404],
-  ["/api/videos/429", 404], ["/api/videos/500", 404], ["/api/scene/1611928", 200], ["/video/1611928-studio-performer-scene", 200], ["/video/404", 404], ["/nothing", 404],
+  ["/api/videos/429", 404], ["/api/videos/500", 404], ["/api/scene/1611928", 200], ["/api/catalogue/categories/anal/videos?page=1", 200], ["/api/catalogue/tags/anal/videos?page=1", 200], ["/video/1611928-studio-performer-scene", 200], ["/video/404", 404], ["/nothing", 404],
   ["/sitemap.xml", 200], ["/robots.txt", 200]
 ];
 const get = path => worker.fetch(new Request(`https://x.dev${path}`), assetEnv);
 for (const [path, status] of apiCases) assert.equal((await get(path)).status, status, path);
-assert.ok(calls.some(value => value.startsWith("https://api.perverzija.com/v1/scenes?q=a&page=2")), "global discovery must query the permission-aware Perverzija metadata API");
+assert.ok(calls.some(value => value.includes("https://api.perverzija.com/v1/scenes?q=a")), "global discovery must query the permission-aware Perverzija metadata API");
+assert.ok(calls.some(value => value.includes("/v1/tags/anal/scenes")), "tag routes must use the dedicated exact-tag endpoint");
 assert.ok(!calls.some(value => value.includes("adultembed.com")), "public discovery must never contact the retired AdultEmbed provider");
 const callsBeforeLocal = calls.length;
 const localSearch = await worker.fetch(new Request("https://x.dev/api/search?query=fixture"), { ...assetEnv, DB: new FakeD1() });
@@ -246,6 +265,10 @@ assert.ok(appSource.includes('if (!/^\\d{1,12}$/.test(id))'), "numeric scene IDs
 assert.ok(appSource.includes('control.addEventListener("change", () => applyFilters())'), "catalogue filters must auto-apply when a selection changes");
 assert.ok(appSource.includes("section-more"), "homepage catalogue sections should link to their full listings");
 assert.ok(appSource.includes('const destination = `/video/'), "discovery cards must open the Pornigo scene detail page first");
+assert.ok(appSource.includes("per_page: 36"), "catalogue and related sections should load about 36 videos per page");
+assert.ok(appSource.includes('class: "load-more"') && appSource.includes('button.textContent = "Load more"'), "related videos must support incremental Load more");
+assert.ok(!appSource.includes('"Apply"'), "filters must not require a separate Apply button");
+assert.ok(appSource.includes('"/catalogue/categories/" + arg + "/videos"') && appSource.includes('"/catalogue/tags/" + arg + "/videos"'), "category and tag pages must have dedicated endpoints");
 assert.ok(appSource.includes('onClick: event => { event.preventDefault(); location.replace(source); }'), "clicking the original poster should open its source while replacing the detail history entry");
 assert.ok(!appSource.includes("Watch on official site") && !appSource.includes("This listing stays on Pornigo"), "detail page must not show a separate watch button or placeholder player message");
 assert.ok(appSource.includes("location.replace(source)"), "the source poster opens the watch page in the current tab without adding an extra history entry");
