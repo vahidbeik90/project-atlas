@@ -86,24 +86,24 @@ globalThis.fetch = async url => {
 };
 const apiCases = [
   ["/api/search?query=a&page=2", 200], ["/api/search?page=0", 400], ["/api/search?evil=1", 400],
-  ["/api/search?constructor=1", 400], ["/api/videos/trending?page=51", 400], ["/api/videos/removed?since=2026-12-01", 200],
+  ["/api/search?constructor=1", 400], ["/api/videos/trending?page=51", 200], ["/api/search?page=10001", 400], ["/api/videos/removed?since=2026-12-01", 200],
   ["/api/videos/1/status", 200], ["/api/videos/1/embed", 200], ["/api/suggest?q=a", 400], ["/api/nope", 404], ["/api/videos/404", 404],
   ["/api/videos/429", 429], ["/api/videos/500", 502], ["/video/1", 200], ["/video/404", 404], ["/nothing", 404],
   ["/sitemap.xml", 200], ["/robots.txt", 200]
 ];
 const get = path => worker.fetch(new Request(`https://x.dev${path}`), assetEnv);
 for (const [path, status] of apiCases) assert.equal((await get(path)).status, status, path);
-assert.ok(calls.some(value => value.startsWith("https://adultembed.com/api/v1/search?query=a&page=2")));
+assert.ok(calls.some(value => value.startsWith("https://api.perverzija.com/v1/scenes?q=a&page=2")), "global discovery must query the permission-aware Perverzija metadata API");
 assert.ok(calls.some(value => value.startsWith("https://adultembed.com/api/videos/1/get-embed/")), "player links must use AdultEmbed's signed-embed endpoint");
 const callsBeforeLocal = calls.length;
 const localSearch = await worker.fetch(new Request("https://x.dev/api/search?query=fixture"), { ...assetEnv, DB: new FakeD1() });
 assert.equal(localSearch.status, 200);
-assert.equal((await localSearch.json()).source, "catalogue", "public search must use reviewed D1 records when a database is configured");
+assert.equal((await localSearch.json()).source, "perverzija", "public search must use the active global metadata source even when legacy D1 records exist");
 const localTrending = await worker.fetch(new Request("https://x.dev/api/videos/trending?per_page=8"), { ...assetEnv, DB: new FakeD1() });
-assert.equal((await localTrending.json()).source, "catalogue", "trending must use reviewed D1 records");
+assert.equal((await localTrending.json()).source, "perverzija", "trending must use the active global metadata source");
 const localRandom = await worker.fetch(new Request("https://x.dev/api/videos/random?count=8"), { ...assetEnv, DB: new FakeD1() });
-assert.equal((await localRandom.json()).source, "catalogue", "random videos must use reviewed D1 records");
-assert.equal(calls.length, callsBeforeLocal, "D1-backed listing routes must not fetch unreviewed provider results");
+assert.equal((await localRandom.json()).source, "perverzija", "long-form discovery must use the active global metadata source");
+assert.ok(calls.slice(callsBeforeLocal).every(value => value.startsWith("https://api.perverzija.com/")), "D1-backed discovery must query only the approved metadata source, never the legacy AdultEmbed search");
 const html = await (await get("/video/1-x")).text();
 assert.ok(html.includes("&#60;b&#62;") && html.includes('rel="canonical" href="https://x.dev/video/1-fixture-b-title-b-with-a-fairly-long-name"'));
 assert.ok(html.includes("__PORNIGO_BOOTSTRAP__"), "server video JSON bootstrap must be injected");
