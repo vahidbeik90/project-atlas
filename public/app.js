@@ -319,8 +319,7 @@
     const posterLink = source ? h("a", {
       class: "detail-poster-link",
       href: source,
-      "aria-label": `Watch ${scene.title || "video"} at ${sourceLabel}`,
-      onClick: event => { event.preventDefault(); location.replace(source); }
+      "aria-label": `Watch ${scene.title || "video"} at ${sourceLabel}`
     }, posterContent, h("span", { class: "poster-play", "aria-hidden": "true" }, "▶")) : posterContent;
     if (poster && posterLink instanceof HTMLElement) {
       posterContent.addEventListener("error", () => {
