@@ -154,7 +154,7 @@ assert.match(appSource, /routeController\.abort\(\)/);
 assert.match(appSource, /if \(suggestionController\) suggestionController\.abort\(\)/);
 assert.match(appSource, /routeVersion/);
 assert.match(appSource, /if \(!current\(ctx\)\) return/);
-assert.match(appSource, /The official player will open here after you press Play/);
+assert.match(appSource, /Press Play to request the official player/);
 assert.match(appSource, /No videos currently pass the source-link and content-quality checks/);
 assert.match(appSource, /safePlayerUrl\(embed\?\.player_url, id\)/, "only a validated provider-signed player URL may be embedded");
 assert.match(appSource, /sandbox: "allow-scripts allow-same-origin allow-forms allow-presentation"/, "player challenge forms are permitted while popups and top-level navigation remain restricted");
