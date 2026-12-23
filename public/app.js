@@ -52,6 +52,102 @@
   };
   const current = ctx => ctx.version === routeVersion && !ctx.signal.aborted && ctx.view.isConnected;
 
+  const adCache = new Map();
+  async function getAds(placement) {
+    if (!adCache.has(placement)) adCache.set(placement, api("/ads", { placement }).catch(() => ({ ads: [] })));
+    return adCache.get(placement);
+  }
+  function recordAdEvent(ad, placement, eventType) {
+    const body = JSON.stringify({ id: ad.id, placement, event_type: eventType });
+    try {
+      if (navigator.sendBeacon && navigator.sendBeacon("/api/ad-events", new Blob([body], { type: "application/json" }))) return;
+    } catch {}
+    fetch("/api/ad-events", { method: "POST", credentials: "same-origin", keepalive: true,
+      headers: { "content-type": "application/json" }, body }).catch(() => {});
+  }
+  function adSlot(placement, ctx) {
+    const slot = h("div", { class: "ad-slot", "aria-label": "Advertisement" });
+    getAds(placement).then(data => {
+      if (!current(ctx) || !slot.isConnected) return;
+      const ad = (data.ads || []).find(item => item.format === "banner" && item.image_url && item.target_url);
+      if (!ad) { slot.remove(); return; }
+      const image = h("img", { src: ad.image_url, alt: ad.name, loading: "lazy", decoding: "async" });
+      const link = h("a", { class: "ad-banner", href: ad.target_url, target: "_blank",
+        rel: "sponsored nofollow noopener", "aria-label": `Sponsored: ${ad.name}`,
+        onClick: () => recordAdEvent(ad, placement, "click") },
+        image, h("span", { class: "ad-banner-label" }, "Advertisement"));
+      const impression = () => recordAdEvent(ad, placement, "impression");
+      if ("IntersectionObserver" in window) {
+        const observer = new IntersectionObserver(entries => {
+          if (entries.some(entry => entry.isIntersecting)) { impression(); observer.disconnect(); }
+        }, { threshold: 0.25 });
+        observer.observe(slot);
+      } else impression();
+      image.addEventListener("error", () => slot.remove(), { once: true });
+      slot.replaceChildren(link);
+    }).catch(() => slot.remove());
+    return slot;
+  }
+  async function showPreRoll(source) {
+    let ad = null;
+    try {
+      const data = await getAds("preroll");
+      ad = (data.ads || []).find(item => item.format === "video" && item.media_url && item.target_url);
+    } catch {}
+    if (!ad) { location.assign(source); return; }
+
+    const overlay = h("div", { class: "preroll-overlay", role: "dialog", "aria-modal": "true", "aria-label": "Advertisement before source video" });
+    const close = h("button", { class: "preroll-close", type: "button" }, "Return to Pornigo");
+    const video = h("video", { class: "preroll-video", src: ad.media_url, controls: true, playsinline: true, preload: "auto" });
+    const countdown = h("p", { class: "preroll-countdown", role: "status" }, `You can skip this ad after ${ad.skip_after_seconds} seconds.`);
+    const skip = h("button", { type: "button", disabled: true }, `Skip in ${ad.skip_after_seconds}s`);
+    const continueButton = h("button", { type: "button", hidden: true }, "Continue to video");
+    const sponsor = h("a", { href: ad.target_url, target: "_blank", rel: "sponsored nofollow noopener",
+      onClick: () => recordAdEvent(ad, "preroll", "click") }, "Visit advertiser");
+    let impressionRecorded = false;
+    let finished = false;
+    const revealContinue = eventType => {
+      if (finished) return;
+      finished = true;
+      video.pause();
+      skip.hidden = true;
+      continueButton.hidden = false;
+      countdown.textContent = eventType === "skip" ? "Advertisement skipped." :
+        eventType === "error" ? "The advertisement could not be played." : "Advertisement completed.";
+      if (eventType === "skip" || eventType === "complete") recordAdEvent(ad, "preroll", eventType);
+    };
+    video.muted = true;
+    video.addEventListener("playing", () => {
+      if (!impressionRecorded) { impressionRecorded = true; recordAdEvent(ad, "preroll", "impression"); }
+    });
+    video.addEventListener("timeupdate", () => {
+      const remaining = Math.max(0, Math.ceil(ad.skip_after_seconds - video.currentTime));
+      if (remaining > 0) skip.textContent = `Skip in ${remaining}s`;
+      else {
+        skip.disabled = false;
+        skip.textContent = "Skip ad";
+        countdown.textContent = "You can skip the advertisement now.";
+      }
+    });
+    video.addEventListener("ended", () => revealContinue("complete"), { once: true });
+    video.addEventListener("error", () => revealContinue("error"), { once: true });
+    skip.addEventListener("click", () => {
+      if (!skip.disabled && video.currentTime >= ad.skip_after_seconds) revealContinue("skip");
+    });
+    continueButton.addEventListener("click", () => {
+      recordAdEvent(ad, "preroll", "continue");
+      location.assign(source);
+    });
+    close.addEventListener("click", () => overlay.remove());
+    overlay.append(h("div", { class: "preroll-panel" },
+      h("div", { class: "preroll-heading" }, h("b", {}, "Sponsored video"), close),
+      video, countdown, h("div", { class: "preroll-actions" }, skip, continueButton, sponsor),
+      h("p", { class: "preroll-note" }, "The original video is hosted by the source site, not by Pornigo.")
+    ));
+    document.body.append(overlay);
+    video.play().catch(() => { countdown.textContent = "Press play to view this advertisement."; });
+  }
+
   async function api(path, query = {}, signal) {
     const url = new URL(`/api${path}`, location.origin);
     for (const [key, value] of Object.entries(query)) if (value !== undefined && value !== null && value !== "") url.searchParams.set(key, value);
@@ -126,7 +222,7 @@
     return link;
   };
   // Source previews are shown only when the provider supplies a validated preview URL.
-  function renderVideoResults(box, data) {
+  function renderVideoResults(box, data, ctx) {
     const items = Array.isArray(data?.results) ? data.results : [];
     if (!items.length) {
       box.replaceChildren(h("p", { class: "mu" },
@@ -134,10 +230,9 @@
       return;
     }
     const cards = items.map(item => card(item));
-    box.replaceChildren(
-      h("p", { class: "mu" }, `${items.length} matching videos loaded`),
-      ...cards
-    );
+    const content = [h("p", { class: "mu" }, `${items.length} matching videos loaded`), ...cards];
+    if (items.length >= 8) content.splice(9, 0, adSlot("feed_inline", ctx));
+    box.replaceChildren(...content);
   }
 
   function section(ctx, title, path, query = {}, onLoaded = null, viewAllHref = null) {
@@ -149,7 +244,7 @@
       try {
         const data = await api(path, query, ctx.signal);
         if (!current(ctx)) return;
-        renderVideoResults(box, data);
+        renderVideoResults(box, data, ctx);
         onLoaded?.(data);
         ctx.restoreScroll?.();
       } catch (error) {
@@ -350,6 +445,13 @@
       href: source,
       "aria-label": `Watch ${scene.title || "video"} at ${sourceLabel}`
     }, posterContent, h("span", { class: "poster-play", "aria-hidden": "true" }, "▶")) : posterContent;
+    if (source && posterLink instanceof HTMLElement) {
+      posterLink.addEventListener("click", event => {
+        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        showPreRoll(source);
+      });
+    }
     if (poster && posterLink instanceof HTMLElement) {
       posterContent.addEventListener("error", () => {
         posterLink.replaceChildren(h("div", { class: "detail-poster detail-poster-empty" }, "Original cover unavailable"));
@@ -368,19 +470,17 @@
       ? h("a", { href: `/performer/${person.slug}` }, person.name) : null).filter(Boolean);
     const studio = scene.studio?.name && scene.studio?.slug
       ? h("a", { href: `/studio/${scene.studio.slug}` }, scene.studio.name) : null;
-    ctx.view.append(
-      h("div", { class: "video-detail" },
-        player,
-        h("section", { class: "detail-info" },
-          h("h1", {}, scene.title || "Untitled video"),
-          h("div", { class: "detail-source" }, "Available to watch on: ", sourceLabel, scene.published_at ? ` · ${scene.published_at}` : ""),
-          studio ? h("p", {}, h("b", {}, "Studio: "), studio) : null,
-          performerLinks.length ? h("div", { class: "detail-block" }, h("b", {}, "Performers"), h("div", { class: "chips" }, performerLinks)) : null,
-          tagLinks.length ? h("div", { class: "detail-block" }, h("b", {}, "Tags"), h("div", { class: "chips" }, tagLinks)) : null,
-          h("p", { class: "detail-attribution" }, "Metadata provided by Perverzija DB. The video is not hosted by Pornigo.")
-        )
-      )
+    const detailInfo = h("section", { class: "detail-info" },
+      h("h1", {}, scene.title || "Untitled video"),
+      h("div", { class: "detail-source" }, "Available to watch on: ", sourceLabel, scene.published_at ? ` · ${scene.published_at}` : ""),
+      adSlot("detail_sidebar", ctx),
+      studio ? h("p", {}, h("b", {}, "Studio: "), studio) : null,
+      performerLinks.length ? h("div", { class: "detail-block" }, h("b", {}, "Performers"), h("div", { class: "chips" }, performerLinks)) : null,
+      tagLinks.length ? h("div", { class: "detail-block" }, h("b", {}, "Tags"), h("div", { class: "chips" }, tagLinks)) : null,
+      h("p", { class: "detail-attribution" }, "Metadata provided by Perverzija DB. The video is not hosted by Pornigo.")
     );
+    ctx.view.append(h("div", { class: "video-detail" }, player, detailInfo));
+    ctx.view.append(adSlot("detail_related", ctx));
     const relatedSeen = new Set([String(scene.id)]);
     if (performers[0]?.slug) {
       ctx.view.append(loadMoreSection(ctx, "More from " + performers[0].name, { performers: performers[0].slug }, scene.id, relatedSeen));
@@ -506,6 +606,7 @@
               h("a", { href: "/performers" }, "PERFORMERS")
             )
           ),
+          adSlot("home_top", ctx),
           section(ctx, "Recently indexed", "/catalogue/videos", { sort: "newest", per_page: 8 }, null, "/new"),
           section(ctx, "Latest studio releases", "/catalogue/videos", { sort: "-release_date", per_page: 8 }, null, "/search?sort=-release_date"),
           section(ctx, "Full-length movies", "/catalogue/videos", { kind: "movie", sort: "-release_date", per_page: 8 }, null, "/search?kind=movie&sort=-release_date"));
