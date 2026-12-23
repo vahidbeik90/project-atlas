@@ -385,7 +385,8 @@
         if (page === "performer") performerProfile(ctx, arg);
       } else if (["categories", "tags", "performers", "studios"].includes(page)) {
         await taxonomyPage(ctx, page, query);
-      } else if (page === "video" && arg) await videoPage(ctx, arg);\n      else if (page === "stores") await storesPage(ctx);
+      } else if (page === "video" && arg) await videoPage(ctx, arg);
+      else if (page === "stores") await storesPage(ctx);
       else if (pages[page]) {
         ctx.view.append(h("h1", {}, pages[page][0]), h("p", {}, pages[page][1]));
         if (page === "removal") {
