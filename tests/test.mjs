@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import worker from "../src/worker.js";
 import { adultembed, video, getApiBase } from "../src/adultembed.js";
 import { runCatalogueSync } from "../src/sync.js";
-import { normalizeScene, listScenes as listPerverzijaScenes, listTaxonomy as listPerverzijaTaxonomy, getPerformer as getPerverzijaPerformer } from "../src/perverzija.js";
+import { normalizeScene, listScenes as listPerverzijaScenes, listTaxonomy as listPerverzijaTaxonomy, getPerformer as getPerverzijaPerformer, getScene as getPerverzijaScene } from "../src/perverzija.js";
 import { FakeD1 } from "./fake-d1.mjs";
 import { env as assetEnv, raw, calls } from "./serve.mjs";
 
@@ -62,7 +62,7 @@ globalThis.fetch = async (url, options) => {
   perverzijaRequest = String(url);
   assert.match(options.headers["user-agent"], /Pornigo/);
   const parsed = new URL(url);
-  if (parsed.pathname.endsWith("/performers/sample-performer")) {
+  if (parsed.pathname.endsWith("/scenes/1611928")) return Response.json({ data: sourceScene });\n  if (parsed.pathname.endsWith("/performers/sample-performer")) {
     return Response.json({ data: {
       name: "Sample Performer", gender: "female", aliases: ["Sample Alias"], scene_count: 7,
       first_scene: "2020-01-01", last_scene: "2026-10-27",
@@ -78,7 +78,7 @@ globalThis.fetch = async (url, options) => {
     links: { next: null }
   });
 };
-const sourceListing = await listPerverzijaScenes(new URLSearchParams("query=sample&sort=newest&per_page=24"));
+const sourceDetail = await getPerverzijaScene("1611928");\nassert.equal(sourceDetail.status, 200);\nassert.equal(sourceDetail.body.source_url, sourceScene.urls.watch);\nconst sourceListing = await listPerverzijaScenes(new URLSearchParams("query=sample&sort=newest&per_page=24"));
 assert.equal(sourceListing.status, 200);
 assert.equal(sourceListing.body.results[0].id, "pvdb-1611928");
 assert.equal(sourceListing.body.source, "perverzija");
@@ -103,7 +103,7 @@ globalThis.fetch = async (url, options) => {
   calls.push(String(url));
   const parsed = new URL(url);
   const path = parsed.pathname.replace("/v1", "");
-  if (path === "/scenes") return Response.json({ data: [sourceScene], meta: { total: 1, page: Number(parsed.searchParams.get("page") || 1), per_page: 24, pages: 1 }, links: { next: null } });
+  if (path === "/scenes/1611928") return Response.json({ data: sourceScene });\n  if (path === "/scenes") return Response.json({ data: [sourceScene], meta: { total: 1, page: Number(parsed.searchParams.get("page") || 1), per_page: 24, pages: 1 }, links: { next: null } });
   if (path === "/performers/sample-performer") return Response.json({ data: { name: "Sample Performer", aliases: ["Sample Alias"], scene_count: 7, first_scene: "2020-01-01", last_scene: "2026-10-27", image: "https://db.perverzija.com/static/p/sample.jpg", urls: { watch: "https://tube.perverzija.com/stars/sample-performer/", page: "https://db.perverzija.com/performer/sample-performer" }, info: { birthplace: "Test City", ethnicity: "Not specified", hair_colour: "Brown", eye_colour: "Blue", fake_boobs: false } } });
   if (path === "/tags" || path === "/performers" || path === "/studios") return Response.json({ data: [{ name: "Sample", slug: "sample", scene_count: 7 }], meta: { total: 1, page: 1, per_page: 100, pages: 1 }, links: { next: null } });
   return new Response("", { status: 404 });
@@ -112,7 +112,7 @@ const apiCases = [
   ["/api/search?query=a&page=2", 200], ["/api/search?page=0", 400], ["/api/search?evil=1", 400],
   ["/api/search?constructor=1", 400], ["/api/videos/trending?page=51", 200], ["/api/search?page=10001", 400], ["/api/videos/removed?since=2026-12-01", 404],
   ["/api/videos/1/status", 404], ["/api/videos/1/embed", 404], ["/api/suggest?q=a", 400], ["/api/nope", 404], ["/api/videos/404", 404],
-  ["/api/videos/429", 404], ["/api/videos/500", 404], ["/video/1", 404], ["/video/404", 404], ["/nothing", 404],
+  ["/api/videos/429", 404], ["/api/videos/500", 404], ["/api/scene/1611928", 200], ["/video/1611928-studio-performer-scene", 200], ["/video/404", 404], ["/nothing", 404],
   ["/sitemap.xml", 200], ["/robots.txt", 200]
 ];
 const get = path => worker.fetch(new Request(`https://x.dev${path}`), assetEnv);
