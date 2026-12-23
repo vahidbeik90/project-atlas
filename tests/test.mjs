@@ -266,6 +266,8 @@ assert.ok(appSource.includes('if (!/^\\d{1,12}$/.test(id))'), "numeric scene IDs
 assert.ok(appSource.includes('control.addEventListener("change", () => applyFilters())'), "catalogue filters must auto-apply when a selection changes");
 assert.ok(appSource.includes("section-more"), "homepage catalogue sections should link to their full listings");
 assert.ok(appSource.includes('const destination = `/video/'), "discovery cards must open the Pornigo scene detail page first");
+assert.ok(!appSource.includes("location.replace(source)"), "opening the original source must preserve the Pornigo detail page in browser history");
+assert.ok(appSource.includes("href: source"), "the video poster must use normal same-tab browser navigation to the original source");
 assert.ok(appSource.includes("per_page: 36"), "catalogue and related sections should load about 36 videos per page");
 assert.ok(appSource.includes('class: "load-more"') && appSource.includes('button.textContent = "Load more"'), "related videos must support incremental Load more");
 assert.ok(!appSource.includes('"Apply"'), "filters must not require a separate Apply button");
