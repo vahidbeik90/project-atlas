@@ -62,7 +62,8 @@ globalThis.fetch = async (url, options) => {
   perverzijaRequest = String(url);
   assert.match(options.headers["user-agent"], /Pornigo/);
   const parsed = new URL(url);
-  if (parsed.pathname.endsWith("/scenes/1611928")) return Response.json({ data: sourceScene });\n  if (parsed.pathname.endsWith("/performers/sample-performer")) {
+  if (parsed.pathname.endsWith("/scenes/1611928")) return Response.json({ data: sourceScene });
+  if (parsed.pathname.endsWith("/performers/sample-performer")) {
     return Response.json({ data: {
       name: "Sample Performer", gender: "female", aliases: ["Sample Alias"], scene_count: 7,
       first_scene: "2020-01-01", last_scene: "2026-10-27",
