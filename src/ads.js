@@ -62,7 +62,7 @@ export async function listPublicAds(db, placement, countryCode = "XX") {
 export async function listAdminAds(db) {
   const [creativeRows, eventRows] = await Promise.all([
     db.prepare("SELECT * FROM ad_creatives ORDER BY updated_at DESC").all(),
-    db.prepare("SELECT placement,event_type,COUNT(*) AS total FROM ad_events WHERE created_at >= ? GROUP BY placement,event_type")
+    db.prepare("SELECT creative_id,placement,event_type,COUNT(*) AS total FROM ad_events WHERE created_at >= ? GROUP BY creative_id,placement,event_type")
       .bind(new Date(Date.now() - 30 * 86400000).toISOString()).all()
   ]);
   return { creatives: creativeRows.results || [], stats: eventRows.results || [], stats_period_days: 30 };
