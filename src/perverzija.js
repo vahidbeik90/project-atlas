@@ -213,29 +213,85 @@ async function request(path, params = new URLSearchParams()) {
   }
 }
 
-export async function listScenes(input = new URLSearchParams()) {
+async function listSceneBatch(path, input = new URLSearchParams(), { tagSlug = null, strictLesbian = false } = {}) {
   const invalid = validateQuery(input);
   if (invalid) return { status: 400, body: { error: invalid } };
+  const page = Number(input.get("page") || 1);
+  const firstSourcePage = (page - 1) * 2 + 1;
+  if (!Number.isSafeInteger(firstSourcePage) || firstSourcePage > 10000) {
+    return { status: 400, body: { error: "Invalid page number." } };
+  }
+
+  // The source returns 100 records per page. Two source pages are combined
+  // into one Pornigo page, so records rejected for missing covers/watch URLs
+  // do not leave the visible catalogue stuck at only a handful of cards.
   const params = mapQuery(input);
-  const result = await request("/scenes", params);
-  if (result.status !== 200) return result;
-  const data = Array.isArray(result.data.data) ? result.data.data : [];
-  const meta = result.data.meta || {};
-  const currentPage = Number(meta.page || params.get("page") || 1);
+  params.set("per_page", "100");
+  const rawScenes = [];
+  let sourceMeta = { total: 0, pages: 0 };
+  let pagesFetched = 0;
+
+  for (let offset = 0; offset < 2; offset++) {
+    const sourcePage = firstSourcePage + offset;
+    const pageParams = new URLSearchParams(params);
+    pageParams.set("page", String(sourcePage));
+    const result = await request(path, pageParams);
+    if (result.status !== 200) {
+      if (pagesFetched === 0) return result;
+      break;
+    }
+    const items = Array.isArray(result.data.data) ? result.data.data : [];
+    const meta = result.data.meta || {};
+    if (offset === 0) sourceMeta = {
+      total: Number(meta.total || 0),
+      pages: Number(meta.pages || 0)
+    };
+    pagesFetched++;
+    for (const raw of items) {
+      if (tagSlug && !(Array.isArray(raw?.tags) && raw.tags.some(tag => tag?.slug === tagSlug))) continue;
+      if (strictLesbian) {
+        const cast = Array.isArray(raw?.performers) ? raw.performers : [];
+        if (cast.length < 2 || cast.some(person => person?.gender === "male") || !cast.some(person => person?.gender === "female")) continue;
+      }
+      const scene = normalizeScene(raw);
+      if (scene) rawScenes.push(scene);
+    }
+    if (!result.data.links?.next || sourcePage >= Number(meta.pages || 0)) break;
+  }
+
+  const totalPages = Math.ceil(sourceMeta.pages / 2);
   return {
     status: 200,
     body: {
-      page: currentPage,
-      per_page: Number(meta.per_page || params.get("per_page") || 24),
-      total: Number(meta.total || 0),
-      pages: Number(meta.pages || 0),
-      next_page: result.data.links?.next ? currentPage + 1 : null,
-      results: data.map(normalizeScene).filter(Boolean),
+      page,
+      per_page: 36,
+      total: sourceMeta.total,
+      pages: totalPages,
+      next_page: page < totalPages ? page + 1 : null,
+      results: rawScenes,
       source: "perverzija",
       source_label: SOURCE_LABEL,
       attribution_url: ATTRIBUTION_URL
     }
   };
+}
+
+export async function listScenes(input = new URLSearchParams()) {
+  return listSceneBatch("/scenes", input);
+}
+
+export async function listTagScenes(slug, input = new URLSearchParams(), { category = false } = {}) {
+  if (!/^[a-z0-9-]{1,100}$/i.test(String(slug))) {
+    return { status: 400, body: { error: "Invalid tag." } };
+  }
+  const tagSlug = category ? (CATEGORY_TAGS[String(slug).toLowerCase()] || String(slug).toLowerCase()) : String(slug).toLowerCase();
+  if (!/^[a-z0-9-]{1,100}$/.test(tagSlug)) {
+    return { status: 400, body: { error: "Invalid tag." } };
+  }
+  return listSceneBatch(`/tags/${tagSlug}/scenes`, input, {
+    tagSlug,
+    strictLesbian: tagSlug === "lesbian"
+  });
 }
 
 export async function getScene(id) {
