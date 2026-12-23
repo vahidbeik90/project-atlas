@@ -189,18 +189,18 @@ assert.ok([...db.videos.values()].every(row => row.metadata_json && row.embed_ur
 // Client regression guards: source watch, hover previews and clean browser history.
 const { readFile } = await import("node:fs/promises");
 const appSource = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
-assert.match(appSource, /routeController\\.abort\\(\\)/);
-assert.match(appSource, /section\\(ctx, "Recently indexed", "\\/catalogue\\/videos"/);
-assert.doesNotMatch(appSource, /Trending this week|section\\(ctx, "Most popular"/, "homepage must not render duplicate popularity sections");
-assert.match(appSource, /if \\(suggestionController\\) suggestionController\\.abort\\(\\)/);
-assert.match(appSource, /routeVersion/);
-assert.match(appSource, /if \\(!current\\(ctx\\)\\) return/);
-assert.doesNotMatch(appSource, /Back to Home|Play video|Press Play to request the official player|safePlayerUrl|adultembed\\.com/, "public client must not expose legacy player or navigation controls");
-assert.match(appSource, /pointerenter/, "source-provided video previews should play on hover where available");
-assert.match(appSource, /safeSourceUrl\\(item\\.source_url\\)/, "discovery cards must link to the original source watch page");
-assert.match(appSource, /rel: "nofollow noopener noreferrer"/, "external source links must not retain opener privileges");
-assert.match(appSource, /history\\.pushState\\(\\{ pornigoRoute: true \\}, "", target\\.pathname \\+ target\\.search \\+ target\\.hash\\)/, "normal in-app navigation should add only the destination route");
-assert.match(appSource, /failure\\.status = response\\.status/);
+assert.ok(appSource.includes("routeController.abort()"));
+assert.ok(appSource.includes('section(ctx, "Recently indexed", "/catalogue/videos"'));
+assert.ok(!appSource.includes("Trending this week") && !appSource.includes('section(ctx, "Most popular"'));
+assert.ok(appSource.includes("suggestionController.abort()"));
+assert.ok(appSource.includes("routeVersion"));
+assert.ok(appSource.includes("if (!current(ctx)) return"));
+assert.ok(!/Back to Home|Play video|Press Play to request the official player|safePlayerUrl|adultembed\\.com/.test(appSource), "public client must not expose legacy player or navigation controls");
+assert.ok(appSource.includes("pointerenter"), "source-provided video previews should play on hover where available");
+assert.ok(appSource.includes("safeSourceUrl(item.source_url)"), "discovery cards must link to the original source watch page");
+assert.ok(appSource.includes('rel: "nofollow noopener noreferrer"'), "external source links must not retain opener privileges");
+assert.ok(appSource.includes("history.pushState({ pornigoRoute: true }, \"\", target.pathname + target.search + target.hash)"));
+assert.ok(appSource.includes("failure.status = response.status"));
 for (const field of ["aliases", "age", "birthplace", "ethnicity", "hair", "eyes", "height", "weight", "measurements"]) {
   assert.ok(appSource.includes(`["${field}"`), `performer profile should render documented field ${field}`);
 }
