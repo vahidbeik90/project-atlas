@@ -25,14 +25,14 @@
   const safeMedia = value => {
     try {
       const u = new URL(value);
-      return u.protocol === "https:" && ["adultembed.com"].includes(u.hostname) && !u.username && !u.password && !u.port ? u.href : null;
+      return u.protocol === "https:" && ["adultembed.com", "pornalizer.app"].includes(u.hostname) && !u.username && !u.password && !u.port ? u.href : null;
     } catch { return null; }
   };
   const safePlayerUrl = (value, id) => {
     const safe = safeMedia(value);
     if (!safe) return null;
     const u = new URL(safe);
-    return u.pathname === `/player/embed/${id}/` ? u.href : null;
+    return u.hostname === "adultembed.com" && u.pathname === `/player/embed/${id}/` ? u.href : null;
   };
   const homeButton = () => h("button", {
     type: "button", class: "secondary",
