@@ -16,7 +16,7 @@ Pornigo is an adult-only video discovery frontend. Video files remain on their o
 
 ## Public catalogue scope
 
-When D1 is configured, **all public video listings** — homepage trending, popular, recent and random sections, search, categories, tags, performers, studios and related videos — come from the local safety-filtered D1 catalogue. Public pages do not fall back to the provider's raw, unreviewed video-search feed.
+When D1 is configured, **all public video listings** — homepage popular, recent and random sections, search, categories, tags, performers, studios and related videos — come from the local safety-filtered D1 catalogue. Public pages do not fall back to the provider's raw, unreviewed video-search feed.
 
 The initial import is capped to the 10 newest pages by default (up to 1,000 records), then scheduled incremental synchronization adds changed/new records. This is intentionally not a full import of the provider's 300,000+ historical archive. The visible catalogue count is the number of records currently stored locally and passing Pornigo's metadata quarantine, not the total number of videos in AdultEmbed.
 
