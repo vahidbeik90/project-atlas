@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import worker from "../src/worker.js";
 import { adultembed, video, getApiBase } from "../src/adultembed.js";
 import { runCatalogueSync } from "../src/sync.js";
-import { normalizeScene, listScenes as listPerverzijaScenes, getPerformer as getPerverzijaPerformer } from "../src/perverzija.js";
+import { normalizeScene, listScenes as listPerverzijaScenes, listTaxonomy as listPerverzijaTaxonomy, getPerformer as getPerverzijaPerformer } from "../src/perverzija.js";
 import { FakeD1 } from "./fake-d1.mjs";
 import { env as assetEnv, raw, calls } from "./serve.mjs";
 
@@ -43,6 +43,10 @@ assert.equal(normalizeScene({ ...sourceScene, cover: "https://delivery.kickass.c
 assert.equal(sourceNormalized.duration, "30:49");
 assert.equal(sourceNormalized.tag_slugs[0], "romance");
 assert.equal(normalizeScene({ ...sourceScene, duration: null }).duration_seconds, null, "null durations must remain unknown instead of becoming 0:00");
+assert.equal(normalizeScene({ ...sourceScene, duration: null }).duration, "", "unknown durations must not render as 0:00");
+const databaseOnlyScene = normalizeScene({ ...sourceScene, urls: { watch: null, official: null, page: "https://db.perverzija.com/scene/1611928" } });
+assert.equal(databaseOnlyScene.source_url, "https://db.perverzija.com/scene/1611928", "a database record link is a valid last-resort discovery destination");
+assert.equal(databaseOnlyScene.source_link_type, "database");
 assert.equal(normalizeScene({ ...sourceScene, urls: { watch: null, official: "https://faphouse.com/videos/example" } }).source_url,
   "https://faphouse.com/videos/example", "official studio pages must be used when a watch URL is unavailable");
 assert.equal(normalizeScene({ ...sourceScene, urls: { watch: null, official: null } }), null,
@@ -80,6 +84,10 @@ assert.equal(sourceListing.body.results[0].id, "pvdb-1611928");
 assert.equal(sourceListing.body.source, "perverzija");
 assert.ok(perverzijaRequest.startsWith("https://api.perverzija.com/v1/scenes?"));
 assert.equal(new URL(perverzijaRequest).searchParams.get("q"), "sample");
+await listPerverzijaScenes(new URLSearchParams("categories=toys"));
+assert.equal(new URL(perverzijaRequest).searchParams.get("tag"), "toys-play", "curated categories must map to their underlying source tag");
+const categories = await listPerverzijaTaxonomy("categories");
+assert.ok(categories.body.results.some(item => item.slug === "toys"), "categories must be curated separately from the raw tag list");
 const performer = await getPerverzijaPerformer("sample-performer");
 assert.equal(performer.status, 200);
 assert.equal(performer.body.gender, "female");
@@ -223,6 +231,10 @@ assert.ok(appSource.includes("routeVersion"));
 assert.ok(appSource.includes("if (!current(ctx)) return"));
 assert.ok(!["Back to Home", "Play video", "Press Play to request the official player", "safePlayerUrl", "adultembed.com"].some(value => appSource.includes(value)), "public client must not expose legacy player or navigation controls");
 assert.ok(appSource.includes("pointerenter"), "source-provided video previews should play on hover where available");
+assert.ok(appSource.includes("setTimeout(stopPreview, 8000)"), "available preview clips should stop after eight seconds");
+assert.ok(appSource.includes("cover-fallback"), "scenes without cover images should receive a designed fallback");
+assert.ok(appSource.includes("pager-pages"), "search and taxonomy pages should render numbered pagination");
+assert.ok(appSource.includes("section-more"), "homepage catalogue sections should link to their full listings");
 assert.ok(appSource.includes("safeSourceUrl(item.source_url)"), "discovery cards must link to the original source watch page");
 assert.ok(appSource.includes('rel: "nofollow noopener noreferrer"'), "external source links must not retain opener privileges");
 assert.ok(appSource.includes("history.pushState({ pornigoRoute: true }, \"\", target.pathname + target.search + target.hash)"));
