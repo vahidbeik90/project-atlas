@@ -59,10 +59,40 @@ assert.equal(normalizeScene({ ...sourceScene, urls: { watch: "javascript:alert(1
 assert.equal(normalizeScene({ ...sourceScene, cover: "https://cdn.perverzija.com.evil.test/cover.jpg" }), null,
   "scenes with an untrusted cover host must be excluded");
 
-const analSceneOne = { ...sourceScene, id: 1611930, tags: [{ slug: "anal", name: "Anal" }], performers: [{ slug: "female-one", name: "Female One", gender: "female" }, { slug: "male-one", name: "Male One", gender: "male" }] };
-const analSceneTwo = { ...sourceScene, id: 1611931, tags: [{ slug: "anal", name: "Anal" }], performers: [{ slug: "female-two", name: "Female Two", gender: "female" }, { slug: "male-two", name: "Male Two", gender: "male" }] };
-const lesbianMixedScene = { ...sourceScene, id: 1611932, tags: [{ slug: "lesbian", name: "Lesbian" }], performers: [{ slug: "female-three", name: "Female Three", gender: "female" }, { slug: "male-three", name: "Male Three", gender: "male" }] };
-const lesbianScene = { ...sourceScene, id: 1611933, tags: [{ slug: "lesbian", name: "Lesbian" }], performers: [{ slug: "female-four", name: "Female Four", gender: "female" }, { slug: "female-five", name: "Female Five", gender: "female" }] };
+const analSceneOne = { ...sourceScene, id: 1611930, scene_title: "Anal Punishment", tags: [{ slug: "anal", name: "Anal" }, { slug: "anal-sex", name: "Anal Sex" }], performers: [{ slug: "female-one", name: "Female One", gender: "female" }, { slug: "male-one", name: "Male One", gender: "male" }] };
+const analSceneTwo = { ...sourceScene, id: 1611931, scene_title: "Anal Training", tags: [{ slug: "anal", name: "Anal" }, { slug: "anal-penetration", name: "Anal Penetration" }], performers: [{ slug: "female-two", name: "Female Two", gender: "female" }, { slug: "male-two", name: "Male Two", gender: "male" }] };
+const lesbianMixedScene = { ...sourceScene, id: 1611932, scene_title: "Girl on Girl", tags: [{ slug: "lesbian", name: "Lesbian" }, { slug: "girl-girl", name: "Girl Girl" }], performers: [{ slug: "female-three", name: "Female Three", gender: "female" }, { slug: "male-three", name: "Male Three", gender: "male" }] };
+const lesbianScene = { ...sourceScene, id: 1611933, scene_title: "Girl on Girl", tags: [{ slug: "lesbian", name: "Lesbian" }, { slug: "girl-girl", name: "Girl Girl" }], performers: [{ slug: "female-four", name: "Female Four", gender: "female" }, { slug: "female-five", name: "Female Five", gender: "female" }] };
+
+const categoryFilterCases = [
+  ["solo", "solo", "Solo Session", "solo-play", 1],
+  ["oral", "oral", "Oral Scene", "cunnilingus", 2],
+  ["blowjob", "blowjob", "Deepthroat Scene", "deepthroat", 2],
+  ["anal", "anal", "Anal Punishment", "anal-sex", 2],
+  ["lesbian", "lesbian", "Girl on Girl", "girl-girl", 2, "female"],
+  ["bdsm", "bdsm", "Bondage Session", "bondage", 2],
+  ["masturbation", "masturbation", "Masturbation", "self-pleasure", 1],
+  ["rough-sex", "rough-sex", "Rough Sex", "rough-sex-scene", 2],
+  ["handjob", "handjob", "Handjob Scene", "hand-job", 2],
+  ["footjob", "footjob", "Footjob Scene", "feet-job", 2],
+  ["threesome", "threesome", "Threesome Scene", "threeway", 3],
+  ["group-sex", "group-sex", "Group Sex Orgy", "orgy", 4],
+  ["interracial", "interracial", "Interracial Scene", "interracial", 2],
+  ["cosplay", "cosplay", "Cosplay Scene", "cosplay", 2],
+  ["outdoor", "outdoor", "Outdoor Scene", "public-sex", 2],
+  ["fetish", "fetish", "Fetish Scene", "latex-fetish", 2],
+  ["toys", "toys-play", "Sex Toys Scene", "vibrator", 2]
+];
+const categoryApiFixtures = Object.fromEntries(categoryFilterCases.map(([slug, tagSlug, title, evidenceTag, count, gender]) => {
+  const people = Array.from({ length: count }, (_, index) => ({
+    slug: `category-${slug}-${index}`, name: `Category ${slug} ${index}`,
+    gender: gender || (index % 2 ? "male" : "female")
+  }));
+  const baseId = slug === "anal" ? 1611930 : slug === "lesbian" ? 1611933 : 1612000 + categoryFilterCases.findIndex(item => item[0] === slug) * 2;
+  const good = { ...sourceScene, id: baseId, scene_title: title, tags: [{ slug: tagSlug, name: tagSlug }, { slug: evidenceTag, name: evidenceTag }], performers: people };
+  const bad = { ...sourceScene, id: baseId + 1, scene_title: "A Generic Scene", tags: [{ slug: tagSlug, name: tagSlug }], performers: people };
+  return [tagSlug, [good, bad]];
+}));
 
 const originalFetchForSource = globalThis.fetch;
 let perverzijaRequest = "";
@@ -71,11 +101,16 @@ globalThis.fetch = async (url, options) => {
   assert.match(options.headers["user-agent"], /Pornigo/);
   const parsed = new URL(url);
   const sourcePath = parsed.pathname.replace("/v1", "");
-  if (sourcePath === "/tags/anal/scenes") {
+  const categoryPath = sourcePath.match(/^\/tags\/([^/]+)\/scenes$/);
+  if (categoryPath && categoryApiFixtures[categoryPath[1]]) {
     const page = Number(parsed.searchParams.get("page") || 1);
-    return Response.json({ data: page === 1 ? [analSceneOne] : [analSceneTwo], meta: { total: 150, page, per_page: 100, pages: 2 }, links: { next: page === 1 ? "https://api.perverzija.com/v1/tags/anal/scenes?page=2&per_page=100" : null } });
+    const data = categoryPath[1] === "anal"
+      ? [analSceneOne, analSceneTwo]
+      : categoryPath[1] === "lesbian"
+        ? [lesbianMixedScene, lesbianScene]
+        : categoryApiFixtures[categoryPath[1]][1];
+    return Response.json({ data, meta: { total: data.length, page, per_page: 100, pages: 1 }, links: { next: null } });
   }
-  if (sourcePath === "/tags/lesbian/scenes") return Response.json({ data: [lesbianMixedScene, lesbianScene], meta: { total: 2, page: 1, per_page: 100, pages: 1 }, links: { next: null } });
   if (sourcePath.startsWith("/tags/")) { const slug = sourcePath.split("/")[2]; const valid = ["solo","oral","blowjob","anal","lesbian","bdsm","masturbation","rough-sex","handjob","footjob","threesome","group-sex","interracial","cosplay","outdoor","fetish","toys-play"]; return valid.includes(slug) ? Response.json({ data: { slug, name: slug, scene_count: 10 } }) : new Response("not found", { status: 404 }); }
   if (parsed.pathname.endsWith("/scenes/1611928")) return Response.json({ data: sourceScene });
   if (parsed.pathname.endsWith("/performers/sample-performer")) {
@@ -113,6 +148,12 @@ assert.equal(new URL(perverzijaRequest).searchParams.get("per_page"), "100", "tw
 const exactLesbian = await listPerverzijaTagScenes("lesbian", new URLSearchParams("page=1&per_page=36"), { category: true });
 assert.deepEqual(exactLesbian.body.results.map(item => item.external_id), ["1611933"], "lesbian category must exclude scenes with male performers");
 assert.equal(exactLesbian.body.results.some(item => item.external_id === "1611932"), false, "lesbian category must exclude mixed-gender cast");
+for (const [slug, tagSlug] of categoryFilterCases) {
+  const filtered = await listPerverzijaTagScenes(slug, new URLSearchParams("page=1&per_page=36"), { category: true });
+  assert.equal(filtered.status, 200, `${slug} category request should succeed`);
+  assert.equal(filtered.body.results.length, 1, `${slug} must reject the source's primary-tag-only false positive`);
+  assert.equal(filtered.body.results[0].tag_slugs.includes(tagSlug), true, `${slug} result must retain its exact source category tag`);
+}
 const categories = await listPerverzijaTaxonomy("categories");
 assert.ok(categories.body.results.some(item => item.slug === "toys"), "categories must be curated separately from the raw tag list");
 assert.ok(categories.body.results.some(item => item.slug === "blowjob") && categories.body.results.some(item => item.slug === "bdsm") && categories.body.results.some(item => item.slug === "masturbation"), "specific categories must be listed only when their exact source tags exist");
