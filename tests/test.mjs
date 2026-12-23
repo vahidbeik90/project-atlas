@@ -93,7 +93,7 @@ const categoryApiFixtures = Object.fromEntries(categoryFilterCases.map(([slug, t
   const bad = { ...sourceScene, id: baseId + 1, scene_title: "A Generic Scene", tags: [{ slug: tagSlug, name: tagSlug }], performers: people };
   return [tagSlug, [good, bad]];
 }));
-assert.ok(normalizeScene(categoryApiFixtures.solo[1][0]), `solo fixture should normalize: ${JSON.stringify(categoryApiFixtures.solo[1][0])}`);
+assert.ok(normalizeScene(categoryApiFixtures.solo[0]), "solo fixture should normalize into a displayable scene");
 
 const originalFetchForSource = globalThis.fetch;
 let perverzijaRequest = "";
@@ -109,7 +109,7 @@ globalThis.fetch = async (url, options) => {
       ? [analSceneOne, analSceneTwo]
       : categoryPath[1] === "lesbian"
         ? [lesbianMixedScene, lesbianScene]
-        : categoryApiFixtures[categoryPath[1]][1];
+        : categoryApiFixtures[categoryPath[1]];
     return Response.json({ data, meta: { total: data.length, page, per_page: 100, pages: 1 }, links: { next: null } });
   }
   if (sourcePath.startsWith("/tags/")) { const slug = sourcePath.split("/")[2]; const valid = ["solo","oral","blowjob","anal","lesbian","bdsm","masturbation","rough-sex","handjob","footjob","threesome","group-sex","interracial","cosplay","outdoor","fetish","toys-play"]; return valid.includes(slug) ? Response.json({ data: { slug, name: slug, scene_count: 10 } }) : new Response("not found", { status: 404 }); }
