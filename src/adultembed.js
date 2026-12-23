@@ -37,6 +37,7 @@ export const video = raw => {
     description: typeof v.description === "string" ? v.description.slice(0, 2000) : "",
     thumbnail: safeProviderUrl(v.thumbnail),
     poster: safeProviderUrl(v.poster),
+    preview_url: safeProviderUrl(v.preview_url || v.preview || v.preview_video || v.preview_mp4),
     duration: typeof v.duration === "string" ? v.duration.slice(0, 30) : "",
     duration_seconds: Number.isFinite(Number(v.duration_seconds)) ? Number(v.duration_seconds) : null,
     published_at: typeof v.published_at === "string" ? v.published_at : null,

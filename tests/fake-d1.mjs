@@ -4,6 +4,8 @@ export class FakeD1 {
     this.videos = new Map();
     this.runs = [];
     this.locks = new Map();
+    this.adCreatives = new Map();
+    this.adEvents = [];
   }
   prepare(sql) { return new FakeStatement(this, sql); }
   async batch(statements) {
@@ -13,6 +15,38 @@ export class FakeD1 {
   }
   async execute(sql, values, mode) {
     const q = sql.replace(/\s+/g, " ").trim();
+    if (q.includes("SELECT * FROM ad_creatives WHERE placement=? AND enabled=1")) {
+      const results = [...this.adCreatives.values()].filter(row => row.placement === values[0] && row.enabled === 1)
+        .sort((a,b) => b.updated_at.localeCompare(a.updated_at)).slice(0,20);
+      return { results };
+    }
+    if (q.includes("SELECT * FROM ad_creatives ORDER BY updated_at DESC")) {
+      return { results: [...this.adCreatives.values()].sort((a,b) => b.updated_at.localeCompare(a.updated_at)) };
+    }
+    if (q.includes("SELECT creative_id,placement,event_type,COUNT(*) AS total FROM ad_events")) {
+      const counts = new Map();
+      for (const event of this.adEvents) {
+        if (event.created_at < values[0]) continue;
+        const key = event.creative_id + "|" + event.placement + "|" + event.event_type;
+        counts.set(key, (counts.get(key) || 0) + 1);
+      }
+      return { results: [...counts].map(([key,total]) => {
+        const [creative_id,placement,event_type] = key.split("|");
+        return { creative_id,placement,event_type,total };
+      }) };
+    }
+    if (/INSERT INTO ad_creatives/i.test(q)) {
+      const [id,name,placement,format,image_url,target_url,media_url,skip_after_seconds,enabled,countries_json,created_at,updated_at] = values;
+      const previous = this.adCreatives.get(id);
+      this.adCreatives.set(id, { id,name,placement,format,image_url,target_url,media_url,skip_after_seconds,enabled,countries_json,
+        created_at: previous?.created_at || created_at, updated_at });
+      return { meta: { changes: 1 } };
+    }
+    if (/INSERT INTO ad_events/i.test(q)) {
+      const [creative_id,placement,event_type,country_code,created_at] = values;
+      this.adEvents.push({ creative_id,placement,event_type,country_code,created_at });
+      return { meta: { changes: 1 } };
+    }
     if (/INSERT INTO sync_locks/i.test(q)) {
       const token = values[0], expiresAt = values[1], now = values[2];
       const existing = this.locks.get("catalogue");

@@ -4,6 +4,8 @@
   const loginMessage = document.getElementById("login-message");
   const message = document.getElementById("dashboard-message");
   let pollTimer = null;
+  let adCampaigns = [];
+  let adStats = [];
 
   const node = (tag, text, className) => {
     const el = document.createElement(tag);
@@ -56,6 +58,91 @@
     );
     renderState(status.state, status.latest_run);
     renderLogs(logs.runs);
+    await refreshAds().catch(error => { document.getElementById("ad-message").textContent = error.message; });
+  }
+  function eventTotal(creativeId, eventType) {
+    return adStats.filter(item => item.creative_id === creativeId && item.event_type === eventType)
+      .reduce((sum, item) => sum + Number(item.total || 0), 0);
+  }
+  function parseCountries(value) {
+    try { return JSON.parse(value || "[]"); } catch { return []; }
+  }
+  function renderAds() {
+    const body = document.getElementById("ad-campaigns");
+    body.replaceChildren();
+    for (const campaign of adCampaigns) {
+      const tr = node("tr");
+      const values = [campaign.name, campaign.placement, campaign.format, campaign.enabled ? "Enabled" : "Disabled",
+        eventTotal(campaign.id, "impression"), eventTotal(campaign.id, "click")];
+      values.forEach((value, index) => {
+        const cell = node("td", String(value));
+        if (index === 3) cell.className = campaign.enabled ? "status-enabled" : "status-disabled";
+        tr.append(cell);
+      });
+      const actions = node("td");
+      const edit = node("button", "Edit", "campaign-action secondary");
+      edit.type = "button";
+      edit.onclick = () => fillAdForm(campaign);
+      const toggle = node("button", campaign.enabled ? "Disable" : "Enable", "campaign-action");
+      toggle.type = "button";
+      toggle.onclick = () => saveCampaign({ ...campaign, enabled: !campaign.enabled, countries: parseCountries(campaign.countries_json) });
+      actions.append(edit, toggle);
+      tr.append(actions);
+      body.append(tr);
+    }
+    if (!body.children.length) { const tr = node("tr"); tr.append(node("td", "No advertising campaigns yet.")); body.append(tr); }
+    const stats = document.getElementById("ad-stats");
+    stats.replaceChildren(
+      stat("30-day impressions", adStats.filter(x => x.event_type === "impression").reduce((n,x) => n + Number(x.total || 0), 0)),
+      stat("30-day ad clicks", adStats.filter(x => x.event_type === "click").reduce((n,x) => n + Number(x.total || 0), 0)),
+      stat("30-day skipped pre-rolls", adStats.filter(x => x.event_type === "skip").reduce((n,x) => n + Number(x.total || 0), 0)),
+      stat("30-day completed pre-rolls", adStats.filter(x => x.event_type === "complete").reduce((n,x) => n + Number(x.total || 0), 0))
+    );
+  }
+  async function refreshAds() {
+    const data = await request("/api/admin/ads");
+    adCampaigns = data.creatives || [];
+    adStats = data.stats || [];
+    renderAds();
+  }
+  function fillAdForm(campaign) {
+    document.getElementById("ad-id").value = campaign.id;
+    document.getElementById("ad-name").value = campaign.name || "";
+    document.getElementById("ad-placement").value = campaign.placement;
+    document.getElementById("ad-image").value = campaign.image_url || "";
+    document.getElementById("ad-target").value = campaign.target_url || "";
+    document.getElementById("ad-media").value = campaign.media_url || "";
+    document.getElementById("ad-skip").value = campaign.skip_after_seconds || 5;
+    document.getElementById("ad-countries").value = parseCountries(campaign.countries_json).join(",");
+    document.getElementById("ad-enabled").checked = Boolean(campaign.enabled);
+    updateAdFields();
+    document.getElementById("ad-form-heading").textContent = "Edit campaign";
+    document.getElementById("ad-message").textContent = "";
+    document.getElementById("ad-form").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  function updateAdFields() {
+    const video = document.getElementById("ad-placement").value === "preroll";
+    document.getElementById("ad-banner-fields").hidden = video;
+    document.getElementById("ad-video-fields").hidden = !video;
+    document.getElementById("ad-image").required = !video;
+    document.getElementById("ad-media").required = video;
+  }
+  async function saveCampaign(payload) {
+    const status = document.getElementById("ad-message");
+    status.textContent = "Saving campaign…";
+    try {
+      await request("/api/admin/ads", { method: "POST", body: JSON.stringify(payload) });
+      status.textContent = "Campaign saved.";
+      await refreshAds();
+      if (payload.resetAfterSave) resetAdForm();
+    } catch (error) { status.textContent = error.message; }
+  }
+  function resetAdForm() {
+    document.getElementById("ad-form").reset();
+    document.getElementById("ad-id").value = "";
+    document.getElementById("ad-skip").value = 5;
+    document.getElementById("ad-form-heading").textContent = "Create campaign";
+    updateAdFields();
   }
   async function initialize() {
     try {
@@ -79,19 +166,26 @@
       await initialize();
     } catch (error) { loginMessage.textContent = error.message; }
   };
-  async function startSync(button) {
-    button.disabled = true;
-    message.textContent = "Starting a synchronization batch…";
-    try {
-      const result = await request("/api/admin/sync", { method: "POST", body: "{}" });
-      message.textContent = result.message || "Synchronization started.";
-      await refresh();
-    } catch (error) { message.textContent = error.message; }
-    finally { button.disabled = false; }
-  }
-  document.getElementById("sync-now").onclick = event => startSync(event.currentTarget);
-  document.getElementById("retry").onclick = event => startSync(event.currentTarget);
   document.getElementById("refresh").onclick = () => refresh().catch(error => { message.textContent = error.message; });
+  document.getElementById("refresh-ads").onclick = () => refreshAds().catch(error => { document.getElementById("ad-message").textContent = error.message; });
+  document.getElementById("ad-placement").addEventListener("change", updateAdFields);
+  document.getElementById("ad-reset").onclick = resetAdForm;
+  document.getElementById("ad-form").onsubmit = event => {
+    event.preventDefault();
+    saveCampaign({
+      id: document.getElementById("ad-id").value || undefined,
+      name: document.getElementById("ad-name").value,
+      placement: document.getElementById("ad-placement").value,
+      image_url: document.getElementById("ad-image").value,
+      target_url: document.getElementById("ad-target").value,
+      media_url: document.getElementById("ad-media").value,
+      skip_after_seconds: Number(document.getElementById("ad-skip").value || 5),
+      countries: document.getElementById("ad-countries").value,
+      enabled: document.getElementById("ad-enabled").checked,
+      resetAfterSave: true
+    });
+  };
+  updateAdFields();
   document.getElementById("logout").onclick = async () => {
     try { await request("/api/admin/logout", { method: "POST", body: "{}" }); } catch {}
     showLogin();

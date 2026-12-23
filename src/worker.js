@@ -1,10 +1,9 @@
-import { adultembed, HOSTS, signedPlayerEmbed } from "./adultembed.js";
-import { getStoredVideo, listStoredVideos, listStoredTaxonomy, catalogueStats, recentSyncRuns, activeVideoCount, sitemapVideoUrls } from "./catalogue.js";
-import { runCatalogueSync } from "./sync.js";
+import { catalogueStats, recentSyncRuns } from "./catalogue.js";
+import { AD_PLACEMENTS, listPublicAds, listAdminAds, saveAdCreative, recordAdEvent } from "./ads.js";
+import { listScenes as listPerverzijaScenes, listTaxonomy as listPerverzijaTaxonomy, getPerformer as getPerverzijaPerformer, getScene as getPerverzijaScene, listTagScenes as listPerverzijaTagScenes } from "./perverzija.js";
 
-const MEDIA_ORIGINS = HOSTS.map(host => `https://${host}`).join(" ");
-const CSP = `default-src 'self'; img-src 'self' data: ${MEDIA_ORIGINS}; frame-src https://adultembed.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`;
-const PAGE = /^\/(?:$|(?:search|new|categories|tags|performers|studios|stores|terms|privacy|removal)$|(?:video|category|tag|performer|studio)\/[a-z0-9-]+)$/;
+const CSP = `default-src 'self'; img-src 'self' data: https:; media-src 'self' https:; frame-src 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`;
+const PAGE = /^\/(?:$|(?:search|new|categories|tags|performers|studios|stores|terms|privacy|removal)$|(?:category|tag|performer|studio)\/[a-z0-9-]+|video\/\d{1,12}-[a-z0-9-]+)$/;
 const ADMIN_COOKIE = "__Host-pornigo-admin";
 const ADMIN_TTL_SECONDS = 8 * 60 * 60;
 const esc = value => String(value).replace(/[&<>"']/g, char => `&#${char.charCodeAt(0)};`);
@@ -116,6 +115,18 @@ async function adminApi(request, env, url, ctx) {
   if (path === "/api/admin/logout" && request.method === "POST") return logout(request, url);
   if (!await verifySession(request, env)) return jsonResponse({ error: "Authentication required" }, 401);
   if (!env.DB) return jsonResponse({ error: "D1 database binding DB is not configured" }, 503);
+  if (request.method === "GET" && path === "/api/admin/ads") {
+    try { return jsonResponse(await listAdminAds(env.DB)); }
+    catch { return jsonResponse({ error: "Advertising tables are not installed yet. Apply migration 0002_ads.sql to this D1 database." }, 503); }
+  }
+  if (request.method === "POST" && path === "/api/admin/ads") {
+    if (!sameOrigin(request, url)) return jsonResponse({ error: "Invalid origin" }, 403);
+    let body;
+    try { body = await requestJson(request, 8192); }
+    catch { return jsonResponse({ error: "Invalid advertising campaign request" }, 400); }
+    try { return jsonResponse({ saved: await saveAdCreative(env.DB, body) }); }
+    catch (error) { return jsonResponse({ error: error.message || "Campaign could not be saved." }, 400); }
+  }
   if (request.method === "GET" && path === "/api/admin/status") return jsonResponse(await catalogueStats(env.DB));
   if (request.method === "GET" && path === "/api/admin/logs") {
     const limit = Math.min(50, Math.max(1, Number(url.searchParams.get("limit") || 20)));
@@ -123,25 +134,9 @@ async function adminApi(request, env, url, ctx) {
   }
   if (request.method === "POST" && (path === "/api/admin/sync" || path === "/api/admin/retry")) {
     if (!sameOrigin(request, url)) return jsonResponse({ error: "Invalid origin" }, 403);
-    const job = runCatalogueSync(env, "manual").catch(() => {});
-    if (ctx?.waitUntil) ctx.waitUntil(job); else await job;
-    return jsonResponse({ accepted: true, message: "A synchronization batch has been started. Refresh status to see its result." }, 202);
+    return jsonResponse({ error: "Legacy single-provider synchronization is disabled. Public discovery now reads from the global source adapter." }, 410);
   }
   return jsonResponse({ error: "Not found" }, 404);
-}
-
-function videoSlug(value) {
-  return String(value || "video").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 100) || "video";
-}
-async function getVideoForPage(env, id, origin) {
-  if (env.DB) {
-    const stored = await getStoredVideo(env.DB, id);
-    if (!stored || stored.inactive) return { status: 404, video: null };
-    return { status: 200, video: stored };
-  }
-  const result = await adultembed(`/videos/${id}`, new URLSearchParams(), origin, env);
-  return { status: result.status, video: result.status === 200 ? result.body : null };
 }
 
 async function page(url, env, origin) {
@@ -155,20 +150,7 @@ async function page(url, env, origin) {
   if (arg) title = `${arg.replace(/-/g, " ")} | Pornigo`;
   else if (kind) title = `${kind[0].toUpperCase() + kind.slice(1)} | Pornigo`;
   if (kind === "new") title = "New Videos | Pornigo";
-  if (kind === "video") {
-    const id = (arg || "").match(/^\d{1,12}/)?.[0];
-    if (!id) status = 404;
-    else {
-      const result = await getVideoForPage(env, id, origin);
-      if (result.status === 200 && result.video) {
-        bootstrap = { id: Number(id), video: result.video };
-        title = `${result.video.title} | Pornigo`;
-        description = (result.video.description || description).slice(0, 160);
-        image = result.video.thumbnail;
-        canonicalPath = `/video/${id}-${videoSlug(result.video.title)}`;
-      } else status = result.status === 404 ? 404 : 503;
-    }
-  }
+
   const pageNumber = Number(url.searchParams.get("page"));
   if (Number.isSafeInteger(pageNumber) && pageNumber > 1) canonicalPath += `?page=${pageNumber}`;
   const noIndex = status !== 200 || ["search", "removal", "privacy", "terms"].includes(kind);
@@ -184,100 +166,70 @@ async function page(url, env, origin) {
 function xmlResponse(xml) {
   return new Response(xml, { headers: { "content-type": "application/xml; charset=utf-8", "cache-control": "public, max-age=900", "x-content-type-options": "nosniff" } });
 }
-async function sitemap(url, env) {
-  const origin = url.origin;
-  if (env.DB) {
-    const total = await activeVideoCount(env.DB);
-    const segmentSize = 10000;
-    const segments = Math.max(1, Math.ceil(total / segmentSize));
-    const childMaps = Array.from({ length: segments }, (_, i) => `<sitemap><loc>${esc(`${origin}/sitemap-videos-${i + 1}.xml`)}</loc></sitemap>`).join("");
-    return xmlResponse(`<?xml version="1.0" encoding="UTF-8"?><sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><sitemap><loc>${esc(origin + "/sitemap-static.xml")}</loc></sitemap>${childMaps}</sitemapindex>`);
-  }
-  const paths = ["/", "/new", "/categories", "/tags", "/performers", "/studios"];
-  const recent = await adultembed("/search", new URLSearchParams({ per_page: "100", sort: "newest" }), origin, env);
-  for (const v of recent.body.results || []) paths.push(`/video/${v.id}-${videoSlug(v.title)}`);
-  return xmlResponse(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${paths.map(path => `<url><loc>${esc(origin + path)}</loc></url>`).join("")}</urlset>`);
-}
-async function sitemapSegment(url, env) {
-  if (!env.DB) return xmlResponse("<?xml version=\"1.0\"?><urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"></urlset>");
-  const number = Number(url.pathname.match(/^\/sitemap-videos-(\d+)\.xml$/)?.[1] || 0);
-  if (!Number.isSafeInteger(number) || number < 1) return new Response("Not found", { status: 404 });
-  const rows = await sitemapVideoUrls(env.DB, (number - 1) * 10000, 10000);
-  const body = rows.map(row => `<url><loc>${esc(`${url.origin}/video/${row.provider_id}-${row.slug}`)}</loc></url>`).join("");
+async function sitemap(url) {
+  const paths = ["/", "/new", "/search", "/categories", "/tags", "/performers", "/studios"];
+  const body = paths.map(path => `<url><loc>${esc(url.origin + path)}</loc></url>`).join("");
   return xmlResponse(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${body}</urlset>`);
 }
-async function staticSitemap(url) {
-  const paths = ["/", "/new", "/categories", "/tags", "/performers", "/studios"];
-  return xmlResponse(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${paths.map(path => `<url><loc>${esc(url.origin + path)}</loc></url>`).join("")}</urlset>`);
-}
-
 async function publicApi(request, env, url) {
   const path = url.pathname.slice(4);
+  if (path === "/ad-events" && request.method === "POST") {
+    if (!sameOrigin(request, url)) return jsonResponse({ error: "Invalid origin" }, 403);
+    let body;
+    try { body = await requestJson(request, 1024); }
+    catch { return jsonResponse({ error: "Invalid event request" }, 400); }
+    try {
+      await recordAdEvent(env.DB, body, request.cf?.country || request.headers.get("cf-ipcountry") || "XX");
+      return jsonResponse({ recorded: true }, 202);
+    } catch (error) { return jsonResponse({ error: error.message || "Event could not be recorded." }, 400); }
+  }
+  if (request.method === "GET" && path === "/ads") {
+    const placement = url.searchParams.get("placement") || "";
+    if (!AD_PLACEMENTS.includes(placement)) return jsonResponse({ error: "Invalid ad placement" }, 400);
+    const ads = await listPublicAds(env.DB, placement, request.cf?.country || request.headers.get("cf-ipcountry") || "XX");
+    return jsonResponse({ ads });
+  }
   if (request.method !== "GET" && request.method !== "HEAD") return jsonResponse({ error: "Method not allowed" }, 405, { allow: "GET, HEAD" });
-  if (path === "/catalogue/videos") {
-    if (env.DB) return jsonResponse(await listStoredVideos(env.DB, url.searchParams));
+  // Public discovery now reads from the global Perverzija DB scene index.
+  // Records carry their own watch URL; playback stays on that source instead of
+  // embedding an unverified third-party player.
+  const sceneMatch = path.match(/^\/scene\/(\d{1,12})$/);
+  if (sceneMatch) return proxyResponse(await getPerverzijaScene(sceneMatch[1]));
+  const categoryScenesMatch = path.match(/^\/catalogue\/categories\/([a-z0-9-]{1,100})\/videos$/i);
+  if (categoryScenesMatch) return proxyResponse(await listPerverzijaTagScenes(categoryScenesMatch[1], new URLSearchParams(url.searchParams), { category: true }));
+  const tagScenesMatch = path.match(/^\/catalogue\/tags\/([a-z0-9-]{1,100})\/videos$/i);
+  if (tagScenesMatch) return proxyResponse(await listPerverzijaTagScenes(tagScenesMatch[1], new URLSearchParams(url.searchParams)));
+  if (path === "/catalogue/videos" || path === "/search" || path === "/videos/trending" || path === "/videos/random") {
     const params = new URLSearchParams(url.searchParams);
-    if (!params.has("sort")) params.set("sort", "newest");
+    if (path === "/videos/trending") { params.delete("period"); params.set("sort", "-added"); }
+    if (path === "/videos/random") { params.delete("count"); params.set("sort", "-duration"); }
     if (!params.has("per_page")) params.set("per_page", "24");
-    return proxyResponse(await adultembed("/search", params, url.origin, env));
+    return proxyResponse(await listPerverzijaScenes(params));
   }
   if (path === "/catalogue/taxonomy") {
     const type = url.searchParams.get("type");
     if (!["categories", "tags", "performers", "studios", "platforms"].includes(type)) return jsonResponse({ error: "Invalid taxonomy type" }, 400);
     const params = new URLSearchParams(url.searchParams);
     params.delete("type");
-    if (env.DB) return jsonResponse(await listStoredTaxonomy(env.DB, type, params));
-    if (type === "platforms") return jsonResponse({ page: 1, per_page: 100, total: 0, pages: 0, next_page: null, results: [], source: "catalogue" });
-    return proxyResponse(await adultembed(`/${type}`, params, url.origin, env));
+    return proxyResponse(await listPerverzijaTaxonomy(type, params));
   }
-  const playerMatch = path.match(/^\/videos\/(\d{1,12})\/embed$/);
-  if (playerMatch) {
-    if (env.DB) {
-      const stored = await getStoredVideo(env.DB, playerMatch[1]);
-      if (!stored || stored.inactive) return jsonResponse({ error: "Not available" }, 404);
-    }
-    return proxyResponse(await signedPlayerEmbed(playerMatch[1], url.origin));
+  if (path === "/suggest") {
+    const q = url.searchParams.get("q") || "";
+    if (q.length < 2 || q.length > 60) return jsonResponse({ error: "Invalid query" }, 400);
+    const params = new URLSearchParams({ q, per_page: "6" });
+    const [performers, tags] = await Promise.all([
+      listPerverzijaTaxonomy("performers", params),
+      listPerverzijaTaxonomy("tags", params)
+    ]);
+    return jsonResponse({
+      performers: performers.status === 200 ? performers.body.results : [],
+      categories: tags.status === 200 ? tags.body.results : [],
+      source: "perverzija"
+    });
   }
-
-  if (env.DB && ["/search", "/videos/trending", "/videos/random"].includes(path)) {
-    const params = new URLSearchParams(url.searchParams);
-    if (path === "/videos/trending") {
-      params.delete("period");
-      params.set("sort", "popular");
-    } else if (path === "/videos/random") {
-      const count = Math.max(1, Math.min(10, Number.parseInt(params.get("count") || "8", 10) || 8));
-      params.delete("count");
-      params.set("per_page", String(count));
-      params.set("sort", "random");
-      params.set("page", "1");
-    }
-    return jsonResponse(await listStoredVideos(env.DB, params));
-  }
-
-  const relatedMatch = path.match(/^\/videos\/(\d{1,12})\/related$/);
-  if (relatedMatch && env.DB) {
-    const currentVideo = await getStoredVideo(env.DB, relatedMatch[1]);
-    if (!currentVideo || currentVideo.inactive) return jsonResponse({ error: "Not available" }, 404);
-    const params = new URLSearchParams(url.searchParams);
-    const limit = Math.max(1, Math.min(50, Number.parseInt(params.get("limit") || "12", 10) || 12));
-    params.delete("limit");
-    params.set("per_page", String(limit));
-    params.set("sort", "popular");
-    params.set("exclude_id", relatedMatch[1]);
-    const performers = (currentVideo.performers || []).map(x => x?.slug).filter(x => /^[a-z0-9-]{1,100}$/.test(x || "")).slice(0, 5);
-    const tags = (currentVideo.tag_slugs || []).filter(x => /^[a-z0-9-]{1,100}$/.test(x || "")).slice(0, 5);
-    if (performers.length) params.set("performers", performers.join(","));
-    else if (tags.length) params.set("tags", tags.join(","));
-    return jsonResponse(await listStoredVideos(env.DB, params));
-  }
-
-  const videoMatch = path.match(/^\/videos\/(\d{1,12})$/);
-  if (videoMatch && env.DB) {
-    const stored = await getStoredVideo(env.DB, videoMatch[1]);
-    if (!stored || stored.inactive) return jsonResponse({ error: "Not available" }, 404);
-    return jsonResponse(stored);
-  }
-  return proxyResponse(await adultembed(path, url.searchParams, url.origin, env));
+  const performerMatch = path.match(/^\/performers\/([a-z0-9-]{1,100})$/i);
+  if (performerMatch) return proxyResponse(await getPerverzijaPerformer(performerMatch[1]));
+  return jsonResponse({ error: "Not found" }, 404);
 }
 
 export default {
@@ -291,9 +243,8 @@ export default {
     if (path.startsWith("/api/admin/")) return adminApi(request, env, url, ctx);
     if (path.startsWith("/api/")) return publicApi(request, env, url);
     if (request.method !== "GET" && request.method !== "HEAD") return jsonResponse({ error: "Method not allowed" }, 405, { allow: "GET, HEAD" });
-    if (path === "/sitemap.xml") return sitemap(url, env);
+    if (path === "/sitemap.xml") return sitemap(url);
     if (path === "/sitemap-static.xml") return staticSitemap(url);
-    if (/^\/sitemap-videos-\d+\.xml$/.test(path)) return sitemapSegment(url, env);
     if (path === "/robots.txt") return new Response(`User-agent: *\nDisallow: /api/\nDisallow: /admin\nSitemap: ${url.origin}/sitemap.xml\n`, { headers: { "content-type": "text/plain; charset=utf-8" } });
     const assetRequest = /\.[a-z0-9]+$/i.test(path);
     const response = assetRequest ? await env.ASSETS.fetch(request) : await page(url, env, url.origin);
@@ -302,8 +253,4 @@ export default {
     headers.set("content-security-policy", CSP);
     return new Response(response.body, { status: response.status, headers });
   },
-  async scheduled(_event, env, ctx) {
-    const job = runCatalogueSync(env, "cron").catch(error => console.error("Pornigo catalogue sync failed", error?.message || error));
-    ctx.waitUntil(job);
-  }
 };

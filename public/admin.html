@@ -22,12 +22,31 @@
     </section>
 
     <section id="dashboard" hidden>
-      <div class="topline"><div><h1>Catalogue dashboard</h1><p class="muted">Automated AdultEmbed synchronization and catalogue health.</p></div><button id="logout" class="secondary">Sign out</button></div>
-      <div class="actions"><button id="sync-now">Sync Now</button><button id="retry" class="secondary">Retry / Continue</button><a class="secondary-link" href="/new">Open New Videos</a></div>
+      <div class="topline"><div><h1>Catalogue dashboard</h1><p class="muted">Global source discovery is active. The figures below are historical D1 catalogue records.</p></div><button id="logout" class="secondary">Sign out</button></div>
+      <div class="actions"><a class="secondary-link" href="/new">Open global catalogue</a></div><p class="muted">Legacy AdultEmbed synchronization is disabled. Historical D1 totals and logs are retained for audit only.</p>
       <p id="dashboard-message" class="message" role="status"></p>
       <div id="stats" class="stat-grid"></div>
       <section class="panel"><h2>Synchronization state</h2><dl id="state"></dl></section>
       <section class="panel"><div class="topline"><h2>Recent synchronization logs</h2><button id="refresh" class="secondary">Refresh</button></div><div class="table-wrap"><table><thead><tr><th>Started</th><th>Status</th><th>Trigger</th><th>Pages</th><th>Added</th><th>Updated</th><th>Removed</th><th>Details</th></tr></thead><tbody id="logs"></tbody></table></div></section>
+      <section class="panel" id="advertising-panel">
+        <div class="topline"><div><h2>Advertising manager</h2><p class="muted">Campaigns are disabled by default. Only approved advertiser assets should be added.</p></div><button id="refresh-ads" class="secondary" type="button">Refresh ads</button></div>
+        <div id="ad-stats" class="stat-grid"></div>
+        <h3>Campaigns</h3><div class="table-wrap"><table><thead><tr><th>Campaign</th><th>Placement</th><th>Format</th><th>Status</th><th>30-day impressions</th><th>30-day clicks</th><th>Actions</th></tr></thead><tbody id="ad-campaigns"></tbody></table></div>
+        <h3 id="ad-form-heading">Create campaign</h3>
+        <form id="ad-form" class="ad-form">
+          <input id="ad-id" type="hidden">
+          <label for="ad-name">Campaign name</label><input id="ad-name" maxlength="100" required>
+          <label for="ad-placement">Placement</label><select id="ad-placement"><option value="home_top">Homepage top</option><option value="feed_inline">Between video cards</option><option value="detail_sidebar">Video detail sidebar</option><option value="detail_related">Above related videos</option><option value="preroll">Pre-roll before source video</option></select>
+          <div id="ad-banner-fields"><label for="ad-image">Banner image URL (HTTPS)</label><input id="ad-image" type="url" placeholder="https://..."></div>
+          <label for="ad-target">Advertiser destination URL (HTTPS)</label><input id="ad-target" type="url" placeholder="https://..." required>
+          <div id="ad-video-fields" hidden><label for="ad-media">Pre-roll video file URL (HTTPS, MP4/WebM)</label><input id="ad-media" type="url" placeholder="https://..."><label for="ad-skip">Allow skip after (seconds)</label><input id="ad-skip" type="number" min="5" max="30" value="5"></div>
+          <label for="ad-countries">Target countries (two-letter codes, comma-separated; blank = all countries)</label><input id="ad-countries" placeholder="US,GB,DE,AT">
+          <label class="inline-check"><input id="ad-enabled" type="checkbox"> Enable campaign</label>
+          <div class="form-actions"><button type="submit">Save campaign</button><button id="ad-reset" type="button" class="secondary">Clear form</button></div>
+          <p id="ad-message" class="message" role="status"></p>
+        </form>
+        <p class="muted">This first version accepts direct HTTPS banner images and video files. VAST tags and external ad-network scripts are not connected yet.</p>
+      </section>
     </section>
   </main>
   <script src="/admin.js" defer></script>
