@@ -51,24 +51,43 @@
   const card = item => {
     const preview = safeMedia(item.preview_url);
     const poster = safeMedia(item.thumbnail);
+    const sourceType = item.source_link_type || "watch";
+    const sourceLabel = sourceType === "official" ? "Official studio page" : sourceType === "database" ? "Database record" : "Source watch page";
+    const fallbackCover = !poster ? h("div", { class: "cover-fallback" },
+      h("span", { class: "cover-kicker" }, "PORNIGO / SCENE"),
+      h("strong", {}, item.studio?.name || item.network?.name || "Scene listing"),
+      h("small", {}, "Cover image unavailable")
+    ) : null;
     const media = h("div", { class: "th" },
-      poster ? h("img", { src: poster, alt: item.title || "Video thumbnail", loading: "lazy", decoding: "async" }) : null,
-      preview ? h("video", { class: "card-preview", src: preview, muted: true, playsinline: true, preload: "none", loop: true }) : null,
-      h("span", { class: "duration" }, item.duration || ""),
-      h("span", { class: "preview-label" }, poster ? "PREVIEW" : "SOURCE")
+      poster ? h("img", { src: poster, alt: item.title || "Video thumbnail", loading: "lazy", decoding: "async" }) : fallbackCover,
+      preview ? h("video", { class: "card-preview", src: preview, muted: true, playsinline: true, preload: "metadata", loop: true }) : null,
+      item.duration ? h("span", { class: "duration" }, item.duration) : null,
+      h("span", { class: "preview-label" }, preview ? "8-SECOND PREVIEW" : poster ? "COVER IMAGE" : "NO COVER")
     );
     const destination = safeSourceUrl(item.source_url) || `/video/${item.id}-${slug(item.title)}`;
-    const actionLabel = item.source_link_type === "official" ? "Open official page for" : "Watch";
-    const link = h("a", { class: "card", href: destination, rel: "nofollow noopener noreferrer", "aria-label": `${actionLabel} ${item.title || "video"} at source` },
+    const actionLabel = sourceType === "official" ? "Open official studio page for" : sourceType === "database" ? "View source database record for" : "Watch";
+    const link = h("a", { class: "card", href: destination, rel: "nofollow noopener noreferrer", "aria-label": `${actionLabel} ${item.title || "scene"}` },
       media,
       h("b", {}, item.title || "Untitled"),
-      h("small", { class: "mu" }, [item.provider_label || item.provider || "Source", item.studio?.name, item.duration || ""].filter(Boolean).join(" · ")));
+      h("small", { class: "mu" }, [item.provider_label || item.provider || "Source", item.studio?.name, sourceLabel, item.duration || ""].filter(Boolean).join(" · ")));
     if (preview) {
       const video = media.querySelector("video");
-      link.addEventListener("pointerenter", () => { video.play().catch(() => {}); });
-      link.addEventListener("pointerleave", () => { video.pause(); video.currentTime = 0; });
-      link.addEventListener("focusin", () => { video.play().catch(() => {}); });
-      link.addEventListener("focusout", () => { video.pause(); video.currentTime = 0; });
+      let previewTimer = null;
+      const stopPreview = () => {
+        clearTimeout(previewTimer);
+        video.pause();
+        try { video.currentTime = 0; } catch {}
+      };
+      const startPreview = () => {
+        clearTimeout(previewTimer);
+        try { video.currentTime = 0; } catch {}
+        video.play().catch(() => {});
+        previewTimer = setTimeout(stopPreview, 8000);
+      };
+      link.addEventListener("pointerenter", startPreview);
+      link.addEventListener("pointerleave", stopPreview);
+      link.addEventListener("focusin", startPreview);
+      link.addEventListener("focusout", stopPreview);
     }
     return link;
   };
@@ -97,9 +116,10 @@
     );
   }
 
-  function section(ctx, title, path, query = {}, onLoaded = null) {
+  function section(ctx, title, path, query = {}, onLoaded = null, viewAllHref = null) {
     const box = h("div", { class: "grid" }, h("p", { class: "mu" }, "Loading…"));
     const el = h("section", {}, h("h2", {}, title), box);
+    if (viewAllHref) el.append(h("a", { class: "section-more", href: viewAllHref }, "View all"));
     const load = async () => {
       box.replaceChildren(h("p", { class: "mu" }, "Loading…"));
       try {
@@ -123,14 +143,30 @@
     return h("div", { class: "chips" }, items.map(item => h("a", { href: `/${page}/${item.slug}` }, `${item.name}${item.video_count ? ` (${item.video_count})` : ""}`)));
   };
 
-  function pager(query, more, path = location.pathname) {
-    const page = Math.max(1, Number(query.page || 1));
-    const make = (n, label) => {
+  function pager(query, pageInfo, path = location.pathname) {
+    const page = Math.max(1, Number(query.page || pageInfo?.page || 1));
+    const reportedPages = Number(pageInfo?.pages || 0);
+    const pages = Math.max(page, Math.min(1000000, reportedPages || (pageInfo?.next_page ? page + 1 : page)));
+    const hasNext = Boolean(pageInfo?.next_page) || page < pages;
+    if (page <= 1 && !hasNext) return null;
+    const make = (n, label = String(n)) => {
       const values = { ...query, page: n };
       const url = `${path}?${new URLSearchParams(Object.entries(values).filter(([, value]) => value !== "" && value != null))}`;
-      return h("a", { href: url }, label);
+      return h("a", { href: url, ...(n === page ? { "aria-current": "page" } : {}) }, label);
     };
-    return h("nav", { class: "pager" }, page > 1 ? make(page - 1, "Previous") : null, more ? make(page + 1, "Next") : null);
+    const numberList = [...new Set([1, ...Array.from({ length: 5 }, (_, i) => page + i - 2).filter(n => n > 1 && n < pages), ...(pages > 1 ? [pages] : [])])].sort((a,b) => a-b);
+    const numbers = h("div", { class: "pager-pages" });
+    let previous = 0;
+    for (const n of numberList) {
+      if (previous && n - previous > 1) numbers.append(h("span", { class: "pager-ellipsis", "aria-hidden": "true" }, "…"));
+      numbers.append(make(n));
+      previous = n;
+    }
+    const nav = h("nav", { class: "pager", "aria-label": "Pagination" });
+    if (page > 1) nav.append(make(page - 1, "Previous"));
+    nav.append(numbers);
+    if (hasNext) nav.append(make(page + 1, "Next"));
+    return nav;
   }
 
   function searchPage(ctx, query, fixed = {}, title = null, endpoint = "/search") {
@@ -154,7 +190,7 @@
     };
     const params = { ...query, ...fixed, per_page: 24 };
     const nav = h("div");
-    const list = section(ctx, title || (query.query ? `Results for “${query.query}”` : "Videos"), endpoint, params, data => nav.replaceChildren(pager({ ...query, ...fixed }, Boolean(data.next_page), location.pathname)));
+    const list = section(ctx, title || (query.query ? `Results for “${query.query}”` : "Videos"), endpoint, params, data => nav.replaceChildren(pager({ ...query, ...fixed }, data, location.pathname)));
     ctx.view.append(filterForm, list, nav);
   }
 
@@ -204,7 +240,7 @@
   async function taxonomyPage(ctx, type, query) {
     const data = await api("/catalogue/taxonomy", { type, page: query.page || 1, per_page: 100, query: query.query }, ctx.signal);
     if (!current(ctx)) return;
-    ctx.view.append(h("h1", {}, type[0].toUpperCase() + type.slice(1)), data.results?.length ? taxonomyLinks(type, data.results) : h("p", { class: "mu" }, "Nothing found."), pager(query, Boolean(data.next_page)));
+    ctx.view.append(h("h1", {}, type[0].toUpperCase() + type.slice(1)), data.results?.length ? taxonomyLinks(type, data.results) : h("p", { class: "mu" }, "Nothing found."), pager(query, data));
   }
 
   async function storesPage(ctx) {
@@ -255,9 +291,9 @@
               h("a", { href: "/performers" }, "PERFORMERS")
             )
           ),
-          section(ctx, "Recently indexed", "/catalogue/videos", { sort: "newest", per_page: 8 }),
-          section(ctx, "Latest studio releases", "/catalogue/videos", { sort: "-release_date", per_page: 8 }),
-          section(ctx, "Full-length movies", "/catalogue/videos", { kind: "movie", sort: "-release_date", per_page: 8 }));
+          section(ctx, "Recently indexed", "/catalogue/videos", { sort: "newest", per_page: 8 }, null, "/new"),
+          section(ctx, "Latest studio releases", "/catalogue/videos", { sort: "-release_date", per_page: 8 }, null, "/search?sort=-release_date"),
+          section(ctx, "Full-length movies", "/catalogue/videos", { kind: "movie", sort: "-release_date", per_page: 8 }, null, "/search?kind=movie&sort=-release_date"));
       } else if (page === "new") {
         searchPage(ctx, { sort: "newest", ...query }, {}, "New Videos", "/catalogue/videos");
       } else if (page === "search") searchPage(ctx, query, {}, null, "/catalogue/videos");
