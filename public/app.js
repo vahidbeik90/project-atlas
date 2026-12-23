@@ -35,7 +35,7 @@
   };
   const activeCategoryContext = () => {
     const fromQuery = new URLSearchParams(location.search).get("from_category");
-    const fromPath = location.pathname.match(/^\\/category\\/([a-z0-9-]{1,100})\\/?$/i)?.[1];
+    const fromPath = location.pathname.match(/^\/category\/([a-z0-9-]{1,100})\/?$/i)?.[1];
     const value = fromQuery || fromPath;
     return value && /^[a-z0-9-]{1,100}$/i.test(value) ? value.toLowerCase() : null;
   };
