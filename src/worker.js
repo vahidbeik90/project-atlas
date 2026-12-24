@@ -496,8 +496,129 @@ async function videoOutboundAnalytics(db, days = 30) {
   };
 }
 
+
+const TITLE_TRANSLATION_LANGUAGES = new Set(["en","de","es","fr","pt","it","ru","nl","pl","tr","ja","zh","ar","hi","ko"]);
+function detectTitleSourceLanguage(title, hint) {
+  const cleanHint = String(hint || "").toLowerCase().split("-")[0];
+  if (TITLE_TRANSLATION_LANGUAGES.has(cleanHint)) return cleanHint;
+  const text = String(title || "");
+  if (/[ぁ-ゟ゠-ヿ]/u.test(text)) return "ja";
+  if (/[\u4e00-\u9fff]/u.test(text)) return "zh";
+  if (/[\u0600-\u06ff]/u.test(text)) return "ar";
+  if (/[\u0900-\u097f]/u.test(text)) return "hi";
+  if (/[\uac00-\ud7af]/u.test(text)) return "ko";
+  if (/[\u0400-\u04ff]/u.test(text)) return "ru";
+  const lower = text.toLowerCase();
+  const includesAny = words => words.some(word => lower.includes(word));
+  if (/[ğışİı]/u.test(text) || includesAny([" ve "," için "," değil "," çok "])) return "tr";
+  if (/[äöüß]/u.test(text) || includesAny([" der "," die "," das "," und "," mit "," für "," nicht "])) return "de";
+  if (/[ãõ]/u.test(text) || includesAny([" não "," uma "," você "," para "," com "," muito "])) return "pt";
+  if (/[ñ¿¡]/u.test(text) || includesAny([" el "," la "," los "," las "," una "," que "," para "," con "])) return "es";
+  if (/[àâçéèêëîïôùûüÿœ]/iu.test(text) || includesAny([" le "," les "," des "," une "," avec "," pour "," pas "])) return "fr";
+  if (/[àèìòù]/iu.test(text) || includesAny([" il "," lo "," gli "," una "," che "," con "," per "])) return "it";
+  if (includesAny([" het "," een "," van "," voor "," met "," niet "])) return "nl";
+  if (/[ąćęłńóśźż]/iu.test(text) || includesAny([" i "," oraz "," jest "," nie "," dla "])) return "pl";
+  return "en";
+}
+async function hashTitle(text) {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
+  return [...digest].map(byte => byte.toString(16).padStart(2,"0")).join("");
+}
+function protectTitleNames(title, names) {
+  let text = title;
+  const protectedNames = [];
+  const unique = [...new Set((Array.isArray(names) ? names : [])
+    .map(value => cleanOutboundText(value, 120)).filter(value => value.length >= 2))]
+    .sort((a,b) => b.length-a.length).slice(0,12);
+  for (const name of unique) {
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\async function publicApi(request, env, url) {");
+    const token = "ZXQPN" + protectedNames.length + "TOKEN";
+    const next = text.replace(new RegExp(escaped, "giu"), token);
+    if (next !== text) {
+      text = next;
+      protectedNames.push({ token, name });
+    }
+  }
+  return { text, protectedNames };
+}
+async function translateOneSceneTitle(env, item, language) {
+  const id = String(item.id || "").replace(/^pvdb-/, "");
+  if (!/^\\d{1,12}$/.test(id)) return null;
+  const title = cleanOutboundText(item.title, 500);
+  if (!title) return null;
+  const sourceLanguage = detectTitleSourceLanguage(title, item.source_language);
+  if (sourceLanguage === language) return title;
+  const sourceHash = await hashTitle(title);
+  try {
+    const cached = await env.DB?.prepare(`SELECT translated_title FROM scene_title_translations
+      WHERE scene_id=? AND language_code=? AND source_hash=?`).bind(id,language,sourceHash).first();
+    if (cached?.translated_title) return cached.translated_title;
+  } catch {}
+  if (!env.AI || typeof env.AI.run !== "function") return null;
+  const names = [
+    ...(Array.isArray(item.preserve) ? item.preserve : []),
+  ];
+  const protectedTitle = protectTitleNames(title, names);
+  try {
+    const result = await env.AI.run("@cf/meta/m2m100-1.2b", {
+      text: protectedTitle.text,
+      source_lang: sourceLanguage,
+      target_lang: language
+    });
+    let translated = cleanOutboundText(
+      typeof result === "string" ? result : result?.translated_text || result?.translation || "",
+      700
+    );
+    if (!translated) return null;
+    for (const item of protectedTitle.protectedNames) {
+      const tokenPattern = new RegExp(item.token, "i");
+      if (!tokenPattern.test(translated)) return null;
+      translated = translated.replace(tokenPattern, item.name);
+    }
+    if (!translated || translated.length < 2) return null;
+    try {
+      await env.DB?.prepare(`INSERT OR REPLACE INTO scene_title_translations
+        (scene_id,language_code,source_hash,translated_title,created_at)
+        VALUES (?,?,?,?,?)`).bind(id,language,sourceHash,translated,new Date().toISOString()).run();
+    } catch {}
+    return translated;
+  } catch {
+    return null;
+  }
+}
+async function handleTitleTranslations(request, env, url) {
+  if (!sameOrigin(request, url)) return jsonResponse({ error: "Invalid origin" }, 403);
+  let body;
+  try { body = await requestJson(request, 12000); }
+  catch { return jsonResponse({ error: "Invalid title translation request" }, 400); }
+  const language = String(body?.language || "").toLowerCase();
+  if (!TITLE_TRANSLATION_LANGUAGES.has(language)) return jsonResponse({ error: "Unsupported language" }, 400);
+  const items = Array.isArray(body?.items) ? body.items.slice(0,12) : [];
+  const translations = {};
+  for (let i=0;i<items.length;i+=3) {
+    const batch = items.slice(i,i+3);
+    const results = await Promise.all(batch.map(async item => {
+      const id = String(item?.id || "").replace(/^pvdb-/, "");
+      if (!/^\\d{1,12}$/.test(id)) return null;
+      const title = await translateOneSceneTitle(env, {
+        id,
+        title: item.title,
+        source_language: item.source_language,
+        preserve: item.preserve
+      }, language);
+      return title ? [id,title] : null;
+    }));
+    for (const result of results) if (result) translations[result[0]] = result[1];
+  }
+  if (items.length && Object.keys(translations).length === 0 && !env.AI) {
+    return jsonResponse({ error: "Title translation is not enabled for this preview yet." }, 503);
+  }
+  return jsonResponse({ language, translations });
+}
+
 async function publicApi(request, env, url) {
   const path = url.pathname.slice(4);
+  if (path === "/translate-titles" && request.method === "POST") return handleTitleTranslations(request, env, url);
   if (path === "/locale" && request.method === "GET") {
     const country = String(request.cf?.country || request.headers.get("cf-ipcountry") || "XX").toUpperCase();
     const countryLanguage = {
