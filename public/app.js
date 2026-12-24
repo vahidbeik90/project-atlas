@@ -123,11 +123,20 @@
       headers: { "content-type": "application/json" }, body }).catch(() => {});
   }
   function adSlot(placement, ctx) {
-    const slot = h("div", { class: "ad-slot", "aria-label": "Advertisement" });
+    const topBanner = placement === "home_top";
+    const slot = h("div", {
+      class: topBanner ? "ad-slot ad-slot-top ad-slot-empty" : "ad-slot",
+      "aria-label": "Advertisement",
+      "data-placement": placement
+    });
+    const keepTopSpace = () => {
+      if (!topBanner) slot.remove();
+      else { slot.replaceChildren(); slot.classList.add("ad-slot-empty"); }
+    };
     getAds(placement).then(data => {
       if (!current(ctx) || !slot.isConnected) return;
       const ad = (data.ads || []).find(item => item.format === "banner" && item.image_url && item.target_url);
-      if (!ad) { slot.remove(); return; }
+      if (!ad) { keepTopSpace(); return; }
       const image = h("img", { src: ad.image_url, alt: ad.name, loading: "lazy", decoding: "async" });
       const link = h("a", { class: "ad-banner", href: ad.target_url, target: "_blank",
         rel: "sponsored nofollow noopener", "aria-label": `Sponsored: ${ad.name}`,
@@ -140,9 +149,10 @@
         }, { threshold: 0.25 });
         observer.observe(slot);
       } else impression();
-      image.addEventListener("error", () => slot.remove(), { once: true });
+      image.addEventListener("error", keepTopSpace, { once: true });
+      slot.classList.remove("ad-slot-empty");
       slot.replaceChildren(link);
-    }).catch(() => slot.remove());
+    }).catch(keepTopSpace);
     return slot;
   }
   async function showPreRoll(source, scene = null) {
@@ -915,7 +925,7 @@
       const website = h("input", { name: "source_url", type: "url", maxlength: "2048", placeholder: "https://your-company.example" });
       const placement = h("select", { name: "placement", required: true },
         h("option", { value: "" }, "Choose a preferred placement"),
-        h("option", { value: "home_top" }, "Homepage top banner"),
+        h("option", { value: "home_top" }, "Site-wide top banner under the header"),
         h("option", { value: "feed_inline" }, "Between video cards"),
         h("option", { value: "detail_sidebar" }, "Video detail sidebar"),
         h("option", { value: "detail_related" }, "Above related videos"),
@@ -1038,6 +1048,7 @@
       restore().catch(() => { pendingScrollRestoreY = null; });
     };
     root.replaceChildren(ctx.view);
+    ctx.view.append(adSlot("home_top", ctx));
     document.getElementById("sug").replaceChildren();
     document.title = "Pornigo";
     window.scrollTo(0, 0);
@@ -1058,7 +1069,6 @@
               h("a", { href: "/performers" }, tr("performers"))
             )
           ),
-          adSlot("home_top", ctx),
           section(ctx, tr("recentTitle"), "/catalogue/videos", { sort: "newest", per_page: 8 }, null, "/new"),
           section(ctx, tr("trendingTitle"), "/videos/trending", { period:"7d", per_page:8 }, null, "/trending"),
           section(ctx, tr("mostClickedTitle"), "/videos/most-clicked", { per_page:8 }, (data, el) => { if (!(data.results || []).length) el.remove(); }, "/most-clicked"),
@@ -1070,16 +1080,6 @@
         await renderDiscoveryPage(ctx, tr("mostClickedTitle"), "/videos/most-clicked", tr("mostClickedCopy"), tr("noClicks"));
       } else if (page === "saved") {
         renderSavedPage(ctx);
-      } else if (page === "random") {
-        const data = await api("/videos/random", {}, ctx.signal);
-        if (!current(ctx)) return;
-        const item = data.results?.[0];
-        if (!item) throw new Error("No random video is available right now.");
-        const id = String(item.id || "").replace(/^pvdb-/, "");
-        if (!/^\d{1,12}$/.test(id)) throw new Error("The random video returned an invalid ID.");
-        const target = "/video/" + id + "-" + slug(item.title);
-        history.replaceState({ ...(history.state || {}), pornigoRoute:true, scrollY:0 }, "", target);
-        await videoPage(ctx, id + "-" + slug(item.title), {});
       } else if (page === "new") {
         searchPage(ctx, { sort: "newest", ...query }, {}, "New Videos", "/catalogue/videos");
       } else if (page === "search") searchPage(ctx, query, {}, null, "/catalogue/videos");
