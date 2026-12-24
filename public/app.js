@@ -617,7 +617,7 @@
     }
     const email = config[page.contactKey] || "";
     const contactBody = key === "removal"
-      ? "Pornigo page URL: " + (query.video && /^\\d{1,12}$/.test(String(query.video)) ? location.origin + "/video/" + query.video : "[paste the Pornigo page URL]") + "\nOriginal source URL: [paste the original source URL]\nReason for request: [explain the issue]\n"
+      ? "Pornigo page URL: " + (query.video && /^[0-9]{1,12}$/.test(String(query.video)) ? location.origin + "/video/" + query.video : "[paste the Pornigo page URL]") + "\nOriginal source URL: [paste the original source URL]\nReason for request: [explain the issue]\n"
       : key === "advertise"
         ? "Brand or business: [name]\nProduct or service category: [category]\nPreferred placement: [placement]\nTarget countries: [countries]\nCampaign dates: [dates]\nCreative or landing-page URL: [URL]\n"
         : "Please describe your enquiry.\n";
