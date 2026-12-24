@@ -520,7 +520,6 @@ assert.ok(publicHtmlSource.includes('position:relative;top:auto;z-index:5'), "th
 assert.ok(publicHtmlSource.includes('aria-label="Explore the catalogue"'), "catalogue navigation should remain reachable in the footer");
 assert.ok(appSource.includes('ctx.view.append(adSlot("home_top", ctx));'), "the top banner slot must be injected globally, including video details");
 assert.ok(appSource.includes('ad-slot ad-slot-top ad-slot-empty'), "the global banner position must remain reserved when no campaign is active");
-assert.ok(adminHtmlSource.includes("Site-wide top banner under header"), "admin campaign placement must describe the global top banner accurately");
 
 assert.ok(publicHtmlSource.includes('class="gate-card"') && publicHtmlSource.includes("I am under 18"), "the age gate should use the redesigned two-choice layout");
 assert.ok(appSource.includes('const destination = "/video/" + String(item.id)'), "discovery cards must open the Pornigo scene detail page first");
@@ -534,6 +533,7 @@ assert.ok(appSource.includes("ad.skip_after_seconds"), "pre-roll skip timing mus
 assert.ok(appSource.includes("location.assign(source)"), "the original source must open in the same tab after the pre-roll gate");
 const { readFile: readAdminFile } = await import("node:fs/promises");
 const adminHtmlSource = await readAdminFile(new URL("../public/admin.html", import.meta.url), "utf8");
+assert.ok(adminHtmlSource.includes("Site-wide top banner under header"), "admin campaign placement must describe the global top banner accurately");
 assert.ok(publicHtmlSource.includes('href="/advertise">Advertise with Us'));
 assert.ok(publicHtmlSource.includes('href="/impressum">Impressum'));
 assert.ok(appSource.includes("function videoFeedbackPanel(videoId)"), "video detail pages must expose private accuracy feedback");
