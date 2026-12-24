@@ -445,7 +445,8 @@ assert.ok(adminHtmlSource.includes("Ad operations") && adminJsSource.includes("/
 assert.ok(appSource.includes("per_page: 9"), "each compact related-video section should request no more than nine cards");
 assert.ok(appSource.includes('class: "related-section"') && appSource.includes('"View more"'), "related videos should use compact sections with a separate full-list link");
 assert.ok(!appSource.includes('class: "load-more"'), "video details must not expand into an unlimited related-video feed");
-assert.ok(appSource.includes('if (!thumbnail || (!watchUrl && !approvedOfficial)) return null;'), "scenes without a validated source cover must be excluded");
+const providerSource = await readFile(new URL("../src/perverzija.js", import.meta.url), "utf8");
+assert.ok(providerSource.includes('if (!thumbnail || (!watchUrl && !approvedOfficial)) return null;'), "scenes without a validated source cover must be excluded");
 assert.ok(!appSource.includes('"Apply"'), "filters must not require a separate Apply button");
 assert.ok(appSource.includes("ctx.restoreScroll?.()"), "category results and detail pages must restore scroll after content is rebuilt");
 assert.ok(appSource.includes('"/catalogue/categories/" + arg + "/videos"') && appSource.includes('"/catalogue/tags/" + arg + "/videos"'), "category and tag pages must have dedicated endpoints");
