@@ -547,7 +547,7 @@ function protectTitleNames(title, names) {
 }
 async function translateOneSceneTitle(env, item, language) {
   const id = String(item.id || "").replace(/^pvdb-/, "");
-  if (!/^\\d{1,12}$/.test(id)) return null;
+  if (!/^\d{1,12}$/.test(id)) return null;
   const title = cleanOutboundText(item.title, 500);
   if (!title) return null;
   const sourceLanguage = detectTitleSourceLanguage(title, item.source_language);
@@ -603,7 +603,7 @@ async function handleTitleTranslations(request, env, url) {
     const batch = items.slice(i,i+3);
     const results = await Promise.all(batch.map(async item => {
       const id = String(item?.id || "").replace(/^pvdb-/, "");
-      if (!/^\\d{1,12}$/.test(id)) return null;
+      if (!/^\d{1,12}$/.test(id)) return null;
       const title = await translateOneSceneTitle(env, {
         id,
         title: item.title,
