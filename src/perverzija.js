@@ -346,7 +346,8 @@ async function listSceneBatch(path, input = new URLSearchParams(), { tagSlug = n
   if (invalid) return { status: 400, body: { error: invalid } };
 
   const page = Number(input.get("page") || 1);
-  const pageSize = 36;
+  const requestedPageSize = Number(input.get("per_page") || 36);
+  const pageSize = Math.min(36, Math.max(1, requestedPageSize));
   const startIndex = (page - 1) * pageSize;
   const endIndex = page * pageSize;
   const minDuration = Number(input.get("min_duration_seconds") || input.get("min_duration") || 0);

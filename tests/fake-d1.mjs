@@ -6,6 +6,8 @@ export class FakeD1 {
     this.locks = new Map();
     this.adCreatives = new Map();
     this.adEvents = [];
+    this.feedback = [];
+    this.feedbackRateLimits = new Map();
   }
   prepare(sql) { return new FakeStatement(this, sql); }
   async batch(statements) {
@@ -15,6 +17,53 @@ export class FakeD1 {
   }
   async execute(sql, values, mode) {
     const q = sql.replace(/\s+/g, " ").trim();
+    if (/DELETE FROM feedback_rate_limits/i.test(q)) {
+      let changes = 0;
+      for (const [key, row] of this.feedbackRateLimits) {
+        if (row.window_started_at < values[0]) { this.feedbackRateLimits.delete(key); changes++; }
+      }
+      return { meta: { changes } };
+    }
+    if (/INSERT INTO feedback_rate_limits/i.test(q)) {
+      const [ip_hash, now, windowStart, windowStart2] = values;
+      const previous = this.feedbackRateLimits.get(ip_hash);
+      const reset = previous && previous.window_started_at >= windowStart;
+      this.feedbackRateLimits.set(ip_hash, {
+        ip_hash,
+        submissions: reset ? previous.submissions + 1 : 1,
+        window_started_at: reset ? previous.window_started_at : now
+      });
+      return { meta: { changes: 1 } };
+    }
+    if (/SELECT submissions FROM feedback_rate_limits/i.test(q)) {
+      const row = this.feedbackRateLimits.get(values[0]);
+      return row ? { submissions: row.submissions } : null;
+    }
+    if (/INSERT INTO listing_feedback/i.test(q)) {
+      const [id,video_id,listing_url,source_url,feedback_type,vote,reason,details,reporter_name,reporter_email,country_code,created_at,updated_at] = values;
+      this.feedback.push({ id,video_id,listing_url,source_url,feedback_type,vote,reason,details,reporter_name,reporter_email,country_code,status:"new",admin_note:"",created_at,updated_at });
+      return { meta: { changes: 1 } };
+    }
+    if (/SELECT \* FROM listing_feedback WHERE status=/i.test(q)) {
+      return { results: this.feedback.filter(row => row.status === values[0]).sort((a,b) => b.created_at.localeCompare(a.created_at)).slice(0, Number(values[1] || 50)) };
+    }
+    if (/SELECT \* FROM listing_feedback ORDER BY created_at DESC LIMIT/i.test(q)) {
+      return { results: [...this.feedback].sort((a,b) => b.created_at.localeCompare(a.created_at)).slice(0, Number(values[0] || 50)) };
+    }
+    if (/UPDATE listing_feedback SET status=/i.test(q)) {
+      const [status,admin_note,updated_at,id] = values;
+      const row = this.feedback.find(item => item.id === id);
+      if (row) { row.status = status; row.admin_note = admin_note; row.updated_at = updated_at; }
+      return { meta: { changes: row ? 1 : 0 } };
+    }
+    if (/DELETE FROM listing_feedback WHERE status IN/i.test(q)) {
+      let changes = 0;
+      for (let i=this.feedback.length-1;i>=0;i--) {
+        const row = this.feedback[i];
+        if (["resolved","rejected"].includes(row.status) && row.updated_at < values[0]) { this.feedback.splice(i,1); changes++; }
+      }
+      return { meta: { changes } };
+    }
     if (q.includes("SELECT * FROM ad_creatives WHERE placement=? AND enabled=1")) {
       const results = [...this.adCreatives.values()].filter(row => row.placement === values[0] && row.enabled === 1)
         .sort((a,b) => b.updated_at.localeCompare(a.updated_at)).slice(0,20);

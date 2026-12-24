@@ -3,7 +3,7 @@ import { AD_PLACEMENTS, listPublicAds, listAdminAds, saveAdCreative, recordAdEve
 import { listScenes as listPerverzijaScenes, listTaxonomy as listPerverzijaTaxonomy, getPerformer as getPerverzijaPerformer, getScene as getPerverzijaScene, listTagScenes as listPerverzijaTagScenes } from "./perverzija.js";
 
 const CSP = `default-src 'self'; img-src 'self' data: https:; media-src 'self' https:; frame-src 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`;
-const PAGE = /^\/(?:$|(?:search|new|categories|tags|performers|studios|stores|terms|privacy|removal)$|(?:category|tag|performer|studio)\/[a-z0-9-]+|video\/\d{1,12}-[a-z0-9-]+)$/;
+const PAGE = /^\/(?:$|(?:search|new|categories|tags|performers|studios|stores|terms|privacy|removal|advertise|impressum)$|(?:category|tag|performer|studio)\/[a-z0-9-]+|video\/\d{1,12}-[a-z0-9-]+)$/;
 const ADMIN_COOKIE = "__Host-pornigo-admin";
 const ADMIN_TTL_SECONDS = 8 * 60 * 60;
 const esc = value => String(value).replace(/[&<>"']/g, char => `&#${char.charCodeAt(0)};`);
@@ -74,14 +74,16 @@ async function requestJson(request, maxBytes = 2048) {
   if (new TextEncoder().encode(text).length > maxBytes) throw new Error("Request is too large");
   return JSON.parse(text || "{}");
 }
-async function hashIp(value) {
-  return base64Url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value || "unknown")));
+async function hashIp(value, secret) {
+  return base64Url(await hmac(secret, value || "unknown"));
 }
-async function checkLoginRateLimit(db, ip) {
+async function checkLoginRateLimit(db, ip, secret) {
   if (!db) return true;
   const now = new Date().toISOString();
   const windowStart = new Date(Date.now() - 15 * 60 * 1000).toISOString();
-  const key = await hashIp(ip);
+  const retentionCutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  await db.prepare("DELETE FROM admin_login_attempts WHERE window_started_at < ?").bind(retentionCutoff).run();
+  const key = await hashIp(ip, secret);
   await db.prepare(`INSERT INTO admin_login_attempts (ip_hash, attempts, window_started_at) VALUES (?,1,?)
     ON CONFLICT(ip_hash) DO UPDATE SET
       attempts=CASE WHEN admin_login_attempts.window_started_at < ? THEN 1 ELSE admin_login_attempts.attempts+1 END,
@@ -98,15 +100,122 @@ async function login(request, env, url) {
   let body;
   try { body = await requestJson(request); } catch { return jsonResponse({ error: "Invalid request" }, 400); }
   const ip = request.headers.get("cf-connecting-ip") || "unknown";
-  if (!await checkLoginRateLimit(env.DB, ip)) return jsonResponse({ error: "Too many login attempts. Try again later." }, 429);
+  if (!await checkLoginRateLimit(env.DB, ip, env.ADMIN_SESSION_SECRET)) return jsonResponse({ error: "Too many login attempts. Try again later." }, 429);
   if (!constantTimeEqual(body.password, env.ADMIN_PASSWORD)) return jsonResponse({ error: "Incorrect password" }, 401);
-  if (env.DB) await env.DB.prepare("DELETE FROM admin_login_attempts WHERE ip_hash=?").bind(await hashIp(ip)).run();
+  if (env.DB) await env.DB.prepare("DELETE FROM admin_login_attempts WHERE ip_hash=?").bind(await hashIp(ip, env.ADMIN_SESSION_SECRET)).run();
   const token = await createSession(env.ADMIN_SESSION_SECRET);
   return jsonResponse({ authenticated: true }, 200, { "set-cookie": `${ADMIN_COOKIE}=${token}; Path=/; Max-Age=${ADMIN_TTL_SECONDS}; Secure; HttpOnly; SameSite=Strict` });
 }
 async function logout(request, url) {
   if (!sameOrigin(request, url)) return jsonResponse({ error: "Invalid origin" }, 403);
   return jsonResponse({ authenticated: false }, 200, { "set-cookie": `${ADMIN_COOKIE}=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Strict` });
+}
+
+const FEEDBACK_VOTE_VALUES = ["accurate", "inaccurate"];
+const FEEDBACK_CORRECTION_REASONS = ["wrong_title", "wrong_cover", "wrong_performer", "wrong_category", "broken_source", "duplicate", "other"];
+const FEEDBACK_SAFETY_REASONS = ["illegal_content", "underage", "nonconsensual", "exploitation", "copyright", "privacy", "wrong_source", "other"];
+const FEEDBACK_STATUSES = ["new", "reviewing", "resolved", "rejected"];
+const cleanText = (value, max) => typeof value === "string" ? value.trim().slice(0, max) : "";
+
+async function submitListingFeedback(request, env, url) {
+  if (!sameOrigin(request, url)) return jsonResponse({ error: "Invalid origin" }, 403);
+  if (!env.DB) return jsonResponse({ error: "Feedback storage is not configured." }, 503);
+  const rateSecret = env.FEEDBACK_RATE_SECRET || env.ADMIN_SESSION_SECRET;
+  if (!rateSecret || rateSecret.length < 32) return jsonResponse({ error: "Feedback protection is not configured. Set FEEDBACK_RATE_SECRET to a random secret of at least 32 characters." }, 503);
+  let body;
+  try { body = await requestJson(request, 4096); }
+  catch { return jsonResponse({ error: "Invalid feedback request. Check the form and try again." }, 400); }
+
+  const feedbackType = String(body.feedback_type || "");
+  if (!["vote", "correction", "safety", "privacy", "advertiser"].includes(feedbackType)) return jsonResponse({ error: "Choose a valid feedback type." }, 400);
+  const videoId = cleanText(body.video_id, 12);
+  if (videoId && !/^\d{1,12}$/.test(videoId)) return jsonResponse({ error: "Invalid video identifier." }, 400);
+  const listingUrl = cleanText(body.listing_url, 2048);
+  const sourceUrl = cleanText(body.source_url, 2048);
+  if (sourceUrl) {
+    try {
+      const parsed = new URL(sourceUrl);
+      if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.port) throw new Error();
+    } catch { return jsonResponse({ error: "The original source URL must be a valid HTTPS address." }, 400); }
+  }
+  if (listingUrl) {
+    try {
+      const parsed = new URL(listingUrl, url.origin);
+      if (parsed.origin !== url.origin || !/^\/video\/\d{1,12}(?:-[a-z0-9-]+)?\/?$/i.test(parsed.pathname)) throw new Error();
+    } catch { return jsonResponse({ error: "Enter the exact Pornigo video page URL." }, 400); }
+  }
+
+  let vote = null, reason = null, details = "", reporterName = "", reporterEmail = "";
+  if (feedbackType === "vote") {
+    vote = String(body.vote || "");
+    if (!FEEDBACK_VOTE_VALUES.includes(vote)) return jsonResponse({ error: "Choose whether this listing is accurate." }, 400);
+    if (!videoId) return jsonResponse({ error: "A video identifier is required for this feedback." }, 400);
+  } else if (feedbackType === "correction") {
+    vote = "inaccurate";
+    reason = String(body.reason || "");
+    if (!FEEDBACK_CORRECTION_REASONS.includes(reason)) return jsonResponse({ error: "Choose what needs correcting." }, 400);
+    if (!videoId) return jsonResponse({ error: "A video identifier is required for this correction." }, 400);
+    details = cleanText(body.details, 500);
+    if (reason === "other" && details.length < 8) return jsonResponse({ error: "Please add a short explanation for this correction." }, 400);
+  } else if (feedbackType === "safety") {
+    reason = String(body.reason || "");
+    if (!FEEDBACK_SAFETY_REASONS.includes(reason)) return jsonResponse({ error: "Choose a report category." }, 400);
+    if (!listingUrl) return jsonResponse({ error: "Provide the exact Pornigo video page URL being reported." }, 400);
+    details = cleanText(body.details, 1000);
+    if (details.length < 20) return jsonResponse({ error: "Please explain the report in at least 20 characters." }, 400);
+    reporterName = cleanText(body.reporter_name, 100);
+    reporterEmail = cleanText(body.reporter_email, 254).toLowerCase();
+    if (reason !== "underage") {
+      if (!reporterName || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reporterEmail)) {
+        return jsonResponse({ error: "Please provide your name and a valid email address so the report can be assessed." }, 400);
+      }
+    } else if (reporterEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reporterEmail)) {
+      return jsonResponse({ error: "Enter a valid email address or leave it blank for this safety report." }, 400);
+    }
+    if (body.good_faith !== true) return jsonResponse({ error: "Please confirm the good-faith statement before submitting." }, 400);
+  } else if (feedbackType === "privacy") {
+    reason = String(body.reason || "");
+    if (!["access","rectification","erasure","restriction","portability","objection","other"].includes(reason)) return jsonResponse({ error: "Choose a privacy request type." }, 400);
+    details = cleanText(body.details, 1000);
+    reporterName = cleanText(body.reporter_name, 100);
+    reporterEmail = cleanText(body.reporter_email, 254).toLowerCase();
+    if (details.length < 20 || !reporterName || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reporterEmail)) {
+      return jsonResponse({ error: "Provide your name, a valid contact email and a short explanation of your privacy request." }, 400);
+    }
+  } else if (feedbackType === "advertiser") {
+    reason = "campaign_enquiry";
+    details = cleanText(body.details, 1500);
+    reporterName = cleanText(body.reporter_name, 100);
+    reporterEmail = cleanText(body.reporter_email, 254).toLowerCase();
+    if (details.length < 20 || !reporterName || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reporterEmail)) {
+      return jsonResponse({ error: "Provide your contact name, a valid business email and campaign details." }, 400);
+    }
+  }
+
+  const ip = request.headers.get("cf-connecting-ip") || "unknown";
+  const ipHash = await hashIp(ip, rateSecret);
+  const now = new Date().toISOString();
+  const windowStart = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  try {
+    await env.DB.prepare("DELETE FROM feedback_rate_limits WHERE window_started_at < ?").bind(windowStart).run();
+    await env.DB.prepare(`INSERT INTO feedback_rate_limits (ip_hash, submissions, window_started_at) VALUES (?,1,?)
+      ON CONFLICT(ip_hash) DO UPDATE SET
+        submissions=CASE WHEN feedback_rate_limits.window_started_at < ? THEN 1 ELSE feedback_rate_limits.submissions+1 END,
+        window_started_at=CASE WHEN feedback_rate_limits.window_started_at < ? THEN excluded.window_started_at ELSE feedback_rate_limits.window_started_at END`)
+      .bind(ipHash, now, windowStart, windowStart).run();
+    const limitRow = await env.DB.prepare("SELECT submissions FROM feedback_rate_limits WHERE ip_hash=?").bind(ipHash).first();
+    if (Number(limitRow?.submissions || 0) > 8) return jsonResponse({ error: "You have reached the daily feedback limit. Please try again tomorrow." }, 429);
+    const id = crypto.randomUUID();
+    const rawCountry = request.cf?.country || request.headers.get("cf-ipcountry") || "XX";
+    const country = /^[A-Z]{2}$/.test(String(rawCountry).toUpperCase()) ? String(rawCountry).toUpperCase() : "XX";
+    await env.DB.prepare(`INSERT INTO listing_feedback
+      (id,video_id,listing_url,source_url,feedback_type,vote,reason,details,reporter_name,reporter_email,country_code,status,admin_note,created_at,updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,'new','',?,?)`)
+      .bind(id, videoId || null, listingUrl, sourceUrl, feedbackType, vote, reason, details, reporterName, reporterEmail, country, now, now).run();
+    return jsonResponse({ submitted: true, reference: id }, 201);
+  } catch (error) {
+    return jsonResponse({ error: error.message || "Feedback could not be saved. Please try again." }, 503);
+  }
 }
 
 async function adminApi(request, env, url, ctx) {
@@ -126,6 +235,33 @@ async function adminApi(request, env, url, ctx) {
     catch { return jsonResponse({ error: "Invalid advertising campaign request" }, 400); }
     try { return jsonResponse({ saved: await saveAdCreative(env.DB, body) }); }
     catch (error) { return jsonResponse({ error: error.message || "Campaign could not be saved." }, 400); }
+  }
+  if (request.method === "GET" && path === "/api/admin/feedback") {
+    const status = url.searchParams.get("status") || "all";
+    if (status !== "all" && !FEEDBACK_STATUSES.includes(status)) return jsonResponse({ error: "Invalid feedback status" }, 400);
+    const limit = Math.min(100, Math.max(1, Number(url.searchParams.get("limit") || 50)));
+    try {
+      const result = status === "all"
+        ? await env.DB.prepare("SELECT * FROM listing_feedback ORDER BY created_at DESC LIMIT ?").bind(limit).all()
+        : await env.DB.prepare("SELECT * FROM listing_feedback WHERE status=? ORDER BY created_at DESC LIMIT ?").bind(status, limit).all();
+      return jsonResponse({ feedback: result.results || [] });
+    } catch { return jsonResponse({ error: "Feedback tables are not installed yet. Apply migration 0003_feedback.sql to this D1 database." }, 503); }
+  }
+  if (request.method === "POST" && path === "/api/admin/feedback/update") {
+    if (!sameOrigin(request, url)) return jsonResponse({ error: "Invalid origin" }, 403);
+    let body;
+    try { body = await requestJson(request, 4096); }
+    catch { return jsonResponse({ error: "Invalid feedback update." }, 400); }
+    const id = cleanText(body.id, 64);
+    const status = String(body.status || "");
+    const adminNote = cleanText(body.admin_note, 1000);
+    if (!id || !FEEDBACK_STATUSES.includes(status)) return jsonResponse({ error: "Choose a valid report and status." }, 400);
+    try {
+      const result = await env.DB.prepare("UPDATE listing_feedback SET status=?, admin_note=?, updated_at=? WHERE id=?")
+        .bind(status, adminNote, new Date().toISOString(), id).run();
+      if (!Number(result.meta?.changes || 0)) return jsonResponse({ error: "Feedback record not found." }, 404);
+      return jsonResponse({ updated: true });
+    } catch { return jsonResponse({ error: "Feedback could not be updated." }, 503); }
   }
   if (request.method === "GET" && path === "/api/admin/status") return jsonResponse(await catalogueStats(env.DB));
   if (request.method === "GET" && path === "/api/admin/logs") {
@@ -153,13 +289,35 @@ async function page(url, env, origin) {
 
   const pageNumber = Number(url.searchParams.get("page"));
   if (Number.isSafeInteger(pageNumber) && pageNumber > 1) canonicalPath += `?page=${pageNumber}`;
-  const noIndex = status !== 200 || ["search", "removal", "privacy", "terms"].includes(kind);
-  const head = `<title>${esc(title)}</title><meta name="description" content="${esc(description)}"><link rel="canonical" href="${esc(origin + canonicalPath)}"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(description)}"><meta property="og:url" content="${esc(origin + canonicalPath)}">${image ? `<meta property="og:image" content="${esc(image)}">` : ""}${noIndex ? '<meta name="robots" content="noindex,nofollow">' : ""}`;
+  const pageMeta = {
+    terms: ["Terms of Use | Pornigo", "Terms for the Pornigo adults-only discovery catalogue."],
+    privacy: ["Privacy | Pornigo", "Pre-launch information about privacy and data handling on Pornigo."],
+    removal: ["Content Removal | Pornigo", "How to report a Pornigo listing for review or removal."],
+    advertise: ["Advertise with Pornigo", "Advertising placements, creative formats and campaign enquiries for Pornigo."],
+    impressum: ["Impressum | Pornigo", "Provider identification and legal contact information for Pornigo."]
+  };
+  if (pageMeta[kind]) { title = pageMeta[kind][0]; description = pageMeta[kind][1]; }
+  const noIndex = status !== 200 || ["search", "removal", "privacy", "terms", "impressum"].includes(kind);
+  const head = `<title>${esc(title)}</title><meta name="description" content="${esc(description)}"><link rel="canonical" href="${esc(origin + canonicalPath)}"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(description)}"><meta property="og:url" content="${esc(origin + canonicalPath)}">${image ? `<meta property="og:image" content="${esc(image)}">` : ""}`;
   const htmlResponse = await asset(env, origin, "/");
   const html = await htmlResponse.text();
-  const configuredEmail = typeof env.CONTACT_EMAIL === "string" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(env.CONTACT_EMAIL) ? env.CONTACT_EMAIL : "";
-  const bootScript = `<script>window.__PORNIGO_BOOTSTRAP__=${safeJson(bootstrap)};window.__PORNIGO_CONFIG__=${safeJson({ contactEmail: configuredEmail })};</script>`;
-  const output = html.replace("<!--head-->", head).replace("<!--boot-->", bootScript);
+  const publicEmail = value => typeof value === "string" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim()) ? value.trim() : "";
+  const configuredEmail = publicEmail(env.CONTACT_EMAIL);
+  const publicText = value => typeof value === "string" ? value.trim().replace(/[\\r\\n\\t]/g, " ").slice(0, 300) : "";
+  const contactConfig = {
+    contactEmail: configuredEmail,
+    privacyEmail: publicEmail(env.PRIVACY_EMAIL) || configuredEmail,
+    removalEmail: publicEmail(env.REMOVAL_EMAIL) || configuredEmail,
+    advertiseEmail: publicEmail(env.ADVERTISE_EMAIL) || configuredEmail,
+    operatorName: publicText(env.LEGAL_OPERATOR_NAME),
+    operatorAddress: publicText(env.LEGAL_OPERATOR_ADDRESS),
+    operatorEmail: publicEmail(env.LEGAL_CONTACT_EMAIL) || configuredEmail,
+    operatorPhone: publicText(env.LEGAL_OPERATOR_PHONE)
+  };
+  const bootScript = `<script>window.__PORNIGO_BOOTSTRAP__=${safeJson(bootstrap)};window.__PORNIGO_CONFIG__=${safeJson(contactConfig)};</script>`;
+  const robotsMeta = noIndex ? '<meta name="robots" content="noindex,nofollow">' : '<meta name="robots" content="index,follow">';
+  const output = html.replace('<meta name="robots" content="index,follow">', robotsMeta)
+    .replace("<!--head-->", head).replace("<!--boot-->", bootScript);
   return new Response(output, { status, headers: htmlHeaders() });
 }
 
@@ -167,12 +325,13 @@ function xmlResponse(xml) {
   return new Response(xml, { headers: { "content-type": "application/xml; charset=utf-8", "cache-control": "public, max-age=900", "x-content-type-options": "nosniff" } });
 }
 async function sitemap(url) {
-  const paths = ["/", "/new", "/search", "/categories", "/tags", "/performers", "/studios"];
+  const paths = ["/", "/new", "/search", "/categories", "/tags", "/performers", "/studios", "/advertise", "/impressum"];
   const body = paths.map(path => `<url><loc>${esc(url.origin + path)}</loc></url>`).join("");
   return xmlResponse(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${body}</urlset>`);
 }
 async function publicApi(request, env, url) {
   const path = url.pathname.slice(4);
+  if (path === "/feedback" && request.method === "POST") return submitListingFeedback(request, env, url);
   if (path === "/ad-events" && request.method === "POST") {
     if (!sameOrigin(request, url)) return jsonResponse({ error: "Invalid origin" }, 403);
     let body;
@@ -253,4 +412,24 @@ export default {
     headers.set("content-security-policy", CSP);
     return new Response(response.body, { status: response.status, headers });
   },
+  async scheduled(_controller, env) {
+    if (!env.DB) return;
+    const now = Date.now();
+    const adEventsCutoff = new Date(now - 365 * 24 * 60 * 60 * 1000).toISOString();
+    const loginHashesCutoff = new Date(now - 24 * 60 * 60 * 1000).toISOString();
+    await Promise.all([
+      env.DB.prepare("DELETE FROM ad_events WHERE created_at < ?").bind(adEventsCutoff).run(),
+      env.DB.prepare("DELETE FROM admin_login_attempts WHERE window_started_at < ?").bind(loginHashesCutoff).run()
+    ]);
+    // Feedback tables are introduced by migration 0003. Keep the existing
+    // worker cron safe while a database environment is awaiting that migration.
+    try {
+      await Promise.all([
+        env.DB.prepare("DELETE FROM feedback_rate_limits WHERE window_started_at < ?").bind(loginHashesCutoff).run(),
+        env.DB.prepare("DELETE FROM listing_feedback WHERE status IN ('resolved','rejected') AND updated_at < ?").bind(adEventsCutoff).run()
+      ]);
+    } catch (error) {
+      console.error("Feedback retention cleanup is waiting for migration 0003:", error);
+    }
+  }
 };

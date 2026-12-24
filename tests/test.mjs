@@ -193,6 +193,9 @@ assert.equal(filledPageOne.body.results.length, 36, "first catalogue page must b
 assert.equal(filledPageTwo.body.results.length, 36, "second catalogue page must be filled to 36 valid scenes");
 assert.equal(filledPageTwo.body.results[0].external_id, "1800036", "second page must continue directly after the first page without gaps");
 assert.equal(new Set([...filledPageOne.body.results, ...filledPageTwo.body.results].map(item => item.external_id)).size, 72, "adjacent catalogue pages must not repeat scenes");
+const homepageSizedPage = await listPerverzijaScenes(new URLSearchParams("page=1&per_page=8"));
+assert.equal(homepageSizedPage.body.results.length, 8, "catalogue API must honor small homepage section sizes");
+assert.equal(homepageSizedPage.body.per_page, 8, "the response must report the requested page size");
 const durationFiltered = await listPerverzijaScenes(new URLSearchParams("min_duration=1800&sort=duration"));
 assert.deepEqual(durationFiltered.body.results.map(item => item.duration_seconds), [1800, 2700], "minimum duration must be enforced against normalized scene duration");
 assert.equal(new URL(perverzijaRequest).searchParams.get("min_duration"), "1800", "duration filters must also be sent to the source API");
@@ -228,7 +231,7 @@ const apiCases = [
   ["/api/search?query=a&page=2", 200], ["/api/search?page=0", 400], ["/api/search?evil=1", 400],
   ["/api/search?constructor=1", 400], ["/api/videos/trending?page=51", 200], ["/api/search?page=10001", 400], ["/api/videos/removed?since=2026-12-01", 404],
   ["/api/videos/1/status", 404], ["/api/videos/1/embed", 404], ["/api/suggest?q=a", 400], ["/api/nope", 404], ["/api/videos/404", 404],
-  ["/api/videos/429", 404], ["/api/videos/500", 404], ["/api/scene/1611928", 200], ["/api/catalogue/categories/anal/videos?page=1", 200], ["/api/catalogue/tags/anal/videos?page=1", 200], ["/video/1611928-studio-performer-scene", 200], ["/video/404", 404], ["/nothing", 404],
+  ["/api/videos/429", 404], ["/api/videos/500", 404], ["/api/scene/1611928", 200], ["/api/catalogue/categories/anal/videos?page=1", 200], ["/api/catalogue/tags/anal/videos?page=1", 200], ["/video/1611928-studio-performer-scene", 200], ["/video/404", 404], ["/advertise", 200], ["/impressum", 200], ["/nothing", 404],
   ["/sitemap.xml", 200], ["/robots.txt", 200]
 ];
 const get = path => worker.fetch(new Request(`https://x.dev${path}`), assetEnv);
@@ -252,6 +255,15 @@ const reportConfig = await (await worker.fetch(new Request("https://x.dev/terms"
 assert.ok(reportConfig.includes('"contactEmail":"reports@example.com"'), "configured report email should be injected server-side");
 const invalidReportConfig = await (await worker.fetch(new Request("https://x.dev/terms"), { ...assetEnv, CONTACT_EMAIL: "bad\r\nvalue" })).text();
 assert.ok(invalidReportConfig.includes('"contactEmail":""'), "invalid report email must not be exposed to the client");
+const roleContactConfig = await (await worker.fetch(new Request("https://x.dev/advertise"), {
+  ...assetEnv, CONTACT_EMAIL: "hello@example.com", PRIVACY_EMAIL: "privacy@example.com",
+  REMOVAL_EMAIL: "removal@example.com", ADVERTISE_EMAIL: "advertise@example.com"
+})).text();
+assert.ok(roleContactConfig.includes('"privacyEmail":"privacy@example.com"'));
+assert.ok(roleContactConfig.includes('"removalEmail":"removal@example.com"'));
+assert.ok(roleContactConfig.includes('"advertiseEmail":"advertise@example.com"'));
+assert.ok(roleContactConfig.includes('rel="canonical" href="https://x.dev/advertise"'));
+assert.ok((await (await get("/sitemap.xml")).text()).includes("https://x.dev/advertise"));
 
 // Performer profile images are restricted to provider hosts, not arbitrary HTTPS origins.
 const profile = await adultembed("/performers/test", new URLSearchParams(), "https://pornigo.example");
@@ -278,6 +290,58 @@ const tamperedSession = await worker.fetch(new Request("https://x.dev/api/admin/
   headers: { cookie: `${sessionCookie.split(";")[0]}tampered` }
 }), { ...assetEnv, DB: fakeDb, ADMIN_SESSION_SECRET: "x".repeat(40) });
 assert.equal(tamperedSession.status, 401, "tampered admin cookies must be rejected");
+
+// Private listing feedback and content-report submission must be same-origin,
+// rate-limited, validated, stored in D1 and visible only to an authenticated admin.
+const feedbackDb = new FakeD1();
+const feedbackEnv = { ...assetEnv, DB: feedbackDb, ADMIN_SESSION_SECRET: "x".repeat(40) };
+const wrongFeedbackOrigin = await worker.fetch(new Request("https://x.dev/api/feedback", {
+  method: "POST", headers: { origin: "https://evil.dev", "content-type": "application/json" },
+  body: JSON.stringify({ video_id: "1611928", feedback_type: "vote", vote: "accurate" })
+}), feedbackEnv);
+assert.equal(wrongFeedbackOrigin.status, 403, "public feedback must reject cross-origin submissions");
+const feedbackVote = await worker.fetch(new Request("https://x.dev/api/feedback", {
+  method: "POST", headers: { origin: "https://x.dev", "cf-connecting-ip": "203.0.113.10", "content-type": "application/json" },
+  body: JSON.stringify({ video_id: "1611928", feedback_type: "vote", vote: "accurate" })
+}), feedbackEnv);
+assert.equal(feedbackVote.status, 201, "accurate/inaccurate votes should be accepted");
+const feedbackVoteBody = await feedbackVote.json();
+assert.ok(feedbackVoteBody.reference);
+assert.equal(feedbackDb.feedback[0].video_id, "1611928");
+const safetyReport = await worker.fetch(new Request("https://x.dev/api/feedback", {
+  method: "POST", headers: { origin: "https://x.dev", "cf-connecting-ip": "203.0.113.11", "content-type": "application/json" },
+  body: JSON.stringify({
+    video_id: "1611928", listing_url: "https://x.dev/video/1611928", source_url: "https://tube.example/watch/1",
+    feedback_type: "safety", reason: "copyright", reporter_name: "Rights Holder",
+    reporter_email: "rights@example.com", details: "I am authorised to report this material and request review of this specific listing.",
+    good_faith: true
+  })
+}), feedbackEnv);
+assert.equal(safetyReport.status, 201, "good-faith safety and rights notices should be accepted");
+const privacyRequest = await worker.fetch(new Request("https://x.dev/api/feedback", {
+  method: "POST", headers: { origin: "https://x.dev", "cf-connecting-ip": "203.0.113.12", "content-type": "application/json" },
+  body: JSON.stringify({ feedback_type: "privacy", reason: "access", reporter_name: "Data Subject", reporter_email: "data@example.com", details: "Please tell me what personal data is held about this email address." })
+}), feedbackEnv);
+assert.equal(privacyRequest.status, 201, "privacy requests must be accepted into the private admin queue");
+const advertiserEnquiry = await worker.fetch(new Request("https://x.dev/api/feedback", {
+  method: "POST", headers: { origin: "https://x.dev", "cf-connecting-ip": "203.0.113.13", "content-type": "application/json" },
+  body: JSON.stringify({ feedback_type: "advertiser", reporter_name: "Media Buyer", reporter_email: "buyer@example.com", source_url: "https://brand.example/campaign", details: "Company / brand: Example Brand\nPreferred placement: home_top\nTarget countries: AT, DE\nCampaign details: Premium brand campaign enquiry." })
+}), feedbackEnv);
+assert.equal(advertiserEnquiry.status, 201, "advertising enquiries must be accepted into the private admin queue");
+const privateQueueDenied = await worker.fetch(new Request("https://x.dev/api/admin/feedback?status=all"), feedbackEnv);
+assert.equal(privateQueueDenied.status, 401, "feedback reports must remain private to authenticated administrators");
+const feedbackQueue = await worker.fetch(new Request("https://x.dev/api/admin/feedback?status=all", {
+  headers: { cookie: sessionCookie.split(";")[0] }
+}), feedbackEnv);
+assert.equal(feedbackQueue.status, 200);
+const feedbackQueueBody = await feedbackQueue.json();
+assert.equal(feedbackQueueBody.feedback.length, 4);
+const feedbackUpdate = await worker.fetch(new Request("https://x.dev/api/admin/feedback/update", {
+  method: "POST",
+  headers: { origin: "https://x.dev", cookie: sessionCookie.split(";")[0], "content-type": "application/json" },
+  body: JSON.stringify({ id: feedbackQueueBody.feedback.find(item => item.feedback_type === "safety").id, status: "reviewing", admin_note: "Under review" })
+}), feedbackEnv);
+assert.equal(feedbackUpdate.status, 200, "an authenticated administrator should be able to update report status");
 
 
 const emptyPublicAds = await worker.fetch(new Request("https://x.dev/api/ads?placement=preroll"), assetEnv);
@@ -408,7 +472,7 @@ assert.ok(appSource.includes("if (!current(ctx)) return"));
 assert.ok(!["Back to Home", "Play video", "Press Play to request the official player", "safePlayerUrl", "adultembed.com"].some(value => appSource.includes(value)), "public client must not expose legacy player or navigation controls");
 assert.ok(appSource.includes("pointerenter"), "source-provided video previews should play on hover where available");
 assert.ok(appSource.includes("setTimeout(stopPreview, 8000)"), "available preview clips should stop after eight seconds");
-assert.ok(appSource.includes('if (image) image.addEventListener("error", () => link.remove()'), "cards with broken source covers must be removed rather than showing fake posters");
+assert.ok(appSource.includes('if (image) image.addEventListener("error", () => link.remove(), { once: true })'), "cards with broken source covers must be removed");
 assert.ok(appSource.includes("pager-pages"), "search and taxonomy pages should render numbered pagination");
 assert.ok(appSource.includes('if (!/^\\d{1,12}$/.test(id))'), "numeric scene IDs must pass detail-page validation");
 assert.ok(appSource.includes('control.addEventListener("change", () => applyFilters())'), "catalogue filters must auto-apply when a selection changes");
@@ -424,10 +488,53 @@ assert.ok(appSource.includes("ad.skip_after_seconds"), "pre-roll skip timing mus
 assert.ok(appSource.includes("location.assign(source)"), "the original source must open in the same tab after the pre-roll gate");
 const { readFile: readAdminFile } = await import("node:fs/promises");
 const adminHtmlSource = await readAdminFile(new URL("../public/admin.html", import.meta.url), "utf8");
+const publicHtmlSource = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+assert.ok(publicHtmlSource.includes('href="/advertise">Advertise with Us'));
+assert.ok(publicHtmlSource.includes('href="/impressum">Impressum'));
+assert.ok(appSource.includes("function videoFeedbackPanel(videoId)"), "video detail pages must expose private accuracy feedback");
+assert.ok(appSource.includes('href: "/removal?video="'), "video details must link directly to the safety and rights report form");
+assert.ok(appSource.includes("Visit original source"), "video details must expose an explicit link to the original source provider");
+assert.ok(appSource.includes("Submit a confidential report"), "the content removal page must contain a working report form");
+assert.ok(appSource.includes("good_faith: goodFaith.checked"), "safety notices must include the good-faith declaration");
+assert.ok(publicHtmlSource.includes(".feedback-panel") && publicHtmlSource.includes(".report-form"), "feedback and report forms must be styled for the public UI");
+assert.ok(!publicHtmlSource.includes('href="/admin">Admin'), "admin access should not be advertised in the public footer");
+assert.ok(publicHtmlSource.includes('href="/removal">Content removal'));
+assert.ok(publicHtmlSource.includes('src="data:image/webp;base64,') && publicHtmlSource.includes('alt="PORNIGO"'), "the exact user-approved PORNIGO horizontal logo must be embedded directly in the public header");
+assert.ok(publicHtmlSource.includes('href="/assets/pornigo-icon-approved-v1.png"'), "the exact approved PORNIGO app icon must be the site favicon");
+assert.ok(publicHtmlSource.includes(".logo-image{display:block;width:100%;height:auto;max-height:64px"), "header image must have explicit responsive sizing");
+assert.ok(!publicHtmlSource.includes('src="/assets/pornigo-logo-approved-v1.webp"'), "header must not depend on a separately fetched logo asset");
+const logoImageHeader = publicHtmlSource.slice(publicHtmlSource.indexOf("<header"), publicHtmlSource.indexOf("</header>"));
+assert.ok(logoImageHeader.includes('class="logo-image"'), "logo must be present in the first header row, before search");
+const approvedLogoBytes = await readFile(new URL("../public/assets/pornigo-logo-approved-v1.webp", import.meta.url));
+assert.equal(approvedLogoBytes.toString("ascii", 0, 4), "RIFF", "approved horizontal logo must be a real WebP image");
+assert.equal(approvedLogoBytes.toString("ascii", 8, 12), "WEBP", "approved horizontal logo must have WebP payload signature");
+const approvedIconBytes = await readFile(new URL("../public/assets/pornigo-icon-approved-v1.png", import.meta.url));
+assert.equal(approvedIconBytes.toString("hex", 0, 8), "89504e470d0a1a0a", "approved favicon must be a real PNG image");
+assert.ok(publicHtmlSource.includes('--accent:#C2184A') && publicHtmlSource.includes('--accent2:#7041C8'), "site accents must use the approved crimson and violet palette");
+assert.ok(!publicHtmlSource.includes("#d42d9a"), "legacy bright pink accents must not override the approved brand palette");
+const workerSource = await readFile(new URL("../src/worker.js", import.meta.url), "utf8");
+assert.ok(workerSource.includes("const robotsMeta = noIndex ?"), "route-specific robots metadata must be applied consistently");
+assert.ok(workerSource.includes("async scheduled(_controller, env)"), "privacy data-retention cleanup must run on schedule");
+assert.ok(workerSource.includes("DELETE FROM ad_events WHERE created_at < ?"), "advertising events must have a finite retention period");
+assert.ok(workerSource.includes("DELETE FROM admin_login_attempts WHERE window_started_at < ?"), "old administrator login digests must be removed");
+assert.ok(workerSource.includes("DELETE FROM feedback_rate_limits WHERE window_started_at < ?"), "temporary feedback rate-limit hashes must be removed");
+assert.ok(workerSource.includes("DELETE FROM listing_feedback WHERE status IN ('resolved','rejected')"), "closed feedback records must have a finite retention period");
+assert.ok(workerSource.includes("async function submitListingFeedback"), "private feedback endpoint must exist");
+assert.ok(workerSource.includes('path === "/api/admin/feedback"'), "admin feedback queue endpoint must exist");
+assert.ok(workerSource.includes('path === "/api/admin/feedback/update"'), "admin feedback status and note updates must exist");
+assert.ok(workerSource.includes('path === "/feedback" && request.method === "POST"'), "public feedback submission endpoint must exist");
+assert.ok(workerSource.includes("eight-submission-per-24-hour limit") || workerSource.includes("submissions > 8") || workerSource.includes("submissions || 0) > 8"), "public feedback must be rate limited");
+assert.ok(workerSource.includes('DELETE FROM listing_feedback WHERE status IN'), "closed reports must be removed after the stated retention period");
+assert.ok(workerSource.includes('hmac(secret, value || "unknown")'), "administrator IP rate-limit values must be keyed digests rather than plain IPs");
+assert.ok(appSource.includes("Good-faith statement: I believe in good faith"), "content removal notices must include a good-faith declaration");
 const adminJsSource = await readAdminFile(new URL("../public/admin.js", import.meta.url), "utf8");
+assert.ok(adminHtmlSource.includes('id="feedback"') && adminJsSource.includes("/api/admin/feedback"), "the admin dashboard must manage private feedback and reports");
 assert.ok(adminHtmlSource.includes("Ad operations") && adminJsSource.includes("/api/admin/ads"), "admin dashboard must expose campaign management");
-assert.ok(appSource.includes("per_page: 36"), "catalogue and related sections should load about 36 videos per page");
-assert.ok(appSource.includes('class: "load-more"') && appSource.includes('button.textContent = "Load more"'), "related videos must support incremental Load more");
+assert.ok(appSource.includes("per_page: 9"), "each compact related-video section should request no more than nine cards");
+assert.ok(appSource.includes('class: "related-section"') && appSource.includes('"View more"'), "related videos should use compact sections with a separate full-list link");
+assert.ok(!appSource.includes('class: "load-more"'), "video details must not expand into an unlimited related-video feed");
+const providerSource = await readFile(new URL("../src/perverzija.js", import.meta.url), "utf8");
+assert.ok(providerSource.includes('if (!thumbnail || (!watchUrl && !approvedOfficial)) return null;'), "scenes without a validated source cover must be excluded");
 assert.ok(!appSource.includes('"Apply"'), "filters must not require a separate Apply button");
 assert.ok(appSource.includes("ctx.restoreScroll?.()"), "category results and detail pages must restore scroll after content is rebuilt");
 assert.ok(appSource.includes('"/catalogue/categories/" + arg + "/videos"') && appSource.includes('"/catalogue/tags/" + arg + "/videos"'), "category and tag pages must have dedicated endpoints");
@@ -440,7 +547,7 @@ assert.ok(appSource.includes("await document.fonts?.ready"), "scroll restoration
 assert.ok(appSource.includes("relevantImages.map"), "scroll restoration should wait for images around the previous viewport");
 assert.ok(appSource.includes("stableFrames >= 3"), "scroll restoration should repeat until asynchronously loaded content stabilizes");
 assert.ok(appSource.includes("from_category=") && appSource.includes('query.from_category'), "video links must retain the originating category context");
-assert.ok(appSource.includes("`/catalogue/categories/${categorySlug}/videos`"), "related videos must include the originating category");
+assert.ok(appSource.includes('"/catalogue/categories/" + categorySlug + "/videos"'), "related videos must include the originating category");
 assert.ok(appSource.includes('sortControl.value = lengthControl.value ? "duration"'), "length filters should sort shortest-first so 10+ and 30+ do not start with the same long clip");
 assert.ok(appSource.includes("failure.status = response.status"));
 for (const field of ["gender", "aliases", "scene_count", "first_scene", "last_scene", "top_studios", "costars", "top_tags"]) {
