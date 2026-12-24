@@ -329,7 +329,7 @@ assert.equal(feedbackQueueBody.feedback.length, 2);
 const feedbackUpdate = await worker.fetch(new Request("https://x.dev/api/admin/feedback/update", {
   method: "POST",
   headers: { origin: "https://x.dev", cookie: sessionCookie.split(";")[0], "content-type": "application/json" },
-  body: JSON.stringify({ id: safetyReport.headers.get("x-unused") || feedbackQueueBody.feedback[0].id, status: "reviewing", admin_note: "Under review" })
+  body: JSON.stringify({ id: feedbackQueueBody.feedback.find(item => item.feedback_type === "safety").id, status: "reviewing", admin_note: "Under review" })
 }), feedbackEnv);
 assert.equal(feedbackUpdate.status, 200, "an authenticated administrator should be able to update report status");
 
