@@ -613,7 +613,7 @@
         ["Third-party websites and source accuracy", ["When you follow a source or advertiser link, you leave Pornigo. The destination website is independently operated and applies its own terms, privacy practices, age controls and availability rules. Pornigo does not control the underlying video, the source website or its availability. Metadata, tags, dates, performer names and cover images are supplied by third parties and may be incomplete, outdated or incorrectly classified. A listing is not an endorsement."]],
         ["Rights and removal requests", ["Names, metadata, photographs and other materials may belong to their respective rights holders or source providers. If you believe a listing infringes your rights or should not appear, use the Content Removal page and provide the Pornigo listing URL, the original source URL and a clear explanation."]],
         ["Advertising and partner links", ["Paid advertising must be clearly identified. Some partner-store links may be affiliate links; where an affiliate relationship applies, it will be disclosed near the link. Advertisers and partner stores operate independently. Pornigo does not guarantee third-party products, services, prices, availability or claims."]],
-        ["Visitor submissions and feedback", ["The current public site does not provide visitor accounts, public comments, video uploads or a public discussion forum. If a feedback or correction feature is introduced, separate rules will apply: submissions must be lawful, relevant to catalogue accuracy and must not contain personal data about other people, threats, harassment, explicit media, illegal material or spam."]],
+        ["Visitor feedback and reports", ["Visitors can submit private accuracy votes, catalogue corrections and safety or rights notices. Submissions are not published as public comments. Do not include intimate images, copies of identity documents, another person's sensitive personal data, threats, harassment, illegal material or spam. No file uploads are accepted. Reports are reviewed by authorised Pornigo administrators and may result in correction, restriction or removal of a listing."]],
         ["Availability and responsibility", ["Catalogue data can be incomplete, inaccurate, delayed or removed by a source. Pornigo is provided on an as-available basis. To the extent permitted by applicable law, Pornigo does not guarantee uninterrupted access or the accuracy of third-party metadata. Mandatory statutory rights remain unaffected."]],
         ["Applicable law and disputes", ["The service operator's place of establishment, governing-law clause and any competent court or out-of-court dispute arrangements must be completed once the legal operator is confirmed. Nothing in these terms removes mandatory consumer or statutory rights that apply to a visitor."]],
         ["Updates", ["These terms may be revised as the service develops. The date shown above indicates the current pre-launch draft; material changes will be reflected on this page."]]
@@ -628,13 +628,14 @@
       contactTitle: "Privacy enquiries",
       contactLabel: "Contact the privacy mailbox",
       sections: [
-        ["No visitor accounts or uploads", ["The public site currently has no visitor account registration, profile system, comment feature or video-upload form. Pornigo's catalogue is populated from an external metadata source."]],
+        ["No visitor accounts or public comments", ["The public site currently has no visitor account registration, profile system, public comment feed or visitor video-upload form. Pornigo's catalogue is populated from an external metadata source. The site does provide private accuracy votes, correction submissions and safety or rights reports."]],
+        ["Feedback and safety reports", ["When a visitor submits feedback, Pornigo stores the video identifier, feedback category, vote or reason, optional details, country code and timestamps in its D1 database. Safety and rights notices may also include the exact Pornigo listing URL, original source URL, reporter name and email address. These submissions are visible only to authorised administrators and are not displayed publicly. The system does not accept image or file attachments. A keyed HMAC digest of the connecting IP is used temporarily to enforce an eight-submission-per-24-hour limit; those rate-limit digests are removed after the 24-hour window. Resolved or rejected records are scheduled for deletion 365 days after their last update; new or under-review records remain until a decision is recorded."]],
         ["Age-screen preference", ["When you confirm that you are an adult, the browser stores a small local-storage value named pornigo-age so the age screen does not appear on every visit. This flag stays in that browser until it is cleared. The application does not send this age-confirmation flag to Pornigo's API."]],
         ["Technical request information and security", ["Requests pass through Cloudflare hosting, Worker and delivery infrastructure. Cloudflare may process the visitor IP address, requested URL, timestamps, browser/device headers and security signals to deliver and protect the service; its own log availability and retention depend on the Cloudflare services and account configuration and must be verified. Search terms and catalogue filters are sent by the Worker to the Perverzija DB API to retrieve matching metadata. The public application does not currently have visitor accounts or a user profile database."]],
         ["Catalogue images and external services", ["Cover images are requested from source-provider image hosts. The site also requests its web font from Google Fonts. Those third-party services may receive network information, including your IP address, when your browser requests their resources. When you open an external source or advertiser link, that destination processes the visit under its own privacy notice."]],
         ["Advertising measurements", ["When a campaign is enabled, Pornigo records banner impressions and clicks, and pre-roll impressions, skips, completions and continuation. The D1 event record contains a campaign identifier, placement, event type, country code and timestamp. The application event record does not contain a visitor name, email address or visitor-account ID. Country targeting uses the country code made available to the Worker by Cloudflare; it is not based on a visitor profile. A banner image or video creative may be fetched directly from an advertiser-controlled HTTPS host, which can receive the visitor IP address and normal browser request data."]],
         ["Browser storage and administrator access", ["The public age prompt stores the value pornigo-age in local storage until the visitor clears it; it is not a verified age credential and is not sent to the catalogue API. The password-protected administrator area sets the __Host-pornigo-admin cookie with Secure, HttpOnly and SameSite=Strict attributes for an eight-hour session. Failed administrator login rate limiting uses a keyed HMAC digest of the connecting IP in D1 rather than storing the raw IP in that table. Those temporary digests are removed after the 24-hour security window by login-time and scheduled cleanup."]],
-        ["Retention and your rights", ["The local age flag remains until cleared in your browser. The administrator session expires after eight hours. D1 advertising-event records are scheduled for deletion after 365 days by a daily cleanup task. Cloudflare infrastructure-log retention is separate from Pornigo's D1 retention and depends on the Cloudflare services and account configuration; its exact period must be confirmed before launch. Depending on applicable law, you may have rights to information, access, rectification, erasure, restriction, portability and objection. You may also complain to the Austrian Data Protection Authority (Datenschutzbehörde) where it is competent. The controller and a working privacy contact must be published before these requests can be handled reliably."]],
+        ["Retention and your rights", ["The local age flag remains until cleared in your browser. The administrator session expires after eight hours. D1 advertising-event records are scheduled for deletion after 365 days. Resolved or rejected feedback and report records are scheduled for deletion 365 days after their last update; new or under-review reports remain until a decision is recorded. Temporary rate-limit digests are removed after 24 hours. Cloudflare infrastructure-log retention is separate from Pornigo's D1 retention and depends on the Cloudflare services and account configuration; its exact period must be confirmed before launch. Depending on applicable law, you may have rights to information, access, rectification, erasure, restriction, portability and objection. You may also complain to the Austrian Data Protection Authority (Datenschutzbehörde) where it is competent. The controller and a working privacy contact must be published before these requests can be handled reliably."]],
         ["Recipients and external services", ["The current application uses Cloudflare for Worker hosting, delivery and the D1 database; Perverzija DB as its external catalogue metadata source; Google Fonts for the Archivo font; third-party hosts for cover images; and independent source websites and advertisers when a visitor follows or loads their links or creatives. These providers act under their own privacy information and may process data in different countries. Before launch, the controller must verify each provider role, contract, location and any required transfer safeguards."]],
         ["Legal bases and purposes", ["The service needs a documented legal basis for each purpose, including delivering requested pages and catalogue searches, maintaining security and preventing abuse, operating the administrator area, and measuring advertising events. Non-essential cookies, tracking or behavioural advertising must not be introduced without the required prior consent and controls. The exact legal-basis mapping and any legitimate-interest assessment must be completed by the controller before commercial launch."]],
         ["Children and age assurance", ["Pornigo is intended only for adults. The current age gate is a local self-declaration and does not verify a person's age. It must not be represented as proof of age or as sufficient age assurance where stronger measures are required."]]
@@ -644,7 +645,7 @@
       title: "Content Removal",
       kicker: "REPORT A LISTING",
       intro: "Use this page to notify Pornigo about a specific listing that may be illegal, non-consensual, exploitative, privacy-invasive, infringing or materially inaccurate. Pornigo is a metadata discovery index and does not host the underlying video files.",
-      notice: "Identify the exact Pornigo URL and explain why the listing is unlawful or violates a right. Do not send, download or re-upload suspected illegal sexual imagery as evidence. A Pornigo review can remove our listing or outbound link, but cannot delete a file hosted by another website.",
+      notice: "Use the secure form below to identify the exact Pornigo page and explain the concern. Do not send, download or re-upload suspected illegal sexual imagery as evidence. A Pornigo review can remove our listing or outbound link, but cannot delete a file hosted by another website. The form accepts text only and has no file-upload field.",
       contactKey: "removalEmail",
       contactTitle: "Removal and safety reports",
       contactLabel: "Prepare a removal request",
@@ -707,12 +708,91 @@
     const subject = key === "removal" ? "Pornigo content removal request"
       : key === "advertise" ? "Pornigo advertising enquiry"
         : key === "privacy" ? "Pornigo privacy enquiry" : "Pornigo enquiry";
-    article.append(h("section", { class: "legal-contact" },
-      h("h2", {}, page.contactTitle),
-      email
-        ? h("a", { class: "legal-contact-link", href: "mailto:" + email + "?subject=" + encodeURIComponent(subject) + "&body=" + encodeURIComponent(contactBody) }, page.contactLabel + " · " + email)
-        : h("p", { class: "legal-contact-pending" }, "A dedicated public contact address has not been configured yet. This contact channel will be published before requests or campaign enquiries are accepted.")
-    ));
+    if (key === "removal") {
+      const reportSection = h("section", { class: "legal-contact report-contact" }, h("h2", {}, "Submit a confidential report"));
+      const form = h("form", { class: "report-form" });
+      const videoId = query.video && /^[0-9]{1,12}$/.test(String(query.video)) ? String(query.video) : "";
+      const listingUrl = h("input", { name: "listing_url", type: "url", required: true, maxlength: "2048",
+        value: videoId ? location.origin + "/video/" + videoId : "", placeholder: "https://your-pornigo-domain/video/123" });
+      const sourceUrl = h("input", { name: "source_url", type: "url", maxlength: "2048", placeholder: "https://original-source.example/video/..." });
+      const reason = h("select", { name: "reason", required: true },
+        h("option", { value: "" }, "Choose a report reason"),
+        h("option", { value: "illegal_content" }, "Suspected illegal content"),
+        h("option", { value: "underage" }, "Suspected content involving a minor"),
+        h("option", { value: "nonconsensual" }, "Non-consensual intimate imagery or activity"),
+        h("option", { value: "exploitation" }, "Coercion, trafficking or exploitation"),
+        h("option", { value: "copyright" }, "Copyright or other intellectual-property rights"),
+        h("option", { value: "privacy" }, "Privacy or personal-data concern"),
+        h("option", { value: "wrong_source" }, "Wrong, misleading or broken source link"),
+        h("option", { value: "other" }, "Other concern")
+      );
+      const reporterName = h("input", { name: "reporter_name", type: "text", maxlength: "100", placeholder: "Your name or organisation" });
+      const reporterEmail = h("input", { name: "reporter_email", type: "email", maxlength: "254", placeholder: "you@example.com" });
+      const details = h("textarea", { name: "details", rows: "5", maxlength: "1000", required: true, placeholder: "Explain the concern and identify the specific material (20–1,000 characters)." });
+      const goodFaith = h("input", { name: "good_faith", type: "checkbox", required: true });
+      const status = h("p", { class: "legal-contact-status", role: "status", "aria-live": "polite" });
+      const contactRule = h("p", { class: "report-help" }, "For most notices, provide your name and contact email so we can assess the notice and communicate a decision. For reports concerning suspected child sexual abuse or exploitation, contact details may be omitted. Do not upload or email illegal imagery.");
+      const updateContactRequirements = () => {
+        const childReport = reason.value === "underage";
+        reporterName.required = !childReport;
+        reporterEmail.required = !childReport;
+        contactRule.textContent = childReport
+          ? "For this serious safety category, you may leave your name and email blank. Do not download, attach or forward suspected illegal imagery."
+          : "For most notices, provide your name and contact email so we can assess the notice and communicate a decision. Do not upload or email illegal imagery.";
+      };
+      reason.addEventListener("change", updateContactRequirements);
+      form.append(
+        h("label", {}, "Exact Pornigo video page URL *", listingUrl),
+        h("label", {}, "Original source URL (optional)", sourceUrl),
+        h("label", {}, "Report category *", reason),
+        h("div", { class: "report-two-col" },
+          h("label", {}, "Name or organisation", reporterName),
+          h("label", {}, "Contact email", reporterEmail)
+        ),
+        h("label", {}, "Details *", details),
+        contactRule,
+        h("label", { class: "report-good-faith" }, goodFaith, " I believe in good faith that the information and allegations in this notice are accurate and complete."),
+        h("p", { class: "report-help" }, "This report is sent privately to authorised Pornigo administrators. It is not published as a comment. No files or images can be attached."),
+        h("button", { type: "submit" }, "Submit report"),
+        status
+      );
+      form.addEventListener("submit", async event => {
+        event.preventDefault();
+        if (!form.reporter_name.checkValidity() || !form.reporter_email.checkValidity()) { form.reporter_name.reportValidity(); form.reporter_email.reportValidity(); return; }
+        const submit = form.querySelector('button[type="submit"]');
+        submit.disabled = true;
+        status.textContent = "Submitting securely…";
+        try {
+          await sendListingFeedback({
+            feedback_type: "safety",
+            video_id: videoId,
+            listing_url: listingUrl.value,
+            source_url: sourceUrl.value,
+            reason: reason.value,
+            reporter_name: reporterName.value,
+            reporter_email: reporterEmail.value,
+            details: details.value,
+            good_faith: goodFaith.checked
+          });
+          form.reset();
+          if (videoId) listingUrl.value = location.origin + "/video/" + videoId;
+          updateContactRequirements();
+          status.textContent = "Your report has been received privately. Thank you.";
+        } catch (error) {
+          status.textContent = error.message;
+        } finally { submit.disabled = false; }
+      });
+      reportSection.append(form);
+      if (email) reportSection.append(h("p", { class: "legal-contact-pending" }, "Alternative email: ", h("a", { href: "mailto:" + email + "?subject=" + encodeURIComponent(subject) }, email)));
+      article.append(reportSection);
+    } else {
+      article.append(h("section", { class: "legal-contact" },
+        h("h2", {}, page.contactTitle),
+        email
+          ? h("a", { class: "legal-contact-link", href: "mailto:" + email + "?subject=" + encodeURIComponent(subject) + "&body=" + encodeURIComponent(contactBody) }, page.contactLabel + " · " + email)
+          : h("p", { class: "legal-contact-pending" }, "A dedicated public contact address has not been configured yet. This contact channel will be published before requests or campaign enquiries are accepted.")
+      ));
+    }
     if (key === "privacy") {
       article.append(h("p", { class: "legal-regulator-link" },
         "You may also contact the Austrian Data Protection Authority: ",
