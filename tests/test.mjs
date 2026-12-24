@@ -318,6 +318,16 @@ const safetyReport = await worker.fetch(new Request("https://x.dev/api/feedback"
   })
 }), feedbackEnv);
 assert.equal(safetyReport.status, 201, "good-faith safety and rights notices should be accepted");
+const privacyRequest = await worker.fetch(new Request("https://x.dev/api/feedback", {
+  method: "POST", headers: { origin: "https://x.dev", "cf-connecting-ip": "203.0.113.12", "content-type": "application/json" },
+  body: JSON.stringify({ feedback_type: "privacy", reason: "access", reporter_name: "Data Subject", reporter_email: "data@example.com", details: "Please tell me what personal data is held about this email address." })
+}), feedbackEnv);
+assert.equal(privacyRequest.status, 201, "privacy requests must be accepted into the private admin queue");
+const advertiserEnquiry = await worker.fetch(new Request("https://x.dev/api/feedback", {
+  method: "POST", headers: { origin: "https://x.dev", "cf-connecting-ip": "203.0.113.13", "content-type": "application/json" },
+  body: JSON.stringify({ feedback_type: "advertiser", reporter_name: "Media Buyer", reporter_email: "buyer@example.com", source_url: "https://brand.example/campaign", details: "Company / brand: Example Brand\nPreferred placement: home_top\nTarget countries: AT, DE\nCampaign details: Premium brand campaign enquiry." })
+}), feedbackEnv);
+assert.equal(advertiserEnquiry.status, 201, "advertising enquiries must be accepted into the private admin queue");
 const privateQueueDenied = await worker.fetch(new Request("https://x.dev/api/admin/feedback?status=all"), feedbackEnv);
 assert.equal(privateQueueDenied.status, 401, "feedback reports must remain private to authenticated administrators");
 const feedbackQueue = await worker.fetch(new Request("https://x.dev/api/admin/feedback?status=all", {
@@ -325,7 +335,7 @@ const feedbackQueue = await worker.fetch(new Request("https://x.dev/api/admin/fe
 }), feedbackEnv);
 assert.equal(feedbackQueue.status, 200);
 const feedbackQueueBody = await feedbackQueue.json();
-assert.equal(feedbackQueueBody.feedback.length, 2);
+assert.equal(feedbackQueueBody.feedback.length, 4);
 const feedbackUpdate = await worker.fetch(new Request("https://x.dev/api/admin/feedback/update", {
   method: "POST",
   headers: { origin: "https://x.dev", cookie: sessionCookie.split(";")[0], "content-type": "application/json" },
