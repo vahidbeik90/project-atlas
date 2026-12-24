@@ -10,6 +10,7 @@ export class FakeD1 {
     this.feedbackRateLimits = new Map();
     this.videoOutboundStats = new Map();
     this.videoOutboundClickEvents = [];
+    this.sceneTitleTranslations = new Map();
   }
   prepare(sql) { return new FakeStatement(this, sql); }
   async batch(statements) {
@@ -19,6 +20,17 @@ export class FakeD1 {
   }
   async execute(sql, values, mode) {
     const q = sql.replace(/\s+/g, " ").trim();
+    if (/SELECT translated_title FROM scene_title_translations/i.test(q)) {
+      const row = this.sceneTitleTranslations.get([String(values[0]),String(values[1]),String(values[2])].join("|"));
+      return row ? { translated_title: row.translated_title } : null;
+    }
+    if (/INSERT OR REPLACE INTO scene_title_translations/i.test(q)) {
+      const [scene_id,language_code,source_hash,translated_title,created_at] = values;
+      this.sceneTitleTranslations.set([String(scene_id),String(language_code),String(source_hash)].join("|"), {
+        scene_id,language_code,source_hash,translated_title,created_at
+      });
+      return { meta: { changes: 1 } };
+    }
     if (/DELETE FROM video_outbound_click_events/i.test(q)) {
       let changes = 0;
       for (let i=this.videoOutboundClickEvents.length-1;i>=0;i--) {
