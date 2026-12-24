@@ -560,6 +560,12 @@ assert.ok(!publicHtmlSource.includes("#d42d9a"), "legacy bright pink accents mus
 const workerSource = await readFile(new URL("../src/worker.js", import.meta.url), "utf8");
 assert.ok(!workerSource.includes("/videos/random"), "the unused Random API route must be fully removed");
 assert.ok(workerSource.includes('path === "/outbound-click"'), "outbound referral tracking endpoint must exist");
+assert.ok(workerSource.includes('path === "/locale"'), "country-aware locale endpoint must exist");
+assert.ok(workerSource.includes('AT:"de"') && workerSource.includes('FR:"fr"'), "locale endpoint must map visitor countries to supported languages");
+assert.ok(workerSource.includes('listPerverzijaScenes(new URLSearchParams({ sort: "newest"'), "trending must fall back to latest catalogue entries if referral stats are unavailable");
+assert.ok(appSource.includes("detectVisitorLanguage"), "visitor language must be detected automatically unless manually selected");
+assert.ok(appSource.includes("pornigo-interest-history-v1") && appSource.includes("30 * 24 * 60 * 60 * 1000"), "category interests must be stored locally with a 30-day expiry");
+
 assert.ok(workerSource.includes('path === "/api/admin/video-analytics"'), "admin video referral analytics endpoint must exist");
 assert.ok(workerSource.includes("video_outbound_click_events"), "outbound click events must be stored separately from advertising events");
 const outboundMigration = await readFile(new URL("../migrations/0004_outbound_clicks.sql", import.meta.url), "utf8");
