@@ -491,16 +491,17 @@ assert.equal(blockedOutbound.status, 403, "cross-origin outbound tracking must b
 // Client regression guards: internal scene pages, hover previews and clean browser history.
 const { readFile } = await import("node:fs/promises");
 const appSource = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
+const publicHtmlSource = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
 assert.ok(appSource.includes("routeController.abort()"));
-assert.ok(appSource.includes('section(ctx, "Recently indexed", "/catalogue/videos"'));
-assert.ok(!appSource.includes("Trending this week") && !appSource.includes('section(ctx, "Most popular"'));
+assert.ok(appSource.includes('section(ctx, tr("recentTitle"), "/catalogue/videos"'));
+assert.ok(appSource.includes('section(ctx, tr("trendingTitle"), "/videos/trending"') && appSource.includes('section(ctx, tr("mostClickedTitle"), "/videos/most-clicked"'));
 assert.ok(appSource.includes("suggestionController.abort()"));
 assert.ok(appSource.includes("routeVersion"));
 assert.ok(appSource.includes("if (!current(ctx)) return"));
 assert.ok(!["Back to Home", "Play video", "Press Play to request the official player", "safePlayerUrl", "adultembed.com"].some(value => appSource.includes(value)), "public client must not expose legacy player or navigation controls");
 assert.ok(appSource.includes("pointerenter"), "source-provided video previews should play on hover where available");
 assert.ok(appSource.includes("setTimeout(stopPreview, 8000)"), "available preview clips should stop after eight seconds");
-assert.ok(appSource.includes('if (image) image.addEventListener("error", () => link.remove(), { once: true })'), "cards with broken source covers must be removed");
+assert.ok(appSource.includes('if (image) image.addEventListener("error", () => shell.remove(), { once: true })'), "cards with broken source covers must be removed together with their save control");
 assert.ok(appSource.includes("pager-pages"), "search and taxonomy pages should render numbered pagination");
 assert.ok(appSource.includes('if (!/^\\d{1,12}$/.test(id))'), "numeric scene IDs must pass detail-page validation");
 assert.ok(appSource.includes('control.addEventListener("change", () => applyFilters())'), "catalogue filters must auto-apply when a selection changes");
@@ -508,13 +509,13 @@ assert.ok(appSource.includes("section-more"), "homepage catalogue sections shoul
 assert.ok(appSource.includes("function saveVideoButton") && appSource.includes("function renderSavedPage"), "saved videos should be stored locally and have a dedicated page");
 assert.ok(appSource.includes("function recordOutboundClick") || appSource.includes("function trackOutboundClick"), "source handoffs must trigger outbound click tracking");
 assert.ok(appSource.includes("Popularity") && appSource.includes("Source-reported views plus Pornigo referrals"), "public popularity must disclose its combined source/referral basis");
-assert.ok(appSource.includes('api("/videos/trending"') && appSource.includes('api("/videos/most-clicked"'), "Trending and Most Clicked pages should use their dedicated endpoints");
+assert.ok(appSource.includes('"/videos/trending"') && appSource.includes('"/videos/most-clicked"'), "Trending and Most Clicked pages should use their dedicated endpoints");
 assert.ok(publicHtmlSource.includes('id="language-select"') && !publicHtmlSource.includes('value="fa"'), "header language choices must exclude Persian");
 assert.ok(publicHtmlSource.includes('class="gate-card"') && publicHtmlSource.includes("I am under 18"), "the age gate should use the redesigned two-choice layout");
-assert.ok(appSource.includes('const destination = `/video/'), "discovery cards must open the Pornigo scene detail page first");
+assert.ok(appSource.includes('const destination = "/video/" + String(item.id)'), "discovery cards must open the Pornigo scene detail page first");
 assert.ok(!appSource.includes("location.replace(source)"), "opening the original source must preserve the Pornigo detail page in browser history");
 assert.ok(appSource.includes("href: source"), "the video poster must retain the original same-tab source destination");
-assert.ok(appSource.includes("showPreRoll(source)"), "the source poster must pass through the optional pre-roll gate");
+assert.ok(appSource.includes("showPreRoll(source, scene)"), "the source poster must pass scene metadata through the optional pre-roll gate and referral tracker");
 assert.ok(appSource.includes('adSlot("feed_inline", ctx)'), "video result lists must support between-card banner placements");
 assert.ok(appSource.includes('adSlot("detail_sidebar", ctx)') && appSource.includes('adSlot("detail_related", ctx)'), "video detail pages must expose managed banner placements");
 assert.ok(appSource.includes('recordAdEvent(ad, "preroll", "impression")'), "pre-roll impressions must be tracked");
@@ -522,7 +523,6 @@ assert.ok(appSource.includes("ad.skip_after_seconds"), "pre-roll skip timing mus
 assert.ok(appSource.includes("location.assign(source)"), "the original source must open in the same tab after the pre-roll gate");
 const { readFile: readAdminFile } = await import("node:fs/promises");
 const adminHtmlSource = await readAdminFile(new URL("../public/admin.html", import.meta.url), "utf8");
-const publicHtmlSource = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
 assert.ok(publicHtmlSource.includes('href="/advertise">Advertise with Us'));
 assert.ok(publicHtmlSource.includes('href="/impressum">Impressum'));
 assert.ok(appSource.includes("function videoFeedbackPanel(videoId)"), "video detail pages must expose private accuracy feedback");
