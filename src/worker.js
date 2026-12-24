@@ -269,7 +269,6 @@ export default {
     headers.set("content-security-policy", CSP);
     return new Response(response.body, { status: response.status, headers });
   },
-  },
   async scheduled(_controller, env) {
     if (!env.DB) return;
     const now = Date.now();
