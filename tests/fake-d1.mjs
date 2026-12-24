@@ -49,8 +49,8 @@ export class FakeD1 {
       this.videoOutboundClickEvents.push({ video_id,source_host,country_code,created_at,id:this.videoOutboundClickEvents.length+1 });
       return { meta: { changes: 1 } };
     }
-    if (/SELECT video_id,clicks_total FROM video_outbound_stats WHERE video_id IN/i.test(q)) {
-      return { results: values.map(id=>this.videoOutboundStats.get(String(id))).filter(Boolean).map(row=>({video_id:row.video_id,clicks_total:row.clicks_total})) };
+    if (/SELECT video_id,clicks_total,source_views FROM video_outbound_stats WHERE video_id IN/i.test(q)) {
+      return { results: values.map(id=>this.videoOutboundStats.get(String(id))).filter(Boolean).map(row=>({video_id:row.video_id,clicks_total:row.clicks_total,source_views:row.source_views})) };
     }
     if (/SELECT video_id,title,thumbnail_url AS thumbnail,duration,source_site/i.test(q) && /FROM video_outbound_stats WHERE clicks_total>0/i.test(q)) {
       return { results: [...this.videoOutboundStats.values()].filter(row=>row.clicks_total>0)
