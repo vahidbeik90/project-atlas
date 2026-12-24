@@ -499,8 +499,11 @@ assert.ok(appSource.includes("good_faith: goodFaith.checked"), "safety notices m
 assert.ok(publicHtmlSource.includes(".feedback-panel") && publicHtmlSource.includes(".report-form"), "feedback and report forms must be styled for the public UI");
 assert.ok(!publicHtmlSource.includes('href="/admin">Admin'), "admin access should not be advertised in the public footer");
 assert.ok(publicHtmlSource.includes('href="/removal">Content removal'));
-assert.ok(publicHtmlSource.includes('src="/assets/pornigo-logo-v2.webp"'), "the selected horizontal PORNIGO logo must render in the public header");
-assert.ok(publicHtmlSource.includes('href="/assets/pornigo-favicon-v2.webp"'), "the selected PORNIGO icon must be the site favicon");
+assert.ok(publicHtmlSource.includes('class="logo-art"') && publicHtmlSource.includes("PORNIGO"), "the approved horizontal PORNIGO vector logo must render inline in the public header");
+assert.ok(publicHtmlSource.includes('href="/assets/pornigo-favicon-v3.svg"'), "the crisp PORNIGO SVG must be the site favicon");
+assert.ok(!publicHtmlSource.includes("/assets/pornigo-logo.webp"), "the header must not depend on the previously failing raster logo asset");
+const faviconSvgSource = await readFile(new URL("../public/assets/pornigo-favicon-v3.svg", import.meta.url), "utf8");
+assert.ok(faviconSvgSource.includes("<svg") && faviconSvgSource.includes("#C2184A") && faviconSvgSource.includes("#7041C8"), "favicon must use the approved brand palette");
 assert.ok(publicHtmlSource.includes('--accent:#C2184A') && publicHtmlSource.includes('--accent2:#7041C8'), "site accents must use the approved crimson and violet palette");
 const workerSource = await readFile(new URL("../src/worker.js", import.meta.url), "utf8");
 assert.ok(workerSource.includes("async scheduled(_controller, env)"), "privacy data-retention cleanup must run on schedule");
