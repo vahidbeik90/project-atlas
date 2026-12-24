@@ -296,7 +296,6 @@ async function page(url, env, origin) {
   if (kind === "new") title = "New Videos | Pornigo";
   if (kind === "trending") title = "Trending Videos | Pornigo";
   if (kind === "most-clicked") title = "Most Clicked Videos | Pornigo";
-  if (kind === "random") title = "Random Video | Pornigo";
   if (kind === "saved") title = "Saved Videos | Pornigo";
 
   const pageNumber = Number(url.searchParams.get("page"));
@@ -309,7 +308,7 @@ async function page(url, env, origin) {
     impressum: ["Impressum | Pornigo", "Provider identification and legal contact information for Pornigo."]
   };
   if (pageMeta[kind]) { title = pageMeta[kind][0]; description = pageMeta[kind][1]; }
-  const noIndex = status !== 200 || ["search", "random", "saved", "removal", "privacy", "terms", "impressum"].includes(kind);
+  const noIndex = status !== 200 || ["search", "saved", "removal", "privacy", "terms", "impressum"].includes(kind);
   const head = `<title>${esc(title)}</title><meta name="description" content="${esc(description)}"><link rel="canonical" href="${esc(origin + canonicalPath)}"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(description)}"><meta property="og:url" content="${esc(origin + canonicalPath)}">${image ? `<meta property="og:image" content="${esc(image)}">` : ""}`;
   const htmlResponse = await asset(env, origin, "/");
   const html = await htmlResponse.text();
@@ -468,18 +467,6 @@ async function getTrendingVideos(db, limit = 24) {
   }
   return { status: 200, body: { ...freshResponse.body, per_page: size, results: popular, ranking_basis: "7-day Pornigo referrals with recent additions filling remaining slots" } };
 }
-async function getRandomVideo() {
-  const first = await listPerverzijaScenes(new URLSearchParams({ sort: "newest", per_page: "1" }));
-  if (first.status !== 200) return first;
-  const pages = Math.max(1, Math.min(500, Number(first.body.pages || 1)));
-  const randomPage = 1 + Math.floor(Math.random() * pages);
-  const candidatePage = await listPerverzijaScenes(new URLSearchParams({ sort: "newest", page: String(randomPage), per_page: "48" }));
-  if (candidatePage.status !== 200) return candidatePage;
-  const scenes = candidatePage.body.results || [];
-  if (!scenes.length) return { status: 404, body: { error: "No random scene is available right now." } };
-  const selected = scenes[Math.floor(Math.random() * scenes.length)];
-  return { status: 200, body: { ...candidatePage.body, total: 1, pages: 1, next_page: null, results: [selected], random: true } };
-}
 async function videoOutboundAnalytics(db, days = 30) {
   const periodDays = Math.min(365, Math.max(1, Number(days) || 30));
   const cutoff = new Date(Date.now() - periodDays * 24 * 60 * 60 * 1000).toISOString();
@@ -566,9 +553,6 @@ async function publicApi(request, env, url) {
     } catch {
       return jsonResponse({ error: "Trending data is temporarily unavailable." }, 503);
     }
-  }
-  if (path === "/videos/random") {
-    return proxyResponse(await attachOutboundCounts(await getRandomVideo(), env.DB));
   }
   if (path === "/catalogue/videos" || path === "/search") {
     const params = new URLSearchParams(url.searchParams);
