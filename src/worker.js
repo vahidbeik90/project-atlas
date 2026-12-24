@@ -151,6 +151,7 @@ async function submitListingFeedback(request, env, url) {
     if (!FEEDBACK_VOTE_VALUES.includes(vote)) return jsonResponse({ error: "Choose whether this listing is accurate." }, 400);
     if (!videoId) return jsonResponse({ error: "A video identifier is required for this feedback." }, 400);
   } else if (feedbackType === "correction") {
+    vote = "inaccurate";
     reason = String(body.reason || "");
     if (!FEEDBACK_CORRECTION_REASONS.includes(reason)) return jsonResponse({ error: "Choose what needs correcting." }, 400);
     if (!videoId) return jsonResponse({ error: "A video identifier is required for this correction." }, 400);
