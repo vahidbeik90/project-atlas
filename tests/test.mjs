@@ -425,7 +425,7 @@ assert.ok(appSource.includes("location.assign(source)"), "the original source mu
 const { readFile: readAdminFile } = await import("node:fs/promises");
 const adminHtmlSource = await readAdminFile(new URL("../public/admin.html", import.meta.url), "utf8");
 const adminJsSource = await readAdminFile(new URL("../public/admin.js", import.meta.url), "utf8");
-assert.ok(adminHtmlSource.includes("Advertising manager") && adminJsSource.includes("/api/admin/ads"), "admin dashboard must expose campaign management");
+assert.ok(adminHtmlSource.includes("Ad operations") && adminJsSource.includes("/api/admin/ads"), "admin dashboard must expose campaign management");
 assert.ok(appSource.includes("per_page: 36"), "catalogue and related sections should load about 36 videos per page");
 assert.ok(appSource.includes('class: "load-more"') && appSource.includes('button.textContent = "Load more"'), "related videos must support incremental Load more");
 assert.ok(!appSource.includes('"Apply"'), "filters must not require a separate Apply button");

@@ -1,54 +1,33 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="robots" content="noindex,nofollow">
-  <title>Pornigo Admin</title>
-  <link rel="stylesheet" href="/admin.css">
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#101014">
+  <title>Pornigo — Ad Operations</title><link rel="stylesheet" href="/admin.css">
 </head>
 <body>
-  <header><a class="logo" href="/">Pornigo</a><span>Catalogue administration</span></header>
-  <main class="admin-page">
-    <section id="login-panel" class="panel" hidden>
-      <h1>Administrator login</h1>
-      <p class="muted">This area is restricted. Your session is protected by a secure, HTTP-only cookie.</p>
-      <form id="login-form">
-        <label for="password">Admin password</label>
-        <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="256">
-        <button type="submit">Sign in</button>
-      </form>
-      <p id="login-message" class="message" role="status"></p>
-    </section>
-
-    <section id="dashboard" hidden>
-      <div class="topline"><div><h1>Catalogue dashboard</h1><p class="muted">Global source discovery is active. The figures below are historical D1 catalogue records.</p></div><button id="logout" class="secondary">Sign out</button></div>
-      <div class="actions"><a class="secondary-link" href="/new">Open global catalogue</a></div><p class="muted">Legacy AdultEmbed synchronization is disabled. Historical D1 totals and logs are retained for audit only.</p>
-      <p id="dashboard-message" class="message" role="status"></p>
-      <div id="stats" class="stat-grid"></div>
-      <section class="panel"><h2>Synchronization state</h2><dl id="state"></dl></section>
-      <section class="panel"><div class="topline"><h2>Recent synchronization logs</h2><button id="refresh" class="secondary">Refresh</button></div><div class="table-wrap"><table><thead><tr><th>Started</th><th>Status</th><th>Trigger</th><th>Pages</th><th>Added</th><th>Updated</th><th>Removed</th><th>Details</th></tr></thead><tbody id="logs"></tbody></table></div></section>
-      <section class="panel" id="advertising-panel">
-        <div class="topline"><div><h2>Advertising manager</h2><p class="muted">Campaigns are disabled by default. Only approved advertiser assets should be added.</p></div><button id="refresh-ads" class="secondary" type="button">Refresh ads</button></div>
-        <div id="ad-stats" class="stat-grid"></div>
-        <h3>Campaigns</h3><div class="table-wrap"><table><thead><tr><th>Campaign</th><th>Placement</th><th>Format</th><th>Status</th><th>30-day impressions</th><th>30-day clicks</th><th>Actions</th></tr></thead><tbody id="ad-campaigns"></tbody></table></div>
-        <h3 id="ad-form-heading">Create campaign</h3>
-        <form id="ad-form" class="ad-form">
-          <input id="ad-id" type="hidden">
-          <label for="ad-name">Campaign name</label><input id="ad-name" maxlength="100" required>
-          <label for="ad-placement">Placement</label><select id="ad-placement"><option value="home_top">Homepage top</option><option value="feed_inline">Between video cards</option><option value="detail_sidebar">Video detail sidebar</option><option value="detail_related">Above related videos</option><option value="preroll">Pre-roll before source video</option></select>
-          <div id="ad-banner-fields"><label for="ad-image">Banner image URL (HTTPS)</label><input id="ad-image" type="url" placeholder="https://..."></div>
-          <label for="ad-target">Advertiser destination URL (HTTPS)</label><input id="ad-target" type="url" placeholder="https://..." required>
-          <div id="ad-video-fields" hidden><label for="ad-media">Pre-roll video file URL (HTTPS, MP4/WebM)</label><input id="ad-media" type="url" placeholder="https://..."><label for="ad-skip">Allow skip after (seconds)</label><input id="ad-skip" type="number" min="5" max="30" value="5"></div>
-          <label for="ad-countries">Target countries (two-letter codes, comma-separated; blank = all countries)</label><input id="ad-countries" placeholder="US,GB,DE,AT">
-          <label class="inline-check"><input id="ad-enabled" type="checkbox"> Enable campaign</label>
-          <div class="form-actions"><button type="submit">Save campaign</button><button id="ad-reset" type="button" class="secondary">Clear form</button></div>
-          <p id="ad-message" class="message" role="status"></p>
-        </form>
-        <p class="muted">This first version accepts direct HTTPS banner images and video files. VAST tags and external ad-network scripts are not connected yet.</p>
-      </section>
-    </section>
-  </main>
-  <script src="/admin.js" defer></script>
-</body>
-</html>
+<header class="admin-header"><a class="logo" href="/">PORNIGO<span> / CONTROL</span></a><div class="header-right"><span class="secure-label"><i></i> SECURE ADMIN</span><button id="logout" class="secondary logout-button" type="button">Sign out</button></div></header>
+<main class="admin-page">
+<section id="login-panel" class="login-shell" hidden><div class="login-brand">P<span>.</span></div><p class="eyebrow">RESTRICTED ACCESS</p><h1>Welcome back</h1><p class="muted">Sign in to manage advertising, placements and campaign performance.</p><form id="login-form"><label for="password">Admin password</label><input id="password" name="password" type="password" autocomplete="current-password" required maxlength="256" placeholder="Enter your password"><button type="submit">Sign in <span aria-hidden="true">→</span></button></form><p id="login-message" class="message" role="status"></p></section>
+<section id="dashboard" hidden>
+<div class="welcome-row"><div><p class="eyebrow">PORNIGO / ADMINISTRATION</p><h1>Ad operations</h1><p class="muted">Manage placements, campaigns and performance across your global catalogue.</p></div><a class="catalogue-link" href="/new" target="_blank" rel="noopener">View live catalogue <span>↗</span></a></div>
+<nav class="admin-nav" aria-label="Admin sections"><a class="active" href="#overview">Overview</a><a href="#campaigns">Campaigns</a><a href="#performance">Performance</a><a href="#catalogue">Catalogue data</a></nav>
+<p id="dashboard-message" class="message" role="status"></p>
+<section id="overview" class="section-block"><div class="section-heading"><div><p class="eyebrow">LIVE SNAPSHOT</p><h2>Advertising overview</h2></div><button id="refresh-ads" class="secondary" type="button">↻ Refresh data</button></div><div id="ad-stats" class="stat-grid ad-stat-grid"></div>
+<div class="overview-grid"><article class="panel intro-panel"><div class="panel-icon">↗</div><p class="eyebrow">CAMPAIGN CONTROL</p><h3>Your ad inventory, in one place.</h3><p class="muted">Create and manage banner and pre-roll campaigns. Choose where ads appear and control when each campaign is active.</p><a href="#campaigns" class="text-link">Manage campaigns <span>→</span></a></article>
+<article class="panel placement-panel"><div class="section-heading"><div><p class="eyebrow">AVAILABLE INVENTORY</p><h3>Ad placements</h3></div><span class="small-tag">5 placements</span></div><div class="placement-list"><div><span class="placement-symbol">⌂</span><span><b>Homepage top</b><small>home_top</small></span><em>Banner</em></div><div><span class="placement-symbol">▦</span><span><b>Between video cards</b><small>feed_inline</small></span><em>Banner</em></div><div><span class="placement-symbol">▣</span><span><b>Video detail sidebar</b><small>detail_sidebar</small></span><em>Banner</em></div><div><span class="placement-symbol">▤</span><span><b>Above related videos</b><small>detail_related</small></span><em>Banner</em></div><div><span class="placement-symbol">▷</span><span><b>Pre-roll before source video</b><small>preroll</small></span><em>Video</em></div></div></article></div></section>
+<section id="campaigns" class="section-block"><div class="section-heading"><div><p class="eyebrow">ADVERTISING</p><h2>Campaigns</h2><p class="muted">Approved advertiser creatives only. New campaigns start disabled unless you enable them.</p></div></div><div class="panel table-panel"><div class="table-wrap"><table><thead><tr><th>Campaign</th><th>Placement</th><th>Format</th><th>Status</th><th>30-day impressions</th><th>30-day clicks</th><th>Actions</th></tr></thead><tbody id="ad-campaigns"></tbody></table></div></div>
+<div class="panel form-panel"><div class="section-heading"><div><p class="eyebrow">CAMPAIGN SETUP</p><h3 id="ad-form-heading">Create campaign</h3><p class="muted">Add a banner creative or a short pre-roll video.</p></div><span class="small-tag">HTTPS assets</span></div>
+<form id="ad-form" class="ad-form"><input id="ad-id" type="hidden"><div class="form-grid"><div class="field full"><label for="ad-name">Campaign name</label><input id="ad-name" maxlength="100" required placeholder="e.g. Summer campaign"></div>
+<div class="field"><label for="ad-placement">Placement</label><select id="ad-placement"><option value="home_top">Homepage top</option><option value="feed_inline">Between video cards</option><option value="detail_sidebar">Video detail sidebar</option><option value="detail_related">Above related videos</option><option value="preroll">Pre-roll before source video</option></select></div>
+<div class="field"><label for="ad-countries">Target countries</label><input id="ad-countries" placeholder="US, GB, DE, AT"><small>Two-letter codes, comma-separated. Leave blank for all countries.</small></div>
+<div id="ad-banner-fields" class="field full"><label for="ad-image">Banner image URL</label><input id="ad-image" type="url" placeholder="https://advertiser.com/banner.jpg"><small>Direct HTTPS image URL.</small></div>
+<div class="field full"><label for="ad-target">Advertiser destination URL</label><input id="ad-target" type="url" placeholder="https://advertiser.com/landing-page" required></div>
+<div id="ad-video-fields" class="field full" hidden><label for="ad-media">Pre-roll video file URL</label><input id="ad-media" type="url" placeholder="https://advertiser.com/video.mp4"><small>Direct HTTPS MP4 or WebM file.</small><label for="ad-skip" class="sub-label">Allow skip after (seconds)</label><input id="ad-skip" type="number" min="5" max="30" value="5"></div></div>
+<label class="inline-check"><input id="ad-enabled" type="checkbox"><span>Enable campaign immediately</span></label><div class="form-actions"><button type="submit">Save campaign <span>→</span></button><button id="ad-reset" type="button" class="secondary">Clear form</button></div><p id="ad-message" class="message" role="status"></p></form></div>
+<p class="footnote">Current integration supports direct HTTPS banner images and video files. VAST tags and external ad-network scripts are not connected.</p></section>
+<section id="performance" class="section-block"><div class="section-heading"><div><p class="eyebrow">MEASUREMENT</p><h2>Performance</h2><p class="muted">Aggregated advertising events over the last 30 days.</p></div></div><div id="performance-stats" class="stat-grid"></div><div class="panel performance-note"><span class="note-icon">i</span><span>Impressions, clicks, pre-roll skips and completions update as visitors interact with enabled campaigns. No campaign activity is recorded until a creative is enabled and served.</span></div></section>
+<section id="catalogue" class="section-block catalogue-section"><div class="section-heading"><div><p class="eyebrow">LEGACY DATA / READ ONLY</p><h2>Catalogue data</h2><p class="muted">Historical D1 catalogue records and synchronization logs are retained for audit. Global source discovery runs separately.</p></div><button id="refresh" class="secondary" type="button">↻ Refresh catalogue</button></div>
+<div id="stats" class="stat-grid catalogue-stats"></div><div class="panel"><h3>Historical synchronization state</h3><dl id="state"></dl></div><div class="panel"><div class="section-heading"><h3>Recent synchronization logs</h3><span class="small-tag">Audit history</span></div><div class="table-wrap"><table><thead><tr><th>Started</th><th>Status</th><th>Trigger</th><th>Pages</th><th>Added</th><th>Updated</th><th>Removed</th><th>Details</th></tr></thead><tbody id="logs"></tbody></table></div></div><p class="footnote">Legacy AdultEmbed synchronization is disabled. These figures are historical D1 totals, not the live global catalogue count.</p></section>
+<footer class="admin-footer"><span>PORNIGO CONTROL CENTER</span><span>Private administration · Secure session</span></footer>
+</section></main><script src="/admin.js" defer></script></body></html>

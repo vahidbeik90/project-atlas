@@ -3,6 +3,7 @@
   const dashboard = document.getElementById("dashboard");
   const loginMessage = document.getElementById("login-message");
   const message = document.getElementById("dashboard-message");
+  const logoutButton = document.getElementById("logout");
   let pollTimer = null;
   let adCampaigns = [];
   let adStats = [];
@@ -22,9 +23,14 @@
   function showLogin() {
     dashboard.hidden = true;
     loginPanel.hidden = false;
+    logoutButton.hidden = true;
     if (pollTimer) clearInterval(pollTimer);
   }
-  function showDashboard() { loginPanel.hidden = true; dashboard.hidden = false; }
+  function showDashboard() {
+    loginPanel.hidden = true;
+    dashboard.hidden = false;
+    logoutButton.hidden = false;
+  }
   function stat(label, value) {
     const box = node("div", undefined, "stat");
     box.append(node("strong", Number(value || 0).toLocaleString()), node("span", label));
@@ -33,11 +39,7 @@
   function renderState(state, latest) {
     const dl = document.getElementById("state");
     dl.replaceChildren();
-    const pairs = [
-      ["Sync mode", state?.mode || "Not initialized"], ["Next page", state?.next_page || "—"],
-      ["Last successful sync", state?.last_success_at || "Never"], ["Last removed check", state?.last_removed_check_at || "Never"],
-      ["Latest run", latest?.status || "No runs yet"], ["Last error", state?.last_error || latest?.error || "None"]
-    ];
+    const pairs = [["Sync mode", state?.mode || "Not initialized"], ["Next page", state?.next_page || "—"], ["Last successful sync", state?.last_success_at || "Never"], ["Last removed check", state?.last_removed_check_at || "Never"], ["Latest run", latest?.status || "No runs yet"], ["Last error", state?.last_error || latest?.error || "None"]];
     for (const [label, value] of pairs) dl.append(node("dt", label), node("dd", String(value)));
   }
   function renderLogs(runs) {
@@ -48,7 +50,7 @@
       for (const value of [run.started_at, run.status, run.triggered_by, run.pages_processed, run.videos_added, run.videos_updated, run.videos_removed, run.error || run.message || "—"]) tr.append(node("td", String(value ?? "—")));
       body.append(tr);
     }
-    if (!body.children.length) { const tr = node("tr"); tr.append(node("td", "No synchronization history yet.")); body.append(tr); }
+    if (!body.children.length) { const tr = node("tr"); const cell = node("td", "No synchronization history yet."); cell.colSpan = 8; tr.append(cell); body.append(tr); }
   }
   async function refresh() {
     const [status, logs] = await Promise.all([request("/api/admin/status"), request("/api/admin/logs?limit=20")]);
@@ -61,8 +63,10 @@
     await refreshAds().catch(error => { document.getElementById("ad-message").textContent = error.message; });
   }
   function eventTotal(creativeId, eventType) {
-    return adStats.filter(item => item.creative_id === creativeId && item.event_type === eventType)
-      .reduce((sum, item) => sum + Number(item.total || 0), 0);
+    return adStats.filter(item => item.creative_id === creativeId && item.event_type === eventType).reduce((sum, item) => sum + Number(item.total || 0), 0);
+  }
+  function totalEvents(eventType) {
+    return adStats.filter(item => item.event_type === eventType).reduce((sum, item) => sum + Number(item.total || 0), 0);
   }
   function parseCountries(value) {
     try { return JSON.parse(value || "[]"); } catch { return []; }
@@ -72,8 +76,7 @@
     body.replaceChildren();
     for (const campaign of adCampaigns) {
       const tr = node("tr");
-      const values = [campaign.name, campaign.placement, campaign.format, campaign.enabled ? "Enabled" : "Disabled",
-        eventTotal(campaign.id, "impression"), eventTotal(campaign.id, "click")];
+      const values = [campaign.name, campaign.placement, campaign.format, campaign.enabled ? "Enabled" : "Disabled", eventTotal(campaign.id, "impression"), eventTotal(campaign.id, "click")];
       values.forEach((value, index) => {
         const cell = node("td", String(value));
         if (index === 3) cell.className = campaign.enabled ? "status-enabled" : "status-disabled";
@@ -90,14 +93,10 @@
       tr.append(actions);
       body.append(tr);
     }
-    if (!body.children.length) { const tr = node("tr"); tr.append(node("td", "No advertising campaigns yet.")); body.append(tr); }
+    if (!body.children.length) { const tr = node("tr"); const cell = node("td", "No advertising campaigns yet. Create your first campaign below."); cell.colSpan = 7; tr.append(cell); body.append(tr); }
     const stats = document.getElementById("ad-stats");
-    stats.replaceChildren(
-      stat("30-day impressions", adStats.filter(x => x.event_type === "impression").reduce((n,x) => n + Number(x.total || 0), 0)),
-      stat("30-day ad clicks", adStats.filter(x => x.event_type === "click").reduce((n,x) => n + Number(x.total || 0), 0)),
-      stat("30-day skipped pre-rolls", adStats.filter(x => x.event_type === "skip").reduce((n,x) => n + Number(x.total || 0), 0)),
-      stat("30-day completed pre-rolls", adStats.filter(x => x.event_type === "complete").reduce((n,x) => n + Number(x.total || 0), 0))
-    );
+    stats.replaceChildren(stat("30-day impressions", totalEvents("impression")), stat("30-day ad clicks", totalEvents("click")), stat("30-day skipped pre-rolls", totalEvents("skip")), stat("30-day completed pre-rolls", totalEvents("complete")));
+    document.getElementById("performance-stats").replaceChildren(stat("Impressions", totalEvents("impression")), stat("Clicks", totalEvents("click")), stat("Pre-roll skips", totalEvents("skip")), stat("Pre-roll completions", totalEvents("complete")));
   }
   async function refreshAds() {
     const data = await request("/api/admin/ads");
@@ -151,8 +150,8 @@
       if (pollTimer) clearInterval(pollTimer);
       pollTimer = setInterval(() => refresh().catch(error => { message.textContent = error.message; }), 10000);
     } catch (error) {
-      if (/Authentication required/i.test(error.message)) showLogin();
-      else { showLogin(); loginMessage.textContent = error.message; }
+      showLogin();
+      loginMessage.textContent = error.message;
     }
   }
   document.getElementById("login-form").onsubmit = async event => {
@@ -185,8 +184,11 @@
       resetAfterSave: true
     });
   };
+  document.querySelectorAll(".admin-nav a").forEach(link => link.addEventListener("click", () => {
+    document.querySelectorAll(".admin-nav a").forEach(item => item.classList.toggle("active", item === link));
+  }));
   updateAdFields();
-  document.getElementById("logout").onclick = async () => {
+  logoutButton.onclick = async () => {
     try { await request("/api/admin/logout", { method: "POST", body: "{}" }); } catch {}
     showLogin();
   };
