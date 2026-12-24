@@ -515,6 +515,15 @@ assert.ok(appSource.includes("function recordOutboundClick") || appSource.includ
 assert.ok(appSource.includes("Popularity") && appSource.includes("Source-reported views plus Pornigo referrals"), "public popularity must disclose its combined source/referral basis");
 assert.ok(appSource.includes('"/videos/trending"') && appSource.includes('"/videos/most-clicked"'), "Trending and Most Clicked pages should use their dedicated endpoints");
 assert.ok(publicHtmlSource.includes('id="language-select"') && !publicHtmlSource.includes('value="fa"'), "header language choices must exclude Persian");
+assert.ok(!publicHtmlSource.includes('aria-label="Main navigation"') && !publicHtmlSource.includes('href="/random"'), "the large header navigation and Random control must be removed");
+assert.ok(!appSource.includes('page === "random"'), "the removed Random control must not leave a public random page route");
+assert.ok(publicHtmlSource.includes('grid-template-areas:"brand tools" "search search"'), "mobile header should keep language and Saved opposite the logo in the top row");
+assert.ok(publicHtmlSource.includes('position:relative;top:auto;z-index:5'), "the public header must scroll normally and must not remain sticky");
+assert.ok(publicHtmlSource.includes('aria-label="Explore the catalogue"'), "catalogue navigation should remain reachable in the footer");
+assert.ok(appSource.includes('ctx.view.append(adSlot("home_top", ctx));'), "the top banner slot must be injected globally, including video details");
+assert.ok(appSource.includes('ad-slot ad-slot-top ad-slot-empty'), "the global banner position must remain reserved when no campaign is active");
+assert.ok(adminHtmlSource.includes("Site-wide top banner under header"), "admin campaign placement must describe the global top banner accurately");
+
 assert.ok(publicHtmlSource.includes('class="gate-card"') && publicHtmlSource.includes("I am under 18"), "the age gate should use the redesigned two-choice layout");
 assert.ok(appSource.includes('const destination = "/video/" + String(item.id)'), "discovery cards must open the Pornigo scene detail page first");
 assert.ok(!appSource.includes("location.replace(source)"), "opening the original source must preserve the Pornigo detail page in browser history");
