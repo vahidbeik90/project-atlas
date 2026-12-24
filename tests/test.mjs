@@ -50,16 +50,14 @@ assert.equal(normalizeScene({ ...sourceScene, urls: { watch: null, official: "ht
   "official-only destinations are excluded so paid studio pages are never used as playback fallbacks");
 assert.equal(normalizeScene({ ...sourceScene, urls: { watch: null, official: "https://faphouse.com/videos/example" } }).source_url,
   "https://faphouse.com/videos/example", "covered public FapHouse video pages should remain discoverable when the API has no watch URL");
-const coverlessScene = normalizeScene({ ...sourceScene, cover: null });
-assert.ok(coverlessScene, "a scene with a valid source URL should remain discoverable when the provider has no cover");
-assert.equal(coverlessScene.thumbnail, null, "a missing source cover must stay empty rather than being replaced with a fake poster");
+assert.equal(normalizeScene({ ...sourceScene, cover: null }), null,
+  "scenes without a real source cover must be excluded instead of showing a fake poster");
 assert.equal(normalizeScene({ ...sourceScene, cover: "https://cdn.perverzija.com/covers/scene.webp", urls: { watch: null, official: null } }), null,
   "scenes without a public watch URL must be excluded");
 assert.equal(normalizeScene({ ...sourceScene, urls: { watch: "javascript:alert(1)" } }), null,
   "unsafe watch URLs must be excluded");
-const untrustedCoverScene = normalizeScene({ ...sourceScene, cover: "https://cdn.perverzija.com.evil.test/cover.jpg" });
-assert.ok(untrustedCoverScene, "an untrusted cover URL must not discard an otherwise valid source-linked scene");
-assert.equal(untrustedCoverScene.thumbnail, null, "untrusted cover hosts must be rejected even when the scene itself remains listed");
+assert.equal(normalizeScene({ ...sourceScene, cover: "https://cdn.perverzija.com.evil.test/cover.jpg" }), null,
+  "scenes with an untrusted cover host must be excluded");
 
 const analSceneOne = { ...sourceScene, id: 1611930, scene_title: "Anal Punishment", tags: [{ slug: "anal", name: "Anal" }, { slug: "anal-sex", name: "Anal Sex" }], performers: [{ slug: "female-one", name: "Female One", gender: "female" }, { slug: "male-one", name: "Male One", gender: "male" }] };
 const analSceneTwo = { ...sourceScene, id: 1611931, scene_title: "A Good Old Fashioned Orgy", tags: [{ slug: "anal", name: "Anal" }, { slug: "anal-masturbation", name: "Anal Masturbation" }, { slug: "orgy", name: "Orgy" }], performers: [{ slug: "female-two", name: "Female Two", gender: "female" }, { slug: "male-two", name: "Male Two", gender: "male" }, { slug: "male-extra", name: "Male Extra", gender: "male" }, { slug: "female-extra", name: "Female Extra", gender: "female" }] };
@@ -422,7 +420,7 @@ assert.ok(appSource.includes("if (!current(ctx)) return"));
 assert.ok(!["Back to Home", "Play video", "Press Play to request the official player", "safePlayerUrl", "adultembed.com"].some(value => appSource.includes(value)), "public client must not expose legacy player or navigation controls");
 assert.ok(appSource.includes("pointerenter"), "source-provided video previews should play on hover where available");
 assert.ok(appSource.includes("setTimeout(stopPreview, 8000)"), "available preview clips should stop after eight seconds");
-assert.ok(appSource.includes('if (poster) image.addEventListener("error", () => image.replaceWith(coverFallback())'), "cards with broken source covers should keep their listing and show an explicit placeholder");
+assert.ok(appSource.includes('if (image) image.addEventListener("error", () => link.remove())'), "cards with broken source covers must be removed");
 assert.ok(appSource.includes("pager-pages"), "search and taxonomy pages should render numbered pagination");
 assert.ok(appSource.includes('if (!/^\\d{1,12}$/.test(id))'), "numeric scene IDs must pass detail-page validation");
 assert.ok(appSource.includes('control.addEventListener("change", () => applyFilters())'), "catalogue filters must auto-apply when a selection changes");
@@ -447,8 +445,7 @@ assert.ok(adminHtmlSource.includes("Ad operations") && adminJsSource.includes("/
 assert.ok(appSource.includes("per_page: 9"), "each compact related-video section should request no more than nine cards");
 assert.ok(appSource.includes('class: "related-section"') && appSource.includes('"View more"'), "related videos should use compact sections with a separate full-list link");
 assert.ok(!appSource.includes('class: "load-more"'), "video details must not expand into an unlimited related-video feed");
-assert.ok(appSource.includes("image.replaceWith(coverFallback())"), "broken source covers should show a clearly labelled placeholder without deleting the scene card");
-assert.ok(appSource.includes("Source cover unavailable"), "coverless scenes must not be given fake poster artwork");
+assert.ok(appSource.includes('if (!thumbnail || (!watchUrl && !approvedOfficial)) return null;'), "scenes without a validated source cover must be excluded");
 assert.ok(!appSource.includes('"Apply"'), "filters must not require a separate Apply button");
 assert.ok(appSource.includes("ctx.restoreScroll?.()"), "category results and detail pages must restore scroll after content is rebuilt");
 assert.ok(appSource.includes('"/catalogue/categories/" + arg + "/videos"') && appSource.includes('"/catalogue/tags/" + arg + "/videos"'), "category and tag pages must have dedicated endpoints");
