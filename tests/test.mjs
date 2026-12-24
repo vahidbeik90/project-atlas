@@ -231,7 +231,7 @@ const apiCases = [
   ["/api/search?query=a&page=2", 200], ["/api/search?page=0", 400], ["/api/search?evil=1", 400],
   ["/api/search?constructor=1", 400], ["/api/videos/trending?page=51", 200], ["/api/search?page=10001", 400], ["/api/videos/removed?since=2026-12-01", 404],
   ["/api/videos/1/status", 404], ["/api/videos/1/embed", 404], ["/api/suggest?q=a", 400], ["/api/nope", 404], ["/api/videos/404", 404],
-  ["/api/videos/429", 404], ["/api/videos/500", 404], ["/api/scene/1611928", 200], ["/api/catalogue/categories/anal/videos?page=1", 200], ["/api/catalogue/tags/anal/videos?page=1", 200], ["/video/1611928-studio-performer-scene", 200], ["/video/404", 404], ["/advertise", 200], ["/nothing", 404],
+  ["/api/videos/429", 404], ["/api/videos/500", 404], ["/api/scene/1611928", 200], ["/api/catalogue/categories/anal/videos?page=1", 200], ["/api/catalogue/tags/anal/videos?page=1", 200], ["/video/1611928-studio-performer-scene", 200], ["/video/404", 404], ["/advertise", 200], ["/impressum", 200], ["/nothing", 404],
   ["/sitemap.xml", 200], ["/robots.txt", 200]
 ];
 const get = path => worker.fetch(new Request(`https://x.dev${path}`), assetEnv);
@@ -290,6 +290,48 @@ const tamperedSession = await worker.fetch(new Request("https://x.dev/api/admin/
   headers: { cookie: `${sessionCookie.split(";")[0]}tampered` }
 }), { ...assetEnv, DB: fakeDb, ADMIN_SESSION_SECRET: "x".repeat(40) });
 assert.equal(tamperedSession.status, 401, "tampered admin cookies must be rejected");
+
+// Private listing feedback and content-report submission must be same-origin,
+// rate-limited, validated, stored in D1 and visible only to an authenticated admin.
+const feedbackDb = new FakeD1();
+const feedbackEnv = { ...assetEnv, DB: feedbackDb, ADMIN_SESSION_SECRET: "x".repeat(40) };
+const wrongFeedbackOrigin = await worker.fetch(new Request("https://x.dev/api/feedback", {
+  method: "POST", headers: { origin: "https://evil.dev", "content-type": "application/json" },
+  body: JSON.stringify({ video_id: "1611928", feedback_type: "vote", vote: "accurate" })
+}), feedbackEnv);
+assert.equal(wrongFeedbackOrigin.status, 403, "public feedback must reject cross-origin submissions");
+const feedbackVote = await worker.fetch(new Request("https://x.dev/api/feedback", {
+  method: "POST", headers: { origin: "https://x.dev", "cf-connecting-ip": "203.0.113.10", "content-type": "application/json" },
+  body: JSON.stringify({ video_id: "1611928", feedback_type: "vote", vote: "accurate" })
+}), feedbackEnv);
+assert.equal(feedbackVote.status, 201, "accurate/inaccurate votes should be accepted");
+const feedbackVoteBody = await feedbackVote.json();
+assert.ok(feedbackVoteBody.reference);
+assert.equal(feedbackDb.feedback[0].video_id, "1611928");
+const safetyReport = await worker.fetch(new Request("https://x.dev/api/feedback", {
+  method: "POST", headers: { origin: "https://x.dev", "cf-connecting-ip": "203.0.113.11", "content-type": "application/json" },
+  body: JSON.stringify({
+    video_id: "1611928", listing_url: "https://x.dev/video/1611928", source_url: "https://tube.example/watch/1",
+    feedback_type: "safety", reason: "copyright", reporter_name: "Rights Holder",
+    reporter_email: "rights@example.com", details: "I am authorised to report this material and request review of this specific listing.",
+    good_faith: true
+  })
+}), feedbackEnv);
+assert.equal(safetyReport.status, 201, "good-faith safety and rights notices should be accepted");
+const privateQueueDenied = await worker.fetch(new Request("https://x.dev/api/admin/feedback?status=all"), feedbackEnv);
+assert.equal(privateQueueDenied.status, 401, "feedback reports must remain private to authenticated administrators");
+const feedbackQueue = await worker.fetch(new Request("https://x.dev/api/admin/feedback?status=all", {
+  headers: { cookie: sessionCookie.split(";")[0] }
+}), feedbackEnv);
+assert.equal(feedbackQueue.status, 200);
+const feedbackQueueBody = await feedbackQueue.json();
+assert.equal(feedbackQueueBody.feedback.length, 2);
+const feedbackUpdate = await worker.fetch(new Request("https://x.dev/api/admin/feedback/update", {
+  method: "POST",
+  headers: { origin: "https://x.dev", cookie: sessionCookie.split(";")[0], "content-type": "application/json" },
+  body: JSON.stringify({ id: safetyReport.headers.get("x-unused") || feedbackQueueBody.feedback[0].id, status: "reviewing", admin_note: "Under review" })
+}), feedbackEnv);
+assert.equal(feedbackUpdate.status, 200, "an authenticated administrator should be able to update report status");
 
 
 const emptyPublicAds = await worker.fetch(new Request("https://x.dev/api/ads?placement=preroll"), assetEnv);
@@ -438,15 +480,20 @@ const { readFile: readAdminFile } = await import("node:fs/promises");
 const adminHtmlSource = await readAdminFile(new URL("../public/admin.html", import.meta.url), "utf8");
 const publicHtmlSource = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
 assert.ok(publicHtmlSource.includes('href="/advertise">Advertise with Us'));
+assert.ok(publicHtmlSource.includes('href="/impressum">Impressum'));
 assert.ok(!publicHtmlSource.includes('href="/admin">Admin'), "admin access should not be advertised in the public footer");
 assert.ok(publicHtmlSource.includes('href="/removal">Content removal'));
-assert.ok(publicHtmlSource.includes('src="/assets/pornigo-logo.webp"'), "the selected horizontal PORNIGO logo must render in the public header");
-assert.ok(publicHtmlSource.includes('href="/assets/pornigo-favicon.webp"'), "the selected PORNIGO icon must be the site favicon");
+assert.ok(publicHtmlSource.includes('src="/assets/pornigo-logo-v2.webp"'), "the selected horizontal PORNIGO logo must render in the public header");
+assert.ok(publicHtmlSource.includes('href="/assets/pornigo-favicon-v2.webp"'), "the selected PORNIGO icon must be the site favicon");
 assert.ok(publicHtmlSource.includes('--accent:#C2184A') && publicHtmlSource.includes('--accent2:#7041C8'), "site accents must use the approved crimson and violet palette");
 const workerSource = await readFile(new URL("../src/worker.js", import.meta.url), "utf8");
 assert.ok(workerSource.includes("async scheduled(_controller, env)"), "privacy data-retention cleanup must run on schedule");
 assert.ok(workerSource.includes("DELETE FROM ad_events WHERE created_at < ?"), "advertising events must have a finite retention period");
 assert.ok(workerSource.includes("DELETE FROM admin_login_attempts WHERE window_started_at < ?"), "old administrator login digests must be removed");
+assert.ok(workerSource.includes("DELETE FROM feedback_rate_limits WHERE window_started_at < ?"), "temporary feedback rate-limit hashes must be removed");
+assert.ok(workerSource.includes("DELETE FROM listing_feedback WHERE status IN ('resolved','rejected')"), "closed feedback records must have a finite retention period");
+assert.ok(workerSource.includes("async function submitListingFeedback"), "private feedback endpoint must exist");
+assert.ok(workerSource.includes('path === "/api/admin/feedback"'), "admin feedback queue endpoint must exist");
 assert.ok(workerSource.includes('hmac(secret, value || "unknown")'), "administrator IP rate-limit values must be keyed digests rather than plain IPs");
 assert.ok(appSource.includes("Good-faith statement: I believe in good faith"), "content removal notices must include a good-faith declaration");
 const adminJsSource = await readAdminFile(new URL("../public/admin.js", import.meta.url), "utf8");
