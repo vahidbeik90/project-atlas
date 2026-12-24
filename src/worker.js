@@ -127,7 +127,7 @@ async function submitListingFeedback(request, env, url) {
   catch { return jsonResponse({ error: "Invalid feedback request. Check the form and try again." }, 400); }
 
   const feedbackType = String(body.feedback_type || "");
-  if (!["vote", "correction", "safety"].includes(feedbackType)) return jsonResponse({ error: "Choose a valid feedback type." }, 400);
+  if (!["vote", "correction", "safety", "privacy", "advertiser"].includes(feedbackType)) return jsonResponse({ error: "Choose a valid feedback type." }, 400);
   const videoId = cleanText(body.video_id, 12);
   if (videoId && !/^\d{1,12}$/.test(videoId)) return jsonResponse({ error: "Invalid video identifier." }, 400);
   const listingUrl = cleanText(body.listing_url, 2048);
@@ -157,7 +157,7 @@ async function submitListingFeedback(request, env, url) {
     if (!videoId) return jsonResponse({ error: "A video identifier is required for this correction." }, 400);
     details = cleanText(body.details, 500);
     if (reason === "other" && details.length < 8) return jsonResponse({ error: "Please add a short explanation for this correction." }, 400);
-  } else {
+  } else if (feedbackType === "safety") {
     reason = String(body.reason || "");
     if (!FEEDBACK_SAFETY_REASONS.includes(reason)) return jsonResponse({ error: "Choose a report category." }, 400);
     if (!listingUrl) return jsonResponse({ error: "Provide the exact Pornigo video page URL being reported." }, 400);
@@ -173,6 +173,23 @@ async function submitListingFeedback(request, env, url) {
       return jsonResponse({ error: "Enter a valid email address or leave it blank for this safety report." }, 400);
     }
     if (body.good_faith !== true) return jsonResponse({ error: "Please confirm the good-faith statement before submitting." }, 400);
+  } else if (feedbackType === "privacy") {
+    reason = String(body.reason || "");
+    if (!["access","rectification","erasure","restriction","portability","objection","other"].includes(reason)) return jsonResponse({ error: "Choose a privacy request type." }, 400);
+    details = cleanText(body.details, 1000);
+    reporterName = cleanText(body.reporter_name, 100);
+    reporterEmail = cleanText(body.reporter_email, 254).toLowerCase();
+    if (details.length < 20 || !reporterName || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reporterEmail)) {
+      return jsonResponse({ error: "Provide your name, a valid contact email and a short explanation of your privacy request." }, 400);
+    }
+  } else if (feedbackType === "advertiser") {
+    reason = "campaign_enquiry";
+    details = cleanText(body.details, 1500);
+    reporterName = cleanText(body.reporter_name, 100);
+    reporterEmail = cleanText(body.reporter_email, 254).toLowerCase();
+    if (details.length < 20 || !reporterName || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reporterEmail)) {
+      return jsonResponse({ error: "Provide your contact name, a valid business email and campaign details." }, 400);
+    }
   }
 
   const ip = request.headers.get("cf-connecting-ip") || "unknown";
