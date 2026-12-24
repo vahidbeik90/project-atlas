@@ -17,6 +17,19 @@ const safeHttps = (value, { image = false } = {}) => {
   }
 };
 const cleanText = (value, max = 500) => typeof value === "string" ? value.trim().slice(0, max) : "";
+const normalizeLanguageHint = value => {
+  const raw = cleanText(typeof value === "object" ? value.code || value.name : value, 30).toLowerCase().replace(/_/g, "-");
+  const aliases = {
+    english:"en", german:"de", deutsch:"de", spanish:"es", español:"es", french:"fr", français:"fr",
+    portuguese:"pt", português:"pt", italian:"it", italiano:"it", russian:"ru", русский:"ru",
+    dutch:"nl", nederlands:"nl", polish:"pl", polski:"pl", turkish:"tr", türkçe:"tr",
+    japanese:"ja", 日本語:"ja", chinese:"zh", 中文:"zh", arabic:"ar", العربية:"ar",
+    hindi:"hi", हिन्दी:"hi", korean:"ko", 한국어:"ko"
+  };
+  if (aliases[raw]) return aliases[raw];
+  const code = raw.split("-")[0];
+  return ["en","de","es","fr","pt","it","ru","nl","pl","tr","ja","zh","ar","hi","ko"].includes(code) ? code : null;
+};
 const ref = value => value && typeof value === "object" ? {
   name: cleanText(value.name, 180),
   slug: cleanText(value.slug, 120)
@@ -87,6 +100,7 @@ export function normalizeScene(raw) {
     provider_label: SOURCE_LABEL,
     external_id: String(Number(raw.id)),
     title: cleanText(raw.title || raw.scene_title, 500) || "Untitled scene",
+    original_language: normalizeLanguageHint(raw.language || raw.lang || raw.locale || raw.language_code),
     description: "",
     thumbnail,
     duration: durationLabel(durationSeconds),
