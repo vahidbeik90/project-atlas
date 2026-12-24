@@ -344,7 +344,7 @@ async function sitemap(url) {
 
 function cleanOutboundText(value, maxLength = 500) {
   return typeof value === "string"
-    ? value.replace(/[\\u0000-\\u001f\\u007f]/g, " ").replace(/\\s+/g, " ").trim().slice(0, maxLength)
+    ? value.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, maxLength)
     : "";
 }
 function safeOutboundSource(value) {
@@ -373,7 +373,7 @@ function cleanSourceViews(value) {
 }
 function sceneNumericId(value) {
   const id = String(value || "").replace(/^pvdb-/, "");
-  return /^\\d{1,12}$/.test(id) ? id : null;
+  return /^\d{1,12}$/.test(id) ? id : null;
 }
 async function recordOutboundClick(db, body, countryCode = "XX") {
   if (!db) throw new Error("D1 database binding DB is not configured");
