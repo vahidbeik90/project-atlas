@@ -74,7 +74,7 @@ export function normalizeScene(raw) {
   const approvedOfficial = officialHost === "faphouse.com" || officialHost.endsWith(".faphouse.com")
     ? officialUrl : null;
   const thumbnail = safeHttps(raw.cover, { image: true });
-  if (!watchUrl && !approvedOfficial) return null;
+  if (!thumbnail || (!watchUrl && !approvedOfficial)) return null;
   const sourceUrl = watchUrl || approvedOfficial;
   const tags = refs(raw.tags);
   const performers = refs(raw.performers);
