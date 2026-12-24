@@ -421,6 +421,81 @@
   }
 
 
+  async function sendListingFeedback(payload) {
+    const response = await fetch("/api/feedback", {
+      method: "POST", credentials: "same-origin",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify(payload)
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || "Your feedback could not be submitted.");
+    return data;
+  }
+
+  function videoFeedbackPanel(videoId) {
+    const panel = h("section", { class: "feedback-panel" },
+      h("div", { class: "feedback-heading" },
+        h("div", {}, h("p", { class: "feedback-kicker" }, "HELP IMPROVE PORNIGO"), h("h2", {}, "Was this listing accurate?")),
+        h("span", { class: "feedback-private-label" }, "Private feedback")
+      ),
+      h("p", { class: "feedback-description" }, "Your response is sent privately to the Pornigo team. It will not appear as a public comment."),
+    );
+    const message = h("p", { class: "feedback-status", role: "status", "aria-live": "polite" });
+    const actions = h("div", { class: "feedback-votes" });
+    const accurate = h("button", { class: "feedback-vote", type: "button" }, "✓  Yes, accurate");
+    const inaccurate = h("button", { class: "feedback-vote secondary", type: "button" }, "↗  Needs correction");
+    const correctionForm = h("form", { class: "feedback-correction", hidden: true });
+    const reason = h("select", { name: "reason", required: true },
+      h("option", { value: "" }, "Choose what is incorrect"),
+      h("option", { value: "wrong_title" }, "Incorrect title"),
+      h("option", { value: "wrong_cover" }, "Incorrect or broken cover"),
+      h("option", { value: "wrong_performer" }, "Incorrect performer"),
+      h("option", { value: "wrong_category" }, "Incorrect category or tags"),
+      h("option", { value: "broken_source" }, "Broken source link"),
+      h("option", { value: "duplicate" }, "Duplicate listing"),
+      h("option", { value: "other" }, "Something else")
+    );
+    const details = h("textarea", { name: "details", rows: "3", maxlength: "500", placeholder: "Optional details (up to 500 characters)" });
+    const submit = h("button", { type: "submit" }, "Send correction");
+    correctionForm.append(
+      h("label", {}, "What needs correcting?", reason),
+      h("label", {}, "Additional details", details),
+      submit
+    );
+    const safety = h("a", { class: "feedback-safety-link", href: "/removal?video=" + encodeURIComponent(videoId) }, "Report a safety, privacy or rights issue");
+    async function send(payload, button) {
+      button.disabled = true;
+      accurate.disabled = true;
+      inaccurate.disabled = true;
+      message.textContent = "Sending securely…";
+      try {
+        await sendListingFeedback(payload);
+        message.textContent = "Thank you. Your feedback has been sent privately for review.";
+        correctionForm.hidden = true;
+        safety.hidden = true;
+      } catch (error) {
+        message.textContent = error.message;
+        button.disabled = false;
+        accurate.disabled = false;
+        inaccurate.disabled = false;
+      }
+    }
+    accurate.addEventListener("click", () => send({ video_id: videoId, feedback_type: "vote", vote: "accurate" }, accurate));
+    inaccurate.addEventListener("click", () => {
+      correctionForm.hidden = false;
+      reason.focus();
+      message.textContent = "Choose the item that needs correcting.";
+    });
+    correctionForm.addEventListener("submit", event => {
+      event.preventDefault();
+      if (!reason.value) { message.textContent = "Choose a correction category."; return; }
+      send({ video_id: videoId, feedback_type: "correction", reason: reason.value, details: details.value }, submit);
+    });
+    actions.append(accurate, inaccurate);
+    panel.append(actions, correctionForm, safety, message);
+    return panel;
+  }
+
   async function videoPage(ctx, rawId, query = {}) {
     const id = String(rawId || "").split("-")[0].replace(/^pvdb-/, "");
     if (!/^\d{1,12}$/.test(id)) throw new Error("Invalid video.");
@@ -464,7 +539,10 @@
       ? h("a", { href: `/studio/${scene.studio.slug}` }, scene.studio.name) : null;
     const detailInfo = h("section", { class: "detail-info" },
       h("h1", {}, scene.title || "Untitled video"),
-      h("div", { class: "detail-source" }, "Available to watch on: ", sourceLabel, scene.published_at ? ` · ${scene.published_at}` : ""),
+      h("div", { class: "detail-source" },
+        h("span", {}, "Available to watch on: ", sourceLabel, scene.published_at ? ` · ${scene.published_at}` : ""),
+        source ? h("a", { class: "source-website-link", href: source, rel: "nofollow noopener", onClick: event => { event.preventDefault(); showPreRoll(source); } }, "Visit original source ↗") : null
+      ),
       adSlot("detail_sidebar", ctx),
       studio ? h("p", {}, h("b", {}, "Studio: "), studio) : null,
       performerLinks.length ? h("div", { class: "detail-block" }, h("b", {}, "Performers"), h("div", { class: "chips" }, performerLinks)) : null,
@@ -472,6 +550,7 @@
       h("p", { class: "detail-attribution" }, "Metadata provided by Perverzija DB. The video is not hosted by Pornigo.")
     );
     ctx.view.append(h("div", { class: "video-detail" }, player, detailInfo));
+    ctx.view.append(videoFeedbackPanel(id));
     ctx.view.append(adSlot("detail_related", ctx));
     const relatedSeen = new Set([String(scene.id)]);
     if (performers[0]?.slug) {
