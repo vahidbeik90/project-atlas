@@ -506,8 +506,8 @@ const faviconSvgSource = await readFile(new URL("../public/assets/pornigo-favico
 assert.ok(faviconSvgSource.includes("<svg") && faviconSvgSource.includes("#C2184A") && faviconSvgSource.includes("#7041C8"), "favicon must use the approved brand palette");
 assert.ok(publicHtmlSource.includes('--accent:#C2184A') && publicHtmlSource.includes('--accent2:#7041C8'), "site accents must use the approved crimson and violet palette");
 assert.ok(!publicHtmlSource.includes("#d42d9a"), "legacy bright pink accents must not override the approved brand palette");
-assert.ok(workerSource.includes("const robotsMeta = noIndex ?"), "route-specific robots metadata must be applied consistently");
 const workerSource = await readFile(new URL("../src/worker.js", import.meta.url), "utf8");
+assert.ok(workerSource.includes("const robotsMeta = noIndex ?"), "route-specific robots metadata must be applied consistently");
 assert.ok(workerSource.includes("async scheduled(_controller, env)"), "privacy data-retention cleanup must run on schedule");
 assert.ok(workerSource.includes("DELETE FROM ad_events WHERE created_at < ?"), "advertising events must have a finite retention period");
 assert.ok(workerSource.includes("DELETE FROM admin_login_attempts WHERE window_started_at < ?"), "old administrator login digests must be removed");
