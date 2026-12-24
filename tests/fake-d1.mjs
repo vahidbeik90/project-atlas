@@ -55,7 +55,7 @@ export class FakeD1 {
     if (/SELECT video_id,title,thumbnail_url AS thumbnail,duration,source_site/i.test(q) && /FROM video_outbound_stats WHERE clicks_total>0/i.test(q)) {
       return { results: [...this.videoOutboundStats.values()].filter(row=>row.clicks_total>0)
         .sort((a,b)=>b.clicks_total-a.clicks_total || b.last_clicked_at.localeCompare(a.last_clicked_at))
-        .slice(0,Number(values[0]||24)).map(row=>({...row,thumbnail:row.thumbnail_url})) };
+        .slice(0,Number(values[0]||24)).map(row=>({...row,thumbnail:row.thumbnail_url,outbound_clicks:row.clicks_total})) };
     }
     if (/SELECT s.video_id,s.title,s.thumbnail_url AS thumbnail,s.duration,s.source_site/i.test(q) && /FROM video_outbound_click_events e JOIN video_outbound_stats/i.test(q)) {
       const cutoff=values[0], limit=Number(values[1]||24), counts=new Map();
