@@ -111,7 +111,9 @@
     wrong_category: "Incorrect category / tags", broken_source: "Broken source link", duplicate: "Duplicate listing",
     illegal_content: "Suspected illegal content", underage: "Suspected underage content",
     nonconsensual: "Non-consensual content", exploitation: "Coercion / trafficking / exploitation",
-    copyright: "Copyright / IP rights", privacy: "Privacy / personal data", wrong_source: "Wrong / misleading source", other: "Other"
+    copyright: "Copyright / IP rights", privacy: "Privacy / personal data", wrong_source: "Wrong / misleading source", other: "Other",
+    access: "Privacy data access", rectification: "Privacy data correction", erasure: "Privacy erasure", restriction: "Privacy restriction",
+    portability: "Privacy portability", objection: "Privacy objection", campaign_enquiry: "Advertising enquiry"
   };
   function renderFeedback() {
     const body = document.getElementById("feedback-items");
@@ -124,7 +126,7 @@
       const row = node("tr");
       row.append(node("td", item.created_at || "—"));
       const typeCell = node("td");
-      typeCell.append(node("strong", item.feedback_type === "vote" ? "Accuracy vote" : item.feedback_type === "correction" ? "Correction" : "Safety / rights"));
+      typeCell.append(node("strong", item.feedback_type === "vote" ? "Accuracy vote" : item.feedback_type === "correction" ? "Correction" : item.feedback_type === "safety" ? "Safety / rights" : item.feedback_type === "privacy" ? "Privacy request" : "Advertising enquiry"));
       if (item.vote) typeCell.append(node("small", item.vote === "accurate" ? "Marked accurate" : "Marked inaccurate"));
       if (item.reason) typeCell.append(node("small", feedbackReasonLabels[item.reason] || item.reason));
       row.append(typeCell);
