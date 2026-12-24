@@ -248,8 +248,6 @@ assert.equal(localSearch.status, 200);
 assert.equal((await localSearch.json()).source, "perverzija", "public search must use the active global metadata source even when legacy D1 records exist");
 const localTrending = await worker.fetch(new Request("https://x.dev/api/videos/trending?per_page=8"), { ...assetEnv, DB: new FakeD1() });
 assert.equal((await localTrending.json()).source, "perverzija", "trending must use the active global metadata source");
-const localRandom = await worker.fetch(new Request("https://x.dev/api/videos/random?count=8"), { ...assetEnv, DB: new FakeD1() });
-assert.equal((await localRandom.json()).source, "perverzija", "long-form discovery must use the active global metadata source");
 assert.ok(calls.slice(callsBeforeLocal).every(value => value.startsWith("https://api.perverzija.com/")), "D1-backed discovery must query only the approved metadata source, never the legacy AdultEmbed search");
 const html = await (await get("/terms")).text();
 assert.ok(html.includes('rel="canonical" href="https://x.dev/terms"'));
@@ -517,6 +515,7 @@ assert.ok(appSource.includes('"/videos/trending"') && appSource.includes('"/vide
 assert.ok(publicHtmlSource.includes('id="language-select"') && !publicHtmlSource.includes('value="fa"'), "header language choices must exclude Persian");
 assert.ok(!publicHtmlSource.includes('aria-label="Main navigation"') && !publicHtmlSource.includes('href="/random"'), "the large header navigation and Random control must be removed");
 assert.ok(!appSource.includes('page === "random"'), "the removed Random control must not leave a public random page route");
+assert.ok(!appSource.includes("randomLink") && !workerSource.includes("/videos/random"), "Random controls and their unused route/API must be fully removed");
 assert.ok(publicHtmlSource.includes('grid-template-areas:"brand tools" "search search"'), "mobile header should keep language and Saved opposite the logo in the top row");
 assert.ok(publicHtmlSource.includes('position:relative;top:auto;z-index:5'), "the public header must scroll normally and must not remain sticky");
 assert.ok(publicHtmlSource.includes('aria-label="Explore the catalogue"'), "catalogue navigation should remain reachable in the footer");
