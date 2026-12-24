@@ -308,6 +308,56 @@
     return years === 1 ? "1 year ago" : `${years} years ago`;
   }
 
+  async function translateSceneTitles(items, ctx) {
+    const language = currentLanguage;
+    const eligible = (Array.isArray(items) ? items : []).filter(item =>
+      item && item.id && item.title && /^pvdb-?\\d{1,12}$/.test(String(item.id).replace("-", "pvdb-"))
+    ).slice(0, 12);
+    if (!eligible.length) return {};
+    try {
+      const response = await fetch("/api/translate-titles", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        signal: ctx?.signal,
+        body: JSON.stringify({
+          language,
+          items: eligible.map(item => ({
+            id: String(item.id).replace(/^pvdb-/, ""),
+            title: String(item.title).slice(0, 500),
+            source_language: item.original_language || null,
+            preserve: [
+              ...(Array.isArray(item.performers) ? item.performers.map(person => person?.name) : []),
+              item.studio?.name,
+              item.network?.name
+            ].filter(Boolean).slice(0, 12)
+          }))
+        })
+      });
+      if (!response.ok) return {};
+      const data = await response.json();
+      return data && data.language === language && data.translations && typeof data.translations === "object"
+        ? data.translations : {};
+    } catch { return {}; }
+  }
+  async function applySceneTitleTranslations(items, container, ctx) {
+    const language = currentLanguage;
+    const translations = await translateSceneTitles(items, ctx);
+    if (!current(ctx) || currentLanguage !== language || !container?.isConnected) return;
+    for (const item of items || []) {
+      const id = String(item?.id || "").replace(/^pvdb-/, "");
+      const translated = translations[id];
+      if (typeof translated !== "string" || !translated.trim()) continue;
+      item.display_title = translated.trim();
+      const node = [...container.querySelectorAll("[data-scene-id]")].find(element => element.getAttribute("data-scene-id") === id);
+      if (!node) continue;
+      node.textContent = item.display_title;
+      node.title = item.title || "";
+      const link = node.closest("a.card");
+      if (link) link.setAttribute("aria-label", "Open Pornigo details: " + item.display_title);
+    }
+  }
+
   const card = item => {
     const preview = safeMedia(item.preview_url);
     const poster = safeMedia(item.thumbnail);
@@ -320,8 +370,8 @@
       h("span", { class: "preview-label" }, preview ? "PREVIEW" : "COVER"));
     const categoryContext = activeCategoryContext();
     const destination = "/video/" + String(item.id).replace(/^pvdb-/, "") + "-" + slug(item.title) + (categoryContext ? "?from_category=" + encodeURIComponent(categoryContext) : "");
-    const link = h("a", { class: "card", href: destination, "aria-label": "Open Pornigo details: " + (item.title || "scene") },
-      media, h("b", {}, item.title || "Untitled"),
+    const link = h("a", { class: "card", href: destination, "aria-label": "Open Pornigo details: " + (item.display_title || item.title || "scene") },
+      media, h("b", { class: "card-title", "data-scene-id": String(item.id || "").replace(/^pvdb-/, "") }, item.display_title || item.title || "Untitled"),
       h("div", { class: "card-meta" },
         h("span", { class: "card-source" }, item.source_site || sourceName),
         relativeDate(item.last_updated || item.published_at) ? h("time", { class: "card-date", datetime: item.last_updated || item.published_at }, relativeDate(item.last_updated || item.published_at)) : null),
@@ -350,6 +400,7 @@
     const content = [h("p", { class: "mu" }, `${items.length} matching videos loaded`), ...cards];
     if (items.length >= 8) content.splice(9, 0, adSlot("feed_inline", ctx));
     box.replaceChildren(...content);
+    applySceneTitleTranslations(items, box, ctx);
   }
 
   function section(ctx, title, path, query = {}, onLoaded = null, viewAllHref = null) {
@@ -368,7 +419,7 @@
         if (!current(ctx) || error.name === "AbortError") return;
         const retry = h("button", { type: "button" }, trExtra("retry"));
         retry.onclick = load;
-        box.replaceChildren(h("p", { class: "mu" }, endpoint === "/videos/most-clicked" ? tr("noClicks") : trExtra("trendingFallback")), retry);
+        box.replaceChildren(h("p", { class: "mu" }, path === "/videos/most-clicked" ? tr("noClicks") : trExtra("trendingFallback")), retry);
         ctx.restoreScroll?.();
       }
     };
@@ -396,6 +447,7 @@
         }).slice(0, 9);
         if (!fresh.length) { el.remove(); return; }
         box.replaceChildren(...fresh.map(card));
+        applySceneTitleTranslations(fresh, box, ctx);
         if (more) more.hidden = !data.next_page;
       } catch (error) {
         if (!current(ctx) || error.name === "AbortError") return;
@@ -618,16 +670,20 @@
     if (!/^\d{1,12}$/.test(id)) throw new Error("Invalid video.");
     const scene = await api(`/scene/${id}`, {}, ctx.signal);
     if (!current(ctx)) return;
+    const detailTranslations = await translateSceneTitles([scene], ctx);
+    if (!current(ctx)) return;
+    scene.display_title = detailTranslations[id] || scene.title;
+    const displayTitle = scene.display_title || scene.title;
     const poster = safeMedia(scene.thumbnail);
     const source = safeSourceUrl(scene.source_url);
     const sourceLabel = scene.source_site || "Original source";
     const posterContent = poster
-      ? h("img", { class: "detail-poster", src: poster, alt: scene.title || "Original video cover", loading: "eager" })
-      : h("div", { class: "detail-poster detail-poster-empty" }, h("strong", {}, scene.title || "Video"), h("span", {}, "Original cover unavailable"));
+      ? h("img", { class: "detail-poster", src: poster, alt: displayTitle || "Original video cover", loading: "eager" })
+      : h("div", { class: "detail-poster detail-poster-empty" }, h("strong", {}, displayTitle || "Video"), h("span", {}, "Original cover unavailable"));
     const posterLink = source ? h("a", {
       class: "detail-poster-link",
       href: source,
-      "aria-label": `Watch ${scene.title || "video"} at ${sourceLabel}`
+      "aria-label": `Watch ${displayTitle || "video"} at ${sourceLabel}`
     }, posterContent, h("span", { class: "poster-play", "aria-hidden": "true" }, "▶")) : posterContent;
     if (source && posterLink instanceof HTMLElement) {
       posterLink.addEventListener("click", event => {
@@ -659,7 +715,7 @@
     const studio = scene.studio?.name && scene.studio?.slug
       ? h("a", { href: `/studio/${scene.studio.slug}` }, scene.studio.name) : null;
     const detailInfo = h("section", { class: "detail-info" },
-      h("h1", {}, scene.title || "Untitled video"),
+      h("h1", {}, displayTitle || "Untitled video"),
       saveVideoButton(scene, "detail-save"),
       popularityElement(scene, true),
       h("div", { class: "detail-source" },
@@ -1117,6 +1173,8 @@
     document.title = "Pornigo";
     window.scrollTo(0, 0);
     const [, page, arg] = location.pathname.split("/");
+    const homeNav = document.getElementById("home-nav");
+    if (homeNav) homeNav.hidden = Boolean(page);
     const query = Object.fromEntries(new URLSearchParams(location.search));
     const fail = error => { if (current(ctx) && error.name !== "AbortError") ctx.view.append(h("p", { class: "mu" }, error.message)); };
 
