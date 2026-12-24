@@ -45,6 +45,7 @@ assert.equal(sourceNormalized.tag_slugs[0], "romance");
 assert.equal(sourceNormalized.views, null, "unknown source views must remain unreported");
 assert.equal(normalizeScene({ ...sourceScene, views: 24500 }).views, 24500, "a source-reported view count should be preserved when explicitly supplied");
 assert.equal(normalizeScene({ ...sourceScene, views: "not-a-number" }).views, null, "invalid source view values must be ignored");
+assert.equal(normalizeScene({ ...sourceScene, language: "German" }).original_language, "de", "source-language metadata should be preserved for title translation");
 assert.equal(normalizeScene({ ...sourceScene, duration: null }).duration_seconds, null, "null durations must remain unknown instead of becoming 0:00");
 assert.equal(normalizeScene({ ...sourceScene, duration: null }).duration, "", "unknown durations must not render as 0:00");
 assert.equal(normalizeScene({ ...sourceScene, urls: { watch: null, official: null, page: "https://db.perverzija.com/scene/1611928" } }), null,
@@ -478,6 +479,46 @@ const secondOutbound = await outboundRequest();
 assert.equal(secondOutbound.status, 202);
 assert.equal(outboundDb.videoOutboundStats.get("1611928").clicks_total, 2, "outbound referrals should increment the aggregate counter");
 assert.equal(outboundDb.videoOutboundClickEvents.length, 2, "each source handoff should create one analytics event");
+// Multilingual video-title translation: provider/person names are protected and results are cached.
+const titleDb = new FakeD1();
+let titleTranslationCalls = 0;
+const titleAI = {
+  async run(model, input) {
+    titleTranslationCalls++;
+    assert.equal(model, "@cf/meta/m2m100-1.2b");
+    assert.equal(input.source_lang, "en");
+    assert.equal(input.target_lang, "de");
+    return { translated_text: input.text + " [de]" };
+  }
+};
+const titleTranslationPayload = {
+  language: "de",
+  items: [{
+    id: "1611928",
+    title: "Sample Studio meets Sample Performer in a scene",
+    source_language: "en",
+    preserve: ["Sample Studio", "Sample Performer"]
+  }]
+};
+const translateRequest = () => worker.fetch(new Request("https://x.dev/api/translate-titles", {
+  method: "POST", headers: { origin: "https://x.dev", "content-type": "application/json" },
+  body: JSON.stringify(titleTranslationPayload)
+}), { ...assetEnv, DB: titleDb, AI: titleAI });
+const translatedResponse = await translateRequest();
+assert.equal(translatedResponse.status, 200);
+const translatedBody = await translatedResponse.json();
+assert.ok(translatedBody.translations["1611928"].includes("Sample Studio"));
+assert.ok(translatedBody.translations["1611928"].includes("Sample Performer"));
+assert.equal(titleTranslationCalls, 1);
+const cachedTranslatedResponse = await translateRequest();
+assert.equal(cachedTranslatedResponse.status, 200);
+assert.equal(titleTranslationCalls, 1, "cached title translations must not invoke Workers AI again");
+const invalidTranslationLanguage = await worker.fetch(new Request("https://x.dev/api/translate-titles", {
+  method: "POST", headers: { origin: "https://x.dev", "content-type": "application/json" },
+  body: JSON.stringify({ language: "fa", items: titleTranslationPayload.items })
+}), { ...assetEnv, DB: titleDb, AI: titleAI });
+assert.equal(invalidTranslationLanguage.status, 400, "unsupported and Persian languages must not be accepted by title translation");
+
 const outboundTop = await worker.fetch(new Request("https://x.dev/api/videos/most-clicked"), { ...assetEnv, DB: outboundDb });
 assert.equal(outboundTop.status, 200);
 const outboundTopData = await outboundTop.json();
@@ -513,6 +554,11 @@ assert.ok(appSource.includes("function recordOutboundClick") || appSource.includ
 assert.ok(appSource.includes("Popularity") && appSource.includes("Source-reported views plus Pornigo referrals"), "public popularity must disclose its combined source/referral basis");
 assert.ok(appSource.includes('"/videos/trending"') && appSource.includes('"/videos/most-clicked"'), "Trending and Most Clicked pages should use their dedicated endpoints");
 assert.ok(publicHtmlSource.includes('id="language-select"') && !publicHtmlSource.includes('value="fa"'), "header language choices must exclude Persian");
+assert.ok(publicHtmlSource.includes('id="home-nav"') && publicHtmlSource.includes('href="/categories"'), "catalogue navigation must remain in its original homepage area");
+assert.ok(!publicHtmlSource.slice(publicHtmlSource.indexOf("<footer>")).includes('aria-label="Explore the catalogue"'), "catalogue navigation must not be moved to the footer");
+assert.ok(appSource.includes('homeNav.hidden = Boolean(page)'), "the homepage catalogue navigation must be hidden on video and other internal pages");
+assert.ok(appSource.includes("translateSceneTitles") && appSource.includes("data-scene-id") && appSource.includes("scene.display_title"), "translated video titles must be applied to cards and video detail pages");
+
 assert.ok(!publicHtmlSource.includes('aria-label="Main navigation"') && !publicHtmlSource.includes('href="/random"'), "the large header navigation and Random control must be removed");
 assert.ok(!appSource.includes('page === "random"'), "the removed Random control must not leave a public random page route");
 assert.ok(publicHtmlSource.includes('grid-template-areas:"brand tools" "search search"'), "mobile header should keep language and Saved opposite the logo in the top row");
@@ -568,6 +614,11 @@ assert.ok(appSource.includes("pornigo-interest-history-v1") && appSource.include
 
 assert.ok(workerSource.includes('path === "/api/admin/video-analytics"'), "admin video referral analytics endpoint must exist");
 assert.ok(workerSource.includes("video_outbound_click_events"), "outbound click events must be stored separately from advertising events");
+const wranglerConfig = await readFile(new URL("../wrangler.jsonc", import.meta.url), "utf8");
+assert.ok(wranglerConfig.includes('"ai"') && wranglerConfig.includes('"binding": "AI"'), "Cloudflare Workers AI must be bound for title translations");
+const titleTranslationMigration = await readFile(new URL("../migrations/0005_scene_title_translations.sql", import.meta.url), "utf8");
+assert.ok(titleTranslationMigration.includes("CREATE TABLE IF NOT EXISTS scene_title_translations"));
+assert.ok(workerSource.includes('path === "/translate-titles"'), "video title translation endpoint must exist");
 const outboundMigration = await readFile(new URL("../migrations/0004_outbound_clicks.sql", import.meta.url), "utf8");
 assert.ok(outboundMigration.includes("CREATE TABLE IF NOT EXISTS video_outbound_stats"));
 assert.ok(outboundMigration.includes("CREATE TABLE IF NOT EXISTS video_outbound_click_events"));
