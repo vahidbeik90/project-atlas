@@ -417,9 +417,17 @@ export default {
     const loginHashesCutoff = new Date(now - 24 * 60 * 60 * 1000).toISOString();
     await Promise.all([
       env.DB.prepare("DELETE FROM ad_events WHERE created_at < ?").bind(adEventsCutoff).run(),
-      env.DB.prepare("DELETE FROM admin_login_attempts WHERE window_started_at < ?").bind(loginHashesCutoff).run(),
-      env.DB.prepare("DELETE FROM feedback_rate_limits WHERE window_started_at < ?").bind(loginHashesCutoff).run(),
-      env.DB.prepare("DELETE FROM listing_feedback WHERE status IN ('resolved','rejected') AND updated_at < ?").bind(adEventsCutoff).run()
+      env.DB.prepare("DELETE FROM admin_login_attempts WHERE window_started_at < ?").bind(loginHashesCutoff).run()
     ]);
+    // Feedback tables are introduced by migration 0003. Keep the existing
+    // worker cron safe while a database environment is awaiting that migration.
+    try {
+      await Promise.all([
+        env.DB.prepare("DELETE FROM feedback_rate_limits WHERE window_started_at < ?").bind(loginHashesCutoff).run(),
+        env.DB.prepare("DELETE FROM listing_feedback WHERE status IN ('resolved','rejected') AND updated_at < ?").bind(adEventsCutoff).run()
+      ]);
+    } catch (error) {
+      console.error("Feedback retention cleanup is waiting for migration 0003:", error);
+    }
   }
 };
