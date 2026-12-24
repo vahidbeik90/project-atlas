@@ -815,6 +815,108 @@
       reportSection.append(form);
       if (email) reportSection.append(h("p", { class: "legal-contact-pending" }, "Alternative email: ", h("a", { href: "mailto:" + email + "?subject=" + encodeURIComponent(subject) }, email)));
       article.append(reportSection);
+    } else if (key === "privacy") {
+      const section = h("section", { class: "legal-contact request-contact" }, h("h2", {}, "Submit a privacy request"));
+      const form = h("form", { class: "report-form" });
+      const name = h("input", { name: "reporter_name", type: "text", maxlength: "100", required: true, placeholder: "Your name" });
+      const address = h("input", { name: "reporter_email", type: "email", maxlength: "254", required: true, placeholder: "you@example.com" });
+      const type = h("select", { name: "reason", required: true },
+        h("option", { value: "" }, "Choose a request type"),
+        h("option", { value: "access" }, "Access my personal data"),
+        h("option", { value: "rectification" }, "Correct inaccurate data"),
+        h("option", { value: "erasure" }, "Request erasure"),
+        h("option", { value: "restriction" }, "Restrict processing"),
+        h("option", { value: "portability" }, "Data portability"),
+        h("option", { value: "objection" }, "Object to processing"),
+        h("option", { value: "other" }, "Other privacy question")
+      );
+      const details = h("textarea", { name: "details", rows: "4", maxlength: "1000", required: true, placeholder: "Explain your request (20–1,000 characters)." });
+      const status = h("p", { class: "legal-contact-status", role: "status", "aria-live": "polite" });
+      form.append(
+        h("label", {}, "Name *", name),
+        h("label", {}, "Reply email *", address),
+        h("label", {}, "Request type *", type),
+        h("label", {}, "Details *", details),
+        h("p", { class: "report-help" }, "Please provide only information needed to identify and assess your request. Do not include passwords, identity-document numbers, health details or intimate material. We may contact you separately if proportionate identity verification is legally necessary."),
+        h("button", { type: "submit" }, "Submit privacy request"),
+        status
+      );
+      form.addEventListener("submit", async event => {
+        event.preventDefault();
+        const submit = form.querySelector('button[type="submit"]');
+        submit.disabled = true;
+        status.textContent = "Submitting securely…";
+        try {
+          await sendListingFeedback({ feedback_type: "privacy", reason: type.value, reporter_name: name.value, reporter_email: address.value, details: details.value });
+          form.reset();
+          status.textContent = "Your privacy request has been received privately. The operator must review and respond through the contact address you supplied.";
+        } catch (error) { status.textContent = error.message; }
+        finally { submit.disabled = false; }
+      });
+      section.append(form);
+      if (email) section.append(h("p", { class: "legal-contact-pending" }, "Alternative email: ", h("a", { href: "mailto:" + email + "?subject=" + encodeURIComponent(subject) }, email)));
+      article.append(section);
+    } else if (key === "advertise") {
+      const section = h("section", { class: "legal-contact advertiser-contact" }, h("h2", {}, "Request an advertising proposal"));
+      const form = h("form", { class: "report-form" });
+      const company = h("input", { name: "company", type: "text", maxlength: "100", required: true, placeholder: "Company or brand name" });
+      const name = h("input", { name: "reporter_name", type: "text", maxlength: "100", required: true, placeholder: "Contact person" });
+      const address = h("input", { name: "reporter_email", type: "email", maxlength: "254", required: true, placeholder: "Business email" });
+      const website = h("input", { name: "source_url", type: "url", maxlength: "2048", placeholder: "https://your-company.example" });
+      const placement = h("select", { name: "placement", required: true },
+        h("option", { value: "" }, "Choose a preferred placement"),
+        h("option", { value: "home_top" }, "Homepage top banner"),
+        h("option", { value: "feed_inline" }, "Between video cards"),
+        h("option", { value: "detail_sidebar" }, "Video detail sidebar"),
+        h("option", { value: "detail_related" }, "Above related videos"),
+        h("option", { value: "preroll" }, "Pre-roll video"),
+        h("option", { value: "not_sure" }, "Not sure yet")
+      );
+      const countries = h("input", { name: "countries", type: "text", maxlength: "120", placeholder: "Target countries (e.g. AT, DE, US)" });
+      const dates = h("input", { name: "dates", type: "text", maxlength: "100", placeholder: "Preferred campaign dates" });
+      const creative = h("input", { name: "creative", type: "url", maxlength: "2048", placeholder: "https://your-company.example/landing-page" });
+      const details = h("textarea", { name: "details", rows: "4", maxlength: "800", required: true, placeholder: "Describe your product or service and campaign goals (20–800 characters)." });
+      const status = h("p", { class: "legal-contact-status", role: "status", "aria-live": "polite" });
+      form.append(
+        h("label", {}, "Company / brand *", company),
+        h("label", {}, "Contact person *", name),
+        h("label", {}, "Business email *", address),
+        h("label", {}, "Company website (optional)", website),
+        h("label", {}, "Preferred placement *", placement),
+        h("div", { class: "report-two-col" },
+          h("label", {}, "Target countries", countries),
+          h("label", {}, "Campaign dates", dates)
+        ),
+        h("label", {}, "Creative or landing-page URL (optional)", creative),
+        h("label", {}, "Campaign details *", details),
+        h("p", { class: "report-help" }, "Submitting an enquiry does not book or activate a campaign. Do not send payment-card details, passwords or identity documents."),
+        h("button", { type: "submit" }, "Send advertising enquiry"),
+        status
+      );
+      form.addEventListener("submit", async event => {
+        event.preventDefault();
+        const submit = form.querySelector('button[type="submit"]');
+        submit.disabled = true;
+        status.textContent = "Submitting securely…";
+        const message = [
+          "Company / brand: " + company.value,
+          "Company website: " + (website.value || "Not supplied"),
+          "Preferred placement: " + placement.value,
+          "Target countries: " + (countries.value || "Not specified"),
+          "Campaign dates: " + (dates.value || "Not specified"),
+          "Creative / landing-page: " + (creative.value || "Not supplied"),
+          "Campaign details: " + details.value
+        ].join("\n");
+        try {
+          await sendListingFeedback({ feedback_type: "advertiser", reporter_name: name.value, reporter_email: address.value, source_url: creative.value || website.value, details: message });
+          form.reset();
+          status.textContent = "Your advertising enquiry has been received privately. This is not a booking or campaign approval.";
+        } catch (error) { status.textContent = error.message; }
+        finally { submit.disabled = false; }
+      });
+      section.append(form);
+      if (email) section.append(h("p", { class: "legal-contact-pending" }, "Alternative email: ", h("a", { href: "mailto:" + email + "?subject=" + encodeURIComponent(subject) }, email)));
+      article.append(section);
     } else {
       article.append(h("section", { class: "legal-contact" },
         h("h2", {}, page.contactTitle),
