@@ -482,7 +482,9 @@ assert.equal(outboundDb.videoOutboundStats.get("1611928").clicks_total, 2, "outb
 assert.equal(outboundDb.videoOutboundClickEvents.length, 2, "each source handoff should create one analytics event");
 const outboundTop = await worker.fetch(new Request("https://x.dev/api/videos/most-clicked"), { ...assetEnv, DB: outboundDb });
 assert.equal(outboundTop.status, 200);
-assert.equal((await outboundTop.json()).results[0].outbound_clicks, 2);
+const outboundTopData = await outboundTop.json();
+assert.equal(outboundTopData.results[0].outbound_clicks, 2);
+assert.equal(outboundTopData.results[0].source_views, 24500, "a verified source view baseline must remain available alongside Pornigo referrals");
 const blockedOutbound = await worker.fetch(new Request("https://x.dev/api/outbound-click", {
   method: "POST", headers: { origin: "https://evil.dev", "content-type": "application/json" }, body: JSON.stringify(outboundPayload)
 }), { ...assetEnv, DB: outboundDb });
@@ -507,6 +509,8 @@ assert.ok(appSource.includes('if (!/^\\d{1,12}$/.test(id))'), "numeric scene IDs
 assert.ok(appSource.includes('control.addEventListener("change", () => applyFilters())'), "catalogue filters must auto-apply when a selection changes");
 assert.ok(appSource.includes("section-more"), "homepage catalogue sections should link to their full listings");
 assert.ok(appSource.includes("function saveVideoButton") && appSource.includes("function renderSavedPage"), "saved videos should be stored locally and have a dedicated page");
+assert.ok(appSource.includes("pornigo-saved-videos-v1") && appSource.includes("pornigo-language"), "saved videos and language preferences must stay in browser storage");
+assert.ok(appSource.includes("Outbound source referral analytics") && appSource.includes("source hostname"), "the privacy page must disclose outbound referral event data and purpose");
 assert.ok(appSource.includes("function recordOutboundClick") || appSource.includes("function trackOutboundClick"), "source handoffs must trigger outbound click tracking");
 assert.ok(appSource.includes("Popularity") && appSource.includes("Source-reported views plus Pornigo referrals"), "public popularity must disclose its combined source/referral basis");
 assert.ok(appSource.includes('"/videos/trending"') && appSource.includes('"/videos/most-clicked"'), "Trending and Most Clicked pages should use their dedicated endpoints");
@@ -571,6 +575,7 @@ const adminJsSource = await readAdminFile(new URL("../public/admin.js", import.m
 assert.ok(adminHtmlSource.includes('id="feedback"') && adminJsSource.includes("/api/admin/feedback"), "the admin dashboard must manage private feedback and reports");
 assert.ok(adminHtmlSource.includes("Ad operations") && adminJsSource.includes("/api/admin/ads"), "admin dashboard must expose campaign management");
 assert.ok(adminHtmlSource.includes('id="video-analytics"') && adminJsSource.includes("/api/admin/video-analytics"), "admin dashboard must show outbound video referral analytics only");
+assert.ok(adminHtmlSource.includes("Only real outbound clicks") && adminJsSource.includes("Outbound clicks · all time"), "admin video analytics must exclude source view baselines");
 assert.ok(appSource.includes("per_page: 9"), "each compact related-video section should request no more than nine cards");
 assert.ok(appSource.includes('class: "related-section"') && appSource.includes('"View more"'), "related videos should use compact sections with a separate full-list link");
 assert.ok(!appSource.includes('class: "load-more"'), "video details must not expand into an unlimited related-video feed");
