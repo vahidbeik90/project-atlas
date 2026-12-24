@@ -598,6 +598,20 @@
   }
 
   const pages = {
+    impressum: {
+      title: "Impressum",
+      kicker: "PROVIDER INFORMATION",
+      intro: "Provider identification and legal contact information for Pornigo.",
+      notice: "This page is not complete until the legal operator name, geographic address and a working direct contact channel have been configured and checked. Do not treat this placeholder as satisfying Austrian provider-identification duties.",
+      contactKey: "operatorEmail",
+      contactTitle: "Direct contact",
+      contactLabel: "Email the service operator",
+      sections: [
+        ["Service description", ["Pornigo is an adults-only discovery catalogue that indexes third-party scene metadata and directs visitors to independent source websites. Pornigo does not host or stream the listed video files."]],
+        ["Editorial and legal responsibility", ["The responsible provider and any additional person legally responsible for editorial content must be identified here after the operating structure has been confirmed. No person's name or address is guessed or inserted into this page."]],
+        ["Commercial and dispute information", ["Applicable trade, company, VAT, professional or supervisory information, where required, must be added after the legal operator and its place of establishment have been verified."]]
+      ]
+    },
     terms: {
       title: "Terms of Use",
       kicker: "SERVICE RULES",
@@ -698,6 +712,22 @@
         h("h2", {}, heading),
         ...paragraphs.map(paragraph => h("p", {}, paragraph))
       ));
+    }
+    if (key === "impressum") {
+      const details = h("section", { class: "legal-contact impressum-details" },
+        h("h2", {}, "Service provider"),
+        h("dl", { class: "impressum-list" },
+          h("dt", {}, "Legal name / company"),
+          h("dd", {}, config.operatorName || "Not configured"),
+          h("dt", {}, "Geographic business address"),
+          h("dd", {}, config.operatorAddress || "Not configured"),
+          h("dt", {}, "Email"),
+          h("dd", {}, config.operatorEmail || "Not configured"),
+          h("dt", {}, "Telephone (where provided)"),
+          h("dd", {}, config.operatorPhone || "Not configured")
+        )
+      );
+      article.append(details);
     }
     const email = config[page.contactKey] || "";
     const contactBody = key === "removal"
