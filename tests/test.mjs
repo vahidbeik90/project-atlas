@@ -50,8 +50,9 @@ assert.equal(normalizeScene({ ...sourceScene, urls: { watch: null, official: "ht
   "official-only destinations are excluded so paid studio pages are never used as playback fallbacks");
 assert.equal(normalizeScene({ ...sourceScene, urls: { watch: null, official: "https://faphouse.com/videos/example" } }).source_url,
   "https://faphouse.com/videos/example", "covered public FapHouse video pages should remain discoverable when the API has no watch URL");
-assert.equal(normalizeScene({ ...sourceScene, cover: null }), null,
-  "scenes without a real source cover must be excluded instead of showing a fake poster");
+const coverlessScene = normalizeScene({ ...sourceScene, cover: null });
+assert.ok(coverlessScene, "a scene with a valid source URL should remain discoverable when the provider has no cover");
+assert.equal(coverlessScene.thumbnail, null, "a missing source cover must stay empty rather than being replaced with a fake poster");
 assert.equal(normalizeScene({ ...sourceScene, cover: "https://cdn.perverzija.com/covers/scene.webp", urls: { watch: null, official: null } }), null,
   "scenes without a public watch URL must be excluded");
 assert.equal(normalizeScene({ ...sourceScene, urls: { watch: "javascript:alert(1)" } }), null,
@@ -193,6 +194,9 @@ assert.equal(filledPageOne.body.results.length, 36, "first catalogue page must b
 assert.equal(filledPageTwo.body.results.length, 36, "second catalogue page must be filled to 36 valid scenes");
 assert.equal(filledPageTwo.body.results[0].external_id, "1800036", "second page must continue directly after the first page without gaps");
 assert.equal(new Set([...filledPageOne.body.results, ...filledPageTwo.body.results].map(item => item.external_id)).size, 72, "adjacent catalogue pages must not repeat scenes");
+const homepageSizedPage = await listPerverzijaScenes(new URLSearchParams("page=1&per_page=8"));
+assert.equal(homepageSizedPage.body.results.length, 8, "catalogue API must honor small homepage section sizes");
+assert.equal(homepageSizedPage.body.per_page, 8, "the response must report the requested page size");
 const durationFiltered = await listPerverzijaScenes(new URLSearchParams("min_duration=1800&sort=duration"));
 assert.deepEqual(durationFiltered.body.results.map(item => item.duration_seconds), [1800, 2700], "minimum duration must be enforced against normalized scene duration");
 assert.equal(new URL(perverzijaRequest).searchParams.get("min_duration"), "1800", "duration filters must also be sent to the source API");
@@ -228,7 +232,7 @@ const apiCases = [
   ["/api/search?query=a&page=2", 200], ["/api/search?page=0", 400], ["/api/search?evil=1", 400],
   ["/api/search?constructor=1", 400], ["/api/videos/trending?page=51", 200], ["/api/search?page=10001", 400], ["/api/videos/removed?since=2026-12-01", 404],
   ["/api/videos/1/status", 404], ["/api/videos/1/embed", 404], ["/api/suggest?q=a", 400], ["/api/nope", 404], ["/api/videos/404", 404],
-  ["/api/videos/429", 404], ["/api/videos/500", 404], ["/api/scene/1611928", 200], ["/api/catalogue/categories/anal/videos?page=1", 200], ["/api/catalogue/tags/anal/videos?page=1", 200], ["/video/1611928-studio-performer-scene", 200], ["/video/404", 404], ["/nothing", 404],
+  ["/api/videos/429", 404], ["/api/videos/500", 404], ["/api/scene/1611928", 200], ["/api/catalogue/categories/anal/videos?page=1", 200], ["/api/catalogue/tags/anal/videos?page=1", 200], ["/video/1611928-studio-performer-scene", 200], ["/video/404", 404], ["/advertise", 200], ["/nothing", 404],
   ["/sitemap.xml", 200], ["/robots.txt", 200]
 ];
 const get = path => worker.fetch(new Request(`https://x.dev${path}`), assetEnv);
@@ -252,6 +256,15 @@ const reportConfig = await (await worker.fetch(new Request("https://x.dev/terms"
 assert.ok(reportConfig.includes('"contactEmail":"reports@example.com"'), "configured report email should be injected server-side");
 const invalidReportConfig = await (await worker.fetch(new Request("https://x.dev/terms"), { ...assetEnv, CONTACT_EMAIL: "bad\r\nvalue" })).text();
 assert.ok(invalidReportConfig.includes('"contactEmail":""'), "invalid report email must not be exposed to the client");
+const roleContactConfig = await (await worker.fetch(new Request("https://x.dev/advertise"), {
+  ...assetEnv, CONTACT_EMAIL: "hello@example.com", PRIVACY_EMAIL: "privacy@example.com",
+  REMOVAL_EMAIL: "removal@example.com", ADVERTISE_EMAIL: "advertise@example.com"
+})).text();
+assert.ok(roleContactConfig.includes('"privacyEmail":"privacy@example.com"'));
+assert.ok(roleContactConfig.includes('"removalEmail":"removal@example.com"'));
+assert.ok(roleContactConfig.includes('"advertiseEmail":"advertise@example.com"'));
+assert.ok(roleContactConfig.includes('rel="canonical" href="https://x.dev/advertise"'));
+assert.ok((await (await get("/sitemap.xml")).text()).includes("https://x.dev/advertise"));
 
 // Performer profile images are restricted to provider hosts, not arbitrary HTTPS origins.
 const profile = await adultembed("/performers/test", new URLSearchParams(), "https://pornigo.example");
@@ -424,10 +437,17 @@ assert.ok(appSource.includes("ad.skip_after_seconds"), "pre-roll skip timing mus
 assert.ok(appSource.includes("location.assign(source)"), "the original source must open in the same tab after the pre-roll gate");
 const { readFile: readAdminFile } = await import("node:fs/promises");
 const adminHtmlSource = await readAdminFile(new URL("../public/admin.html", import.meta.url), "utf8");
+const publicHtmlSource = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+assert.ok(publicHtmlSource.includes('href="/advertise">Advertise with Us'));
+assert.ok(!publicHtmlSource.includes('href="/admin">Admin'), "admin access should not be advertised in the public footer");
+assert.ok(publicHtmlSource.includes('href="/removal">Content removal'));
 const adminJsSource = await readAdminFile(new URL("../public/admin.js", import.meta.url), "utf8");
 assert.ok(adminHtmlSource.includes("Ad operations") && adminJsSource.includes("/api/admin/ads"), "admin dashboard must expose campaign management");
-assert.ok(appSource.includes("per_page: 36"), "catalogue and related sections should load about 36 videos per page");
-assert.ok(appSource.includes('class: "load-more"') && appSource.includes('button.textContent = "Load more"'), "related videos must support incremental Load more");
+assert.ok(appSource.includes("per_page: 9"), "each compact related-video section should request no more than nine cards");
+assert.ok(appSource.includes('class: "related-section"') && appSource.includes('"View more"'), "related videos should use compact sections with a separate full-list link");
+assert.ok(!appSource.includes('class: "load-more"'), "video details must not expand into an unlimited related-video feed");
+assert.ok(appSource.includes("image.replaceWith(coverFallback())"), "broken source covers should show a clearly labelled placeholder without deleting the scene card");
+assert.ok(appSource.includes("Source cover unavailable"), "coverless scenes must not be given fake poster artwork");
 assert.ok(!appSource.includes('"Apply"'), "filters must not require a separate Apply button");
 assert.ok(appSource.includes("ctx.restoreScroll?.()"), "category results and detail pages must restore scroll after content is rebuilt");
 assert.ok(appSource.includes('"/catalogue/categories/" + arg + "/videos"') && appSource.includes('"/catalogue/tags/" + arg + "/videos"'), "category and tag pages must have dedicated endpoints");
