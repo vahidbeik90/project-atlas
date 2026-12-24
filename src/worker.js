@@ -74,14 +74,16 @@ async function requestJson(request, maxBytes = 2048) {
   if (new TextEncoder().encode(text).length > maxBytes) throw new Error("Request is too large");
   return JSON.parse(text || "{}");
 }
-async function hashIp(value) {
-  return base64Url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value || "unknown")));
+async function hashIp(value, secret) {
+  return base64Url(await hmac(secret, value || "unknown"));
 }
-async function checkLoginRateLimit(db, ip) {
+async function checkLoginRateLimit(db, ip, secret) {
   if (!db) return true;
   const now = new Date().toISOString();
   const windowStart = new Date(Date.now() - 15 * 60 * 1000).toISOString();
-  const key = await hashIp(ip);
+  const retentionCutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  await db.prepare("DELETE FROM admin_login_attempts WHERE window_started_at < ?").bind(retentionCutoff).run();
+  const key = await hashIp(ip, secret);
   await db.prepare(`INSERT INTO admin_login_attempts (ip_hash, attempts, window_started_at) VALUES (?,1,?)
     ON CONFLICT(ip_hash) DO UPDATE SET
       attempts=CASE WHEN admin_login_attempts.window_started_at < ? THEN 1 ELSE admin_login_attempts.attempts+1 END,
@@ -98,9 +100,9 @@ async function login(request, env, url) {
   let body;
   try { body = await requestJson(request); } catch { return jsonResponse({ error: "Invalid request" }, 400); }
   const ip = request.headers.get("cf-connecting-ip") || "unknown";
-  if (!await checkLoginRateLimit(env.DB, ip)) return jsonResponse({ error: "Too many login attempts. Try again later." }, 429);
+  if (!await checkLoginRateLimit(env.DB, ip, env.ADMIN_SESSION_SECRET)) return jsonResponse({ error: "Too many login attempts. Try again later." }, 429);
   if (!constantTimeEqual(body.password, env.ADMIN_PASSWORD)) return jsonResponse({ error: "Incorrect password" }, 401);
-  if (env.DB) await env.DB.prepare("DELETE FROM admin_login_attempts WHERE ip_hash=?").bind(await hashIp(ip)).run();
+  if (env.DB) await env.DB.prepare("DELETE FROM admin_login_attempts WHERE ip_hash=?").bind(await hashIp(ip, env.ADMIN_SESSION_SECRET)).run();
   const token = await createSession(env.ADMIN_SESSION_SECRET);
   return jsonResponse({ authenticated: true }, 200, { "set-cookie": `${ADMIN_COOKIE}=${token}; Path=/; Max-Age=${ADMIN_TTL_SECONDS}; Secure; HttpOnly; SameSite=Strict` });
 }
@@ -267,4 +269,15 @@ export default {
     headers.set("content-security-policy", CSP);
     return new Response(response.body, { status: response.status, headers });
   },
+  },
+  async scheduled(_controller, env) {
+    if (!env.DB) return;
+    const now = Date.now();
+    const adEventsCutoff = new Date(now - 365 * 24 * 60 * 60 * 1000).toISOString();
+    const loginHashesCutoff = new Date(now - 24 * 60 * 60 * 1000).toISOString();
+    await Promise.all([
+      env.DB.prepare("DELETE FROM ad_events WHERE created_at < ?").bind(adEventsCutoff).run(),
+      env.DB.prepare("DELETE FROM admin_login_attempts WHERE window_started_at < ?").bind(loginHashesCutoff).run()
+    ]);
+  }
 };
