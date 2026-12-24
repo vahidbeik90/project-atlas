@@ -74,7 +74,7 @@ export function normalizeScene(raw) {
   const approvedOfficial = officialHost === "faphouse.com" || officialHost.endsWith(".faphouse.com")
     ? officialUrl : null;
   const thumbnail = safeHttps(raw.cover, { image: true });
-  if (!thumbnail || (!watchUrl && !approvedOfficial)) return null;
+  if (!watchUrl && !approvedOfficial) return null;
   const sourceUrl = watchUrl || approvedOfficial;
   const tags = refs(raw.tags);
   const performers = refs(raw.performers);
@@ -346,7 +346,8 @@ async function listSceneBatch(path, input = new URLSearchParams(), { tagSlug = n
   if (invalid) return { status: 400, body: { error: invalid } };
 
   const page = Number(input.get("page") || 1);
-  const pageSize = 36;
+  const requestedPageSize = Number(input.get("per_page") || 36);
+  const pageSize = Math.min(36, Math.max(1, requestedPageSize));
   const startIndex = (page - 1) * pageSize;
   const endIndex = page * pageSize;
   const minDuration = Number(input.get("min_duration_seconds") || input.get("min_duration") || 0);
