@@ -440,6 +440,15 @@ const publicHtmlSource = await readFile(new URL("../public/index.html", import.m
 assert.ok(publicHtmlSource.includes('href="/advertise">Advertise with Us'));
 assert.ok(!publicHtmlSource.includes('href="/admin">Admin'), "admin access should not be advertised in the public footer");
 assert.ok(publicHtmlSource.includes('href="/removal">Content removal'));
+assert.ok(publicHtmlSource.includes('src="/assets/pornigo-logo.webp"'), "the selected horizontal PORNIGO logo must render in the public header");
+assert.ok(publicHtmlSource.includes('href="/assets/pornigo-favicon.webp"'), "the selected PORNIGO icon must be the site favicon");
+assert.ok(publicHtmlSource.includes('--accent:#C2184A') && publicHtmlSource.includes('--accent2:#7041C8'), "site accents must use the approved crimson and violet palette");
+const workerSource = await readFile(new URL("../src/worker.js", import.meta.url), "utf8");
+assert.ok(workerSource.includes("async scheduled(_controller, env)"), "privacy data-retention cleanup must run on schedule");
+assert.ok(workerSource.includes("DELETE FROM ad_events WHERE created_at < ?"), "advertising events must have a finite retention period");
+assert.ok(workerSource.includes("DELETE FROM admin_login_attempts WHERE window_started_at < ?"), "old administrator login digests must be removed");
+assert.ok(workerSource.includes('hmac(secret, value || "unknown")'), "administrator IP rate-limit values must be keyed digests rather than plain IPs");
+assert.ok(appSource.includes("Good-faith statement: I believe in good faith"), "content removal notices must include a good-faith declaration");
 const adminJsSource = await readAdminFile(new URL("../public/admin.js", import.meta.url), "utf8");
 assert.ok(adminHtmlSource.includes("Ad operations") && adminJsSource.includes("/api/admin/ads"), "admin dashboard must expose campaign management");
 assert.ok(appSource.includes("per_page: 9"), "each compact related-video section should request no more than nine cards");
