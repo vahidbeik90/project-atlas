@@ -37,8 +37,45 @@
   TRANSLATIONS.hi = {"gateEyebrow":"केवल वयस्कों के लिए","gateTitle":"क्या आपकी उम्र 18 वर्ष या उससे अधिक है?","gateCopy":"इस वेबसाइट पर आयु-प्रतिबंधित वयस्क सामग्री है। आपकी उम्र कम से कम 18 वर्ष या आपके निवास स्थान की कानूनी वयस्कता की आयु होनी चाहिए और आपके क्षेत्र में ऐसी सामग्री देखना कानूनी होना चाहिए।","gateEnter":"मैं 18 वर्ष या अधिक का हूँ — प्रवेश करें","gateExit":"मैं 18 वर्ष से कम हूँ — बाहर जाएँ","termsLink":"नियम","privacyLink":"गोपनीयता","languageLabel":"भाषा","savedLink":"सहेजे गए","navVideos":"वीडियो","navNew":"नए वीडियो","navTrending":"ट्रेंडिंग","navMostClicked":"सबसे अधिक क्लिक","navCategories":"श्रेणियाँ","navTags":"टैग","navPerformers":"कलाकार","navStudios":"स्टूडियो","navStores":"स्टोर","searchPlaceholder":"वीडियो खोजें","searchButton":"खोजें","heroTitle":"सीन खोजें। मूल स्रोत तक जाएँ।","heroCopy":"रिलीज़, स्टूडियो, कलाकार और टैग एक ही जगह खोजें।","recentTitle":"हाल में जोड़े गए","trendingTitle":"इस सप्ताह ट्रेंडिंग","mostClickedTitle":"Pornigo से सबसे अधिक क्लिक","studioTitle":"स्टूडियो की नवीनतम रिलीज़","moviesTitle":"फीचर फ़िल्में","latest":"नवीनतम जोड़","studios":"स्टूडियो","performers":"कलाकार","savedTitle":"सहेजे गए वीडियो","savedCopy":"आपके सहेजे गए वीडियो इसी डिवाइस पर रखे जाते हैं। खाते की आवश्यकता नहीं है।","noSaved":"आपने अभी तक कोई वीडियो सहेजा नहीं है।","browseVideos":"वीडियो देखें","trendingCopy":"पिछले 7 दिनों में Pornigo से हुए वास्तविक रेफ़रल के आधार पर क्रमित।","mostClickedCopy":"Pornigo से मूल स्रोत वेबसाइटों तक हुए वास्तविक क्लिक के आधार पर क्रमित।","noClicks":"अभी तक कोई बाहरी क्लिक दर्ज नहीं हुआ है।","popularity":"लोकप्रियता"};
   TRANSLATIONS.ko = {"gateEyebrow":"성인 전용 콘텐츠","gateTitle":"만 18세 이상인가요?","gateCopy":"이 웹사이트에는 연령 제한이 있는 성인 콘텐츠가 포함되어 있습니다. 만 18세 이상이거나 거주 지역의 법적 성년 연령에 도달해야 하며, 해당 지역에서 콘텐츠 이용이 합법이어야 합니다.","gateEnter":"만 18세 이상입니다 — 입장","gateExit":"만 18세 미만입니다 — 나가기","termsLink":"이용약관","privacyLink":"개인정보 보호","languageLabel":"언어","savedLink":"저장됨","navVideos":"동영상","navNew":"최신 동영상","navTrending":"인기 급상승","navMostClicked":"최다 클릭","navCategories":"카테고리","navTags":"태그","navPerformers":"출연자","navStudios":"스튜디오","navStores":"스토어","searchPlaceholder":"동영상 검색","searchButton":"검색","heroTitle":"장면을 찾고 원본 출처로 이동하세요.","heroCopy":"신작, 스튜디오, 출연자와 태그를 한 곳에서 검색하세요.","recentTitle":"최근 추가","trendingTitle":"이번 주 인기 영상","mostClickedTitle":"Pornigo에서 가장 많이 클릭","studioTitle":"스튜디오 최신 공개작","moviesTitle":"장편 작품","latest":"최신 추가","studios":"스튜디오","performers":"출연자","savedTitle":"저장한 동영상","savedCopy":"저장한 동영상은 이 기기에 보관됩니다. 계정이 필요하지 않습니다.","noSaved":"아직 저장한 동영상이 없습니다.","browseVideos":"동영상 둘러보기","trendingCopy":"최근 7일간 Pornigo에서 발생한 실제 외부 이동을 기준으로 정렬합니다.","mostClickedCopy":"Pornigo에서 원본 사이트로 이동한 실제 클릭 수를 기준으로 정렬합니다.","noClicks":"아직 외부 클릭이 기록되지 않았습니다.","popularity":"인기도"};
   let currentLanguage = "en";
-  try { const savedLanguage = localStorage.getItem("pornigo-language"); if (LANGUAGES.includes(savedLanguage)) currentLanguage = savedLanguage; } catch {}
+  let languageWasChosen = false;
+  try {
+    const savedLanguage = localStorage.getItem("pornigo-language");
+    if (LANGUAGES.includes(savedLanguage)) { currentLanguage = savedLanguage; languageWasChosen = true; }
+  } catch {}
   const tr = key => TRANSLATIONS[currentLanguage]?.[key] || TRANSLATIONS.en[key] || key;
+  const EXTRA_TRANSLATIONS = {
+    en: { retry:"Retry", trendingFallback:"Trending is being prepared. Here are the latest additions instead.", interests:"Based on your interests" },
+    de: { retry:"Erneut versuchen", trendingFallback:"Trends werden vorbereitet. Hier sind stattdessen die neuesten Einträge.", interests:"Basierend auf deinen Interessen" },
+    es: { retry:"Reintentar", trendingFallback:"Estamos preparando tendencias. Mientras tanto, aquí tienes las últimas novedades.", interests:"Según tus intereses" },
+    fr: { retry:"Réessayer", trendingFallback:"Les tendances sont en préparation. Voici les dernières nouveautés.", interests:"Selon vos intérêts" },
+    pt: { retry:"Tentar novamente", trendingFallback:"As tendências estão sendo preparadas. Veja as novidades recentes.", interests:"Com base nos seus interesses" },
+    it: { retry:"Riprova", trendingFallback:"Le tendenze sono in preparazione. Ecco le ultime novità.", interests:"In base ai tuoi interessi" },
+    ru: { retry:"Повторить", trendingFallback:"Подборка трендов готовится. Пока доступны последние добавления.", interests:"С учётом ваших интересов" },
+    nl: { retry:"Opnieuw proberen", trendingFallback:"De trendinglijst wordt voorbereid. Bekijk intussen de nieuwste toevoegingen.", interests:"Op basis van je interesses" },
+    pl: { retry:"Spróbuj ponownie", trendingFallback:"Przygotowujemy trendy. Zobacz najnowsze materiały.", interests:"Na podstawie Twoich zainteresowań" },
+    tr: { retry:"Yeniden dene", trendingFallback:"Trend listesi hazırlanıyor. Şimdilik son eklenenlere göz atın.", interests:"İlgi alanlarınıza göre" },
+    ja: { retry:"再試行", trendingFallback:"トレンドを準備中です。最新の追加動画をご覧ください。", interests:"興味に基づくおすすめ" },
+    zh: { retry:"重试", trendingFallback:"热门内容正在准备中。先看看最新添加的视频。", interests:"根据您的兴趣推荐" },
+    ar: { retry:"إعادة المحاولة", trendingFallback:"يجري إعداد قائمة الرائج. إليك أحدث الإضافات الآن.", interests:"حسب اهتماماتك" },
+    hi: { retry:"फिर कोशिश करें", trendingFallback:"ट्रेंडिंग सूची तैयार हो रही है। अभी नवीनतम वीडियो देखें।", interests:"आपकी रुचि के अनुसार" },
+    ko: { retry:"다시 시도", trendingFallback:"인기 목록을 준비 중입니다. 최신 추가 항목을 확인하세요.", interests:"관심사 기반 추천" }
+  };
+  const trExtra = key => EXTRA_TRANSLATIONS[currentLanguage]?.[key] || EXTRA_TRANSLATIONS.en[key] || key;
+  async function detectVisitorLanguage() {
+    if (languageWasChosen) return;
+    try {
+      const response = await fetch("/api/locale", { headers: { accept: "application/json" }, cache: "no-store" });
+      if (!response.ok) return;
+      const data = await response.json();
+      const detected = LANGUAGES.includes(data.language) ? data.language : "en";
+      if (languageWasChosen || currentLanguage === detected) return;
+      currentLanguage = detected;
+      const selector = document.getElementById("language-select");
+      if (selector) selector.value = currentLanguage;
+      applyShellLanguage();
+      if (localStorage.getItem("pornigo-age") === "1") route();
+    } catch {}
+  }
   function applyShellLanguage() {
     const dictionary = TRANSLATIONS[currentLanguage] || TRANSLATIONS.en;
     document.documentElement.lang = currentLanguage;
@@ -101,6 +138,33 @@
     try { const u = new URL(value); return u.protocol === "https:" && !u.username && !u.password && !u.port ? u.href : null; }
     catch { return null; }
   };
+  const INTEREST_KEY = "pornigo-interest-history-v1";
+  function readCategoryInterests() {
+    try {
+      const now = Date.now();
+      const items = JSON.parse(localStorage.getItem(INTEREST_KEY) || "[]");
+      return Array.isArray(items) ? items.filter(x => x && /^[a-z0-9-]{1,100}$/.test(x.slug) && Number(x.expires) > now).slice(0, 12) : [];
+    } catch { return []; }
+  }
+  function rememberCategoryInterest(slugValue) {
+    if (!slugValue || !/^[a-z0-9-]{1,100}$/.test(slugValue)) return;
+    const items = readCategoryInterests().filter(x => x.slug !== slugValue);
+    items.unshift({ slug: slugValue, expires: Date.now() + 30 * 24 * 60 * 60 * 1000 });
+    try { localStorage.setItem(INTEREST_KEY, JSON.stringify(items.slice(0, 12))); } catch {}
+  }
+  document.addEventListener("click", event => {
+    const link = event.target.closest?.('a[href^="/video/"]');
+    if (!link) return;
+    const category = activeCategoryContext();
+    if (category) rememberCategoryInterest(category);
+  }, true);
+  function personalizedCategorySection(ctx) {
+    const interest = readCategoryInterests()[0];
+    if (!interest) return null;
+    return section(ctx, trExtra("interests"),
+      "/catalogue/categories/" + interest.slug + "/videos", { per_page: 8 }, null, "/category/" + interest.slug);
+  }
+
   const activeCategoryContext = () => {
     const fromQuery = new URLSearchParams(location.search).get("from_category");
     const fromPath = location.pathname.match(/^\/category\/([a-z0-9-]{1,100})\/?$/i)?.[1];
@@ -302,9 +366,9 @@
         ctx.restoreScroll?.();
       } catch (error) {
         if (!current(ctx) || error.name === "AbortError") return;
-        const retry = h("button", { type: "button" }, "Retry");
+        const retry = h("button", { type: "button" }, trExtra("retry"));
         retry.onclick = load;
-        box.replaceChildren(h("p", { class: "mu" }, error.message), retry);
+        box.replaceChildren(h("p", { class: "mu" }, endpoint === "/videos/most-clicked" ? tr("noClicks") : trExtra("trendingFallback")), retry);
         ctx.restoreScroll?.();
       }
     };
@@ -1069,6 +1133,7 @@
               h("a", { href: "/performers" }, tr("performers"))
             )
           ),
+          ...(() => { const personal = personalizedCategorySection(ctx); return personal ? [personal] : []; })(),
           section(ctx, tr("recentTitle"), "/catalogue/videos", { sort: "newest", per_page: 8 }, null, "/new"),
           section(ctx, tr("trendingTitle"), "/videos/trending", { period:"7d", per_page:8 }, null, "/trending"),
           section(ctx, tr("mostClickedTitle"), "/videos/most-clicked", { per_page:8 }, (data, el) => { if (!(data.results || []).length) el.remove(); }, "/most-clicked"),
@@ -1138,12 +1203,14 @@
     languageSelect.value = currentLanguage;
     languageSelect.addEventListener("change", () => {
       currentLanguage = LANGUAGES.includes(languageSelect.value) ? languageSelect.value : "en";
+      languageWasChosen = true;
       try { localStorage.setItem("pornigo-language", currentLanguage); } catch {}
       applyShellLanguage();
       route();
     });
   }
   applyShellLanguage();
+  detectVisitorLanguage();
   updateSavedCount();
   const start = () => { gate.hidden = true; route(); };
   let ageConfirmed = false;
