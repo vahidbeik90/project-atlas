@@ -461,7 +461,7 @@ assert.ok(appSource.includes("await document.fonts?.ready"), "scroll restoration
 assert.ok(appSource.includes("relevantImages.map"), "scroll restoration should wait for images around the previous viewport");
 assert.ok(appSource.includes("stableFrames >= 3"), "scroll restoration should repeat until asynchronously loaded content stabilizes");
 assert.ok(appSource.includes("from_category=") && appSource.includes('query.from_category'), "video links must retain the originating category context");
-assert.ok(appSource.includes("`/catalogue/categories/${categorySlug}/videos`"), "related videos must include the originating category");
+assert.ok(appSource.includes('"/catalogue/categories/" + categorySlug + "/videos"'), "related videos must include the originating category");
 assert.ok(appSource.includes('sortControl.value = lengthControl.value ? "duration"'), "length filters should sort shortest-first so 10+ and 30+ do not start with the same long clip");
 assert.ok(appSource.includes("failure.status = response.status"));
 for (const field of ["gender", "aliases", "scene_count", "first_scene", "last_scene", "top_studios", "costars", "top_tags"]) {
