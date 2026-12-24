@@ -3,7 +3,7 @@ import { AD_PLACEMENTS, listPublicAds, listAdminAds, saveAdCreative, recordAdEve
 import { listScenes as listPerverzijaScenes, listTaxonomy as listPerverzijaTaxonomy, getPerformer as getPerverzijaPerformer, getScene as getPerverzijaScene, listTagScenes as listPerverzijaTagScenes } from "./perverzija.js";
 
 const CSP = `default-src 'self'; img-src 'self' data: https:; media-src 'self' https:; frame-src 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`;
-const PAGE = /^\/(?:$|(?:search|new|categories|tags|performers|studios|stores|terms|privacy|removal|advertise)$|(?:category|tag|performer|studio)\/[a-z0-9-]+|video\/\d{1,12}-[a-z0-9-]+)$/;
+const PAGE = /^\/(?:$|(?:search|new|categories|tags|performers|studios|stores|terms|privacy|removal|advertise|impressum)$|(?:category|tag|performer|studio)\/[a-z0-9-]+|video\/\d{1,12}-[a-z0-9-]+)$/;
 const ADMIN_COOKIE = "__Host-pornigo-admin";
 const ADMIN_TTL_SECONDS = 8 * 60 * 60;
 const esc = value => String(value).replace(/[&<>"']/g, char => `&#${char.charCodeAt(0)};`);
@@ -275,20 +275,26 @@ async function page(url, env, origin) {
     terms: ["Terms of Use | Pornigo", "Terms for the Pornigo adults-only discovery catalogue."],
     privacy: ["Privacy | Pornigo", "Pre-launch information about privacy and data handling on Pornigo."],
     removal: ["Content Removal | Pornigo", "How to report a Pornigo listing for review or removal."],
-    advertise: ["Advertise with Pornigo", "Advertising placements, creative formats and campaign enquiries for Pornigo."]
+    advertise: ["Advertise with Pornigo", "Advertising placements, creative formats and campaign enquiries for Pornigo."],
+    impressum: ["Impressum | Pornigo", "Provider identification and legal contact information for Pornigo."]
   };
   if (pageMeta[kind]) { title = pageMeta[kind][0]; description = pageMeta[kind][1]; }
-  const noIndex = status !== 200 || ["search", "removal", "privacy", "terms"].includes(kind);
+  const noIndex = status !== 200 || ["search", "removal", "privacy", "terms", "impressum"].includes(kind);
   const head = `<title>${esc(title)}</title><meta name="description" content="${esc(description)}"><link rel="canonical" href="${esc(origin + canonicalPath)}"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(description)}"><meta property="og:url" content="${esc(origin + canonicalPath)}">${image ? `<meta property="og:image" content="${esc(image)}">` : ""}${noIndex ? '<meta name="robots" content="noindex,nofollow">' : ""}`;
   const htmlResponse = await asset(env, origin, "/");
   const html = await htmlResponse.text();
   const publicEmail = value => typeof value === "string" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim()) ? value.trim() : "";
   const configuredEmail = publicEmail(env.CONTACT_EMAIL);
+  const publicText = value => typeof value === "string" ? value.trim().replace(/[\\r\\n\\t]/g, " ").slice(0, 300) : "";
   const contactConfig = {
     contactEmail: configuredEmail,
     privacyEmail: publicEmail(env.PRIVACY_EMAIL) || configuredEmail,
     removalEmail: publicEmail(env.REMOVAL_EMAIL) || configuredEmail,
-    advertiseEmail: publicEmail(env.ADVERTISE_EMAIL) || configuredEmail
+    advertiseEmail: publicEmail(env.ADVERTISE_EMAIL) || configuredEmail,
+    operatorName: publicText(env.LEGAL_OPERATOR_NAME),
+    operatorAddress: publicText(env.LEGAL_OPERATOR_ADDRESS),
+    operatorEmail: publicEmail(env.LEGAL_CONTACT_EMAIL) || configuredEmail,
+    operatorPhone: publicText(env.LEGAL_OPERATOR_PHONE)
   };
   const bootScript = `<script>window.__PORNIGO_BOOTSTRAP__=${safeJson(bootstrap)};window.__PORNIGO_CONFIG__=${safeJson(contactConfig)};</script>`;
   const output = html.replace("<!--head-->", head).replace("<!--boot-->", bootScript);
@@ -299,7 +305,7 @@ function xmlResponse(xml) {
   return new Response(xml, { headers: { "content-type": "application/xml; charset=utf-8", "cache-control": "public, max-age=900", "x-content-type-options": "nosniff" } });
 }
 async function sitemap(url) {
-  const paths = ["/", "/new", "/search", "/categories", "/tags", "/performers", "/studios", "/advertise"];
+  const paths = ["/", "/new", "/search", "/categories", "/tags", "/performers", "/studios", "/advertise", "/impressum"];
   const body = paths.map(path => `<url><loc>${esc(url.origin + path)}</loc></url>`).join("");
   return xmlResponse(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${body}</urlset>`);
 }
