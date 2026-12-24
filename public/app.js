@@ -555,9 +555,13 @@
     }, posterContent, h("span", { class: "poster-play", "aria-hidden": "true" }, "▶")) : posterContent;
     if (source && posterLink instanceof HTMLElement) {
       posterLink.addEventListener("click", event => {
-        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        if (event.button !== 0) return;
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) { trackOutboundClick(scene); return; }
         event.preventDefault();
         showPreRoll(source, scene);
+      });
+      posterLink.addEventListener("auxclick", event => {
+        if (event.button === 1) trackOutboundClick(scene);
       });
     }
     if (poster && posterLink instanceof HTMLElement) {
