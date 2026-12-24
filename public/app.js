@@ -181,12 +181,17 @@
     const poster = safeMedia(item.thumbnail);
     const sourceType = item.source_link_type || "watch";
     const sourceName = item.source_site || (sourceType === "database" ? "Perverzija DB" : sourceType === "official" ? "Official site" : "Perverzija");
-    const image = poster ? h("img", { src: poster, alt: item.title || "Original video cover", loading: "lazy", decoding: "async" }) : null;
+    const coverFallback = () => h("div", { class: "cover-fallback", role: "img", "aria-label": "Source cover unavailable" },
+      h("span", { class: "cover-kicker" }, "ORIGINAL SOURCE"),
+      h("strong", {}, "Cover unavailable"),
+      h("span", {}, "Scene details are still available")
+    );
+    const image = poster ? h("img", { src: poster, alt: item.title || "Original video cover", loading: "lazy", decoding: "async" }) : coverFallback();
     const media = h("div", { class: "th" },
       image,
       preview ? h("video", { class: "card-preview", src: preview, muted: true, playsinline: true, preload: "metadata", loop: true }) : null,
       item.duration ? h("span", { class: "duration" }, item.duration) : null,
-      h("span", { class: "preview-label" }, preview ? "PREVIEW" : "COVER")
+      h("span", { class: "preview-label" }, preview ? "PREVIEW" : poster ? "COVER" : "NO COVER")
     );
     const categoryContext = activeCategoryContext();
     const destination = `/video/${String(item.id).replace(/^pvdb-/, "")}-${slug(item.title)}${categoryContext ? `?from_category=${encodeURIComponent(categoryContext)}` : ""}`;
@@ -199,7 +204,7 @@
       ),
       h("small", { class: "card-submeta" }, [item.studio?.name || item.network?.name || "", item.duration || ""].filter(Boolean).join(" · "))
     );
-    if (image) image.addEventListener("error", () => link.remove(), { once: true });
+    if (poster) image.addEventListener("error", () => image.replaceWith(coverFallback()), { once: true });
     if (preview) {
       const video = media.querySelector("video");
       let previewTimer = null;
@@ -259,19 +264,16 @@
     return el;
   }
 
-  function loadMoreSection(ctx, title, query = {}, excludedId = null, sharedSeen = new Set(), path = "/catalogue/videos") {
-    const box = h("div", { class: "grid" }, h("p", { class: "mu" }, "Loading videos…"));
-    const button = h("button", { class: "load-more", type: "button", hidden: true }, "Load more");
-    const el = h("section", { class: "load-more-section" }, h("h2", {}, title), box, button);
-    let nextPage = 1;
+  function relatedSection(ctx, title, query = {}, excludedId = null, sharedSeen = new Set(), viewAllHref = null, path = "/catalogue/videos") {
+    const box = h("div", { class: "grid" }, h("p", { class: "mu" }, "Loading…"));
+    const more = viewAllHref ? h("a", { class: "related-more", href: viewAllHref, hidden: true }, "View more") : null;
+    const el = h("section", { class: "related-section" }, h("h2", {}, title), box, more);
     let loading = false;
     const load = async () => {
-      if (loading || nextPage == null || !current(ctx)) return;
+      if (loading || !current(ctx)) return;
       loading = true;
-      button.disabled = true;
-      button.textContent = "Loading…";
       try {
-        const data = await api(path, { ...query, page: nextPage, per_page: 36 }, ctx.signal);
+        const data = await api(path, { ...query, page: 1, per_page: 9 }, ctx.signal);
         if (!current(ctx)) return;
         const results = Array.isArray(data.results) ? data.results : [];
         const fresh = results.filter(item => {
@@ -279,24 +281,19 @@
           if (!id || id === String(excludedId || "") || sharedSeen.has(id)) return false;
           sharedSeen.add(id);
           return true;
-        });
-        if (box.querySelector(".mu")) box.replaceChildren();
-        box.append(...fresh.map(card));
-        nextPage = data.next_page || null;
-        button.hidden = !nextPage;
-        if (!box.childElementCount) box.append(h("p", { class: "mu" }, "No more related videos were found."));
-        button.disabled = false;
-        button.textContent = "Load more";
+        }).slice(0, 9);
+        if (!fresh.length) { el.remove(); return; }
+        box.replaceChildren(...fresh.map(card));
+        if (more) more.hidden = !data.next_page;
       } catch (error) {
         if (!current(ctx) || error.name === "AbortError") return;
-        button.disabled = false;
-        button.textContent = "Retry";
-        button.hidden = false;
+        const retry = h("button", { type: "button" }, "Retry");
+        retry.addEventListener("click", load, { once: true });
+        box.replaceChildren(h("p", { class: "mu" }, error.message), retry);
       } finally {
         loading = false;
       }
     };
-    button.addEventListener("click", load);
     load();
     return el;
   }
@@ -483,17 +480,17 @@
     ctx.view.append(adSlot("detail_related", ctx));
     const relatedSeen = new Set([String(scene.id)]);
     if (performers[0]?.slug) {
-      ctx.view.append(loadMoreSection(ctx, "More from " + performers[0].name, { performers: performers[0].slug }, scene.id, relatedSeen));
+      ctx.view.append(relatedSection(ctx, "More from " + performers[0].name, { performers: performers[0].slug }, scene.id, relatedSeen, "/performer/" + performers[0].slug));
     } else if (scene.studio?.slug) {
-      ctx.view.append(loadMoreSection(ctx, "More from " + scene.studio.name, { studios: scene.studio.slug }, scene.id, relatedSeen));
+      ctx.view.append(relatedSection(ctx, "More from " + scene.studio.name, { studios: scene.studio.slug }, scene.id, relatedSeen, "/studio/" + scene.studio.slug));
     }
     const categorySlug = String(query.from_category || "");
     if (/^[a-z0-9-]{1,100}$/i.test(categorySlug)) {
       const categoryName = categorySlug.split("-").map(part => part.charAt(0).toUpperCase() + part.slice(1)).join(" ");
-      ctx.view.append(loadMoreSection(ctx, `More in ${categoryName}`, {}, scene.id, relatedSeen, `/catalogue/categories/${categorySlug}/videos`));
+      ctx.view.append(relatedSection(ctx, "More in " + categoryName, {}, scene.id, relatedSeen, "/category/" + categorySlug, "/catalogue/categories/" + categorySlug + "/videos"));
     } else {
       const primaryTag = tagSlugs[0];
-      if (primaryTag) ctx.view.append(loadMoreSection(ctx, "Similar videos", { tags: primaryTag }, scene.id, relatedSeen));
+      if (primaryTag) ctx.view.append(relatedSection(ctx, "Similar videos", {}, scene.id, relatedSeen, "/tag/" + primaryTag, "/catalogue/tags/" + primaryTag + "/videos"));
     }
     ctx.restoreScroll?.();
     try {
@@ -527,10 +524,114 @@
   }
 
   const pages = {
-    terms: ["Terms of use", "Draft, needs legal review. This site is intended for adults aged 18 or older. Content involving minors or non-consensual material is prohibited."],
-    privacy: ["Privacy", "Draft, needs legal review. Your age confirmation is saved in this browser. Thumbnails, players and fonts load from third parties, which may receive your IP address or set cookies."],
-    removal: ["Content removal", "To report a video or request removal, include its page address and explain the reason."]
+    terms: {
+      title: "Terms of Use",
+      kicker: "SERVICE RULES",
+      intro: "Pornigo is an adults-only discovery catalogue. It organises scene metadata and directs visitors to the original source websites; it is not a video-hosting service.",
+      notice: "This is a pre-launch version. The service operator details and final legal terms will be completed after the operating structure has been reviewed. Nothing here limits rights that cannot legally be excluded.",
+      contactKey: "contactEmail",
+      contactTitle: "General enquiries",
+      contactLabel: "Contact Pornigo",
+      sections: [
+        ["Age and lawful access", ["You may use Pornigo only if you are at least 18 years old (or older where the law requires) and accessing this type of material is lawful where you are. The age screen is a basic access prompt, not identity or age verification."]],
+        ["What Pornigo provides", ["Pornigo indexes descriptive information such as titles, source names, categories, tags, performers and cover images where supplied by the source. Video files are not uploaded, stored or streamed by Pornigo. Watch destinations are controlled by independent third parties and may change or become unavailable."]],
+        ["Prohibited material and conduct", ["Pornigo does not permit material involving minors, non-consensual sexual activity, coercion, trafficking, exploitation, or other unlawful content. Do not use the service to facilitate abuse, evade access controls, interfere with the site, or access it unlawfully. Report suspected violations through the Content Removal page."]],
+        ["Third-party websites", ["When you follow a source or advertiser link, you leave Pornigo. The destination website is independently operated and applies its own terms, privacy practices, age controls and availability rules. Pornigo does not control or endorse every statement, product or service on an external website."]],
+        ["Rights and removal requests", ["Names, metadata, photographs and other materials may belong to their respective rights holders or source providers. If you believe a listing infringes your rights or should not appear, use the Content Removal page and provide the Pornigo listing URL, the original source URL and a clear explanation."]],
+        ["Availability and responsibility", ["Catalogue data can be incomplete, inaccurate, delayed or removed by a source. Pornigo is provided on an as-available basis. To the extent permitted by applicable law, Pornigo does not guarantee uninterrupted access or the accuracy of third-party metadata. Mandatory statutory rights remain unaffected."]],
+        ["Updates", ["These terms may be revised as the service develops. The date shown above indicates the current pre-launch draft; material changes will be reflected on this page."]]
+      ]
+    },
+    privacy: {
+      title: "Privacy",
+      kicker: "DATA AND PRIVACY",
+      intro: "This page explains the data flows currently visible in the Pornigo pre-launch application. It is not yet the final privacy notice for a commercial service.",
+      notice: "Before commercial launch, the controller identity and address, legal bases, processor details, retention periods and complete data-subject request process must be verified and published. The current notice is intentionally provisional rather than inventing those details.",
+      contactKey: "privacyEmail",
+      contactTitle: "Privacy enquiries",
+      contactLabel: "Contact the privacy mailbox",
+      sections: [
+        ["No visitor accounts or uploads", ["The public site currently has no visitor account registration, profile system, comment feature or video-upload form. Pornigo's catalogue is populated from an external metadata source."]],
+        ["Age-screen preference", ["When you confirm that you are an adult, the browser stores a small local-storage value named pornigo-age so the age screen does not appear on every visit. This flag stays in that browser until it is cleared. The application does not send this age-confirmation flag to Pornigo's API."]],
+        ["Technical request information", ["Requests to the site pass through hosting and delivery infrastructure. The infrastructure provider may process technical data such as an IP address, requested URL, timestamps, browser or device information and security signals to deliver and protect the service. Provider-side logging and retention settings must be confirmed before commercial operation. Search terms are sent to the catalogue API to retrieve matching metadata."]],
+        ["Catalogue images and external services", ["Cover images are requested from source-provider image hosts. The site also requests its web font from Google Fonts. Those third-party services may receive network information, including your IP address, when your browser requests their resources. When you open an external source or advertiser link, that destination processes the visit under its own privacy notice."]],
+        ["Advertising measurements", ["When a campaign is enabled, Pornigo records advertising events such as banner impressions and clicks or pre-roll impressions, skips, completions and continuation. The application event record contains the campaign identifier, placement, event type, country code and timestamp; it does not include a visitor name, email address or Pornigo visitor-account ID. Hosting infrastructure may separately process technical request data."]],
+        ["Browser storage and administrator access", ["The public age prompt uses browser local storage as described above. The password-protected administrator area uses a secure, HTTP-only session cookie for authorised administration; it is not a visitor account feature."]],
+        ["Retention and your rights", ["The local age flag remains until cleared in your browser. Advertising event retention and infrastructure-log retention depend on service configuration and still need to be formally defined. Depending on the applicable law, you may have rights to access, correct, erase, restrict or object to certain processing. Use the privacy contact below for a request; the final procedure and responsible controller details will be published before commercial launch."]]
+      ]
+    },
+    removal: {
+      title: "Content Removal",
+      kicker: "REPORT A LISTING",
+      intro: "Use this process to report a Pornigo listing that appears unlawful, non-consensual, inaccurate or infringing. Pornigo is a discovery index and does not host the underlying video files.",
+      notice: "A request can lead to review and removal of a Pornigo listing or outbound link. It cannot by itself remove material from the original source website; contact that source directly as well.",
+      contactKey: "removalEmail",
+      contactTitle: "Removal and safety reports",
+      contactLabel: "Prepare a removal request",
+      sections: [
+        ["What to include", ["Include the Pornigo page URL or numeric scene ID, the original source URL, the reason for the report and a short explanation of the issue. For a copyright or other rights claim, explain which right you own or are authorised to enforce and identify the material concerned."]],
+        ["Privacy and supporting information", ["Send only information reasonably needed to identify and assess the listing. Do not attach intimate images, copies of identity documents or other highly sensitive material in an initial email. If additional proof is genuinely required, an appropriate method can be discussed separately."]],
+        ["How review works", ["Pornigo may check the listing metadata and source destination, request clarification, restrict or remove a listing, or decline a request that does not provide enough information. A removal request does not guarantee a particular outcome or response time."]],
+        ["Original source website", ["Because playback and video files are provided by third parties, you must also contact the original source website if your request concerns the underlying file. Removing a Pornigo listing does not remove a copy hosted elsewhere."]],
+        ["Urgent safety concerns", ["For an immediate threat or suspected criminal content, contact the appropriate law-enforcement authority or competent reporting service. Do not download, repost or circulate the material as evidence."]]
+      ]
+    },
+    advertise: {
+      title: "Advertise with Us",
+      kicker: "PARTNER WITH PORNIGO",
+      intro: "Reach an adults-only audience through clearly labelled placements across the Pornigo discovery experience. Campaigns are configured directly by the site operator; there is no self-service advertiser account at this stage.",
+      notice: "Advertising is still in pre-launch preparation. An enquiry is not an approval, campaign booking or guarantee of impressions, clicks, sales or audience size.",
+      contactKey: "advertiseEmail",
+      contactTitle: "Advertising enquiries",
+      contactLabel: "Contact the advertising team",
+      sections: [
+        ["Available placements", ["Homepage top banner; an in-feed banner between video cards; a banner in the video-detail sidebar; a banner above related videos; and a short pre-roll video shown before a visitor continues to an external source. All paid placements are labelled as advertising."]],
+        ["Creative formats", ["Banner campaigns use a direct HTTPS image URL and an advertiser destination URL. Pre-roll campaigns use a direct HTTPS video-file URL and a destination URL; the skip threshold is configurable within the supported range. Creatives and destination links must be lawful, secure and suitable for an adults-only service."]],
+        ["Targeting and reporting", ["Campaigns can be configured for selected country codes. The administrator dashboard reports available event counts such as impressions, clicks, pre-roll skips and completions for the supported placements. Reporting is not a promise of unique reach or conversion."]],
+        ["Current technical limits", ["The current campaign manager supports direct banner and direct video-file creatives. VAST tags, third-party ad-network scripts and automated programmatic buying are not connected. Campaigns require manual configuration and activation by the site operator."]],
+        ["Advertiser standards", ["Pornigo may decline or pause an advertisement that is misleading, unlawful, deceptive, non-consensual, or otherwise unsuitable. Advertisers are responsible for the rights to their creatives, landing pages, products and claims, and for compliance with laws that apply to their campaigns."]],
+        ["How to enquire", ["Please include your brand or business name, the product or service category, preferred placement, target countries, campaign dates and a link to the proposed creative or landing page. Do not send payment details in an initial enquiry."]]
+      ]
+    }
   };
+
+  function renderInfoPage(ctx, key, query = {}) {
+    const page = pages[key];
+    const article = h("article", { class: "legal-page" },
+      h("div", { class: "legal-hero" },
+        h("p", { class: "legal-kicker" }, page.kicker),
+        h("h1", {}, page.title),
+        h("p", { class: "legal-intro" }, page.intro),
+        h("p", { class: "legal-updated" }, "Pre-launch information · Last updated 24 December 2026")
+      ),
+      h("aside", { class: "legal-note", role: "note" },
+        h("strong", {}, "Important"),
+        h("p", {}, page.notice)
+      )
+    );
+    for (const [heading, paragraphs] of page.sections) {
+      article.append(h("section", { class: "legal-section" },
+        h("h2", {}, heading),
+        ...paragraphs.map(paragraph => h("p", {}, paragraph))
+      ));
+    }
+    const email = config[page.contactKey] || "";
+    const contactBody = key === "removal"
+      ? "Pornigo page URL: " + (query.video && /^\\d{1,12}$/.test(String(query.video)) ? location.origin + "/video/" + query.video : "[paste the Pornigo page URL]") + "\nOriginal source URL: [paste the original source URL]\nReason for request: [explain the issue]\n"
+      : key === "advertise"
+        ? "Brand or business: [name]\nProduct or service category: [category]\nPreferred placement: [placement]\nTarget countries: [countries]\nCampaign dates: [dates]\nCreative or landing-page URL: [URL]\n"
+        : "Please describe your enquiry.\n";
+    const subject = key === "removal" ? "Pornigo content removal request"
+      : key === "advertise" ? "Pornigo advertising enquiry"
+        : key === "privacy" ? "Pornigo privacy enquiry" : "Pornigo enquiry";
+    article.append(h("section", { class: "legal-contact" },
+      h("h2", {}, page.contactTitle),
+      email
+        ? h("a", { class: "legal-contact-link", href: "mailto:" + email + "?subject=" + encodeURIComponent(subject) + "&body=" + encodeURIComponent(contactBody) }, page.contactLabel + " · " + email)
+        : h("p", { class: "legal-contact-pending" }, "A dedicated public contact address has not been configured yet. This contact channel will be published before requests or campaign enquiries are accepted.")
+    ));
+    ctx.view.append(article);
+  }
 
   async function route(restoreScrollY = null) {
     if (routeController) routeController.abort();
@@ -627,16 +728,8 @@
         await taxonomyPage(ctx, page, query);
       } else if (page === "video" && arg) await videoPage(ctx, arg, query);
       else if (page === "stores") await storesPage(ctx);
-      else if (pages[page]) {
-        ctx.view.append(h("h1", {}, pages[page][0]), h("p", {}, pages[page][1]));
-        if (page === "removal") {
-          if (config.contactEmail) {
-            const videoId = query.video || "";
-            const body = `Please review this content.\n\nVideo ID: ${videoId}\nPage: ${location.origin}/video/${videoId}\n\nReason for request:\n`;
-            ctx.view.append(h("p", {}, h("a", { href: `mailto:${config.contactEmail}?subject=${encodeURIComponent(`Pornigo removal request ${videoId}`)}&body=${encodeURIComponent(body)}` }, `Contact ${config.contactEmail}`)));
-          } else ctx.view.append(h("p", { class: "mu" }, "Contact email is not configured yet."));
-        }
-      } else ctx.view.append(h("h1", {}, "Page not found"));
+      else if (pages[page]) renderInfoPage(ctx, page, query);
+      else ctx.view.append(h("h1", {}, "Page not found"));
       if (current(ctx)) {
         if (!ctx.deferScrollRestore) ctx.restoreScroll?.();
         const heading = ctx.view.querySelector("h1,h2");
