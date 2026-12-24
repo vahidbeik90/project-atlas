@@ -46,11 +46,11 @@
   }
   const SAVED_KEY = "pornigo-saved-videos-v1";
   function readSavedVideos() {
-    try { const parsed = JSON.parse(localStorage.getItem(SAVED_KEY) || "[]"); return Array.isArray(parsed) ? parsed.filter(item => item && /^\\d{1,12}$/.test(String(item.id || "").replace(/^pvdb-/, ""))).slice(-300) : []; } catch { return []; }
+    try { const parsed = JSON.parse(localStorage.getItem(SAVED_KEY) || "[]"); return Array.isArray(parsed) ? parsed.filter(item => item && /^\d{1,12}$/.test(String(item.id || "").replace(/^pvdb-/, ""))).slice(-300) : []; } catch { return []; }
   }
   function updateSavedCount() { const counter = document.getElementById("saved-count"); if (counter) counter.textContent = String(readSavedVideos().length); }
   function toggleSavedVideo(item) {
-    const id = String(item?.id || "").replace(/^pvdb-/, ""); if (!/^\\d{1,12}$/.test(id)) return false;
+    const id = String(item?.id || "").replace(/^pvdb-/, ""); if (!/^\d{1,12}$/.test(id)) return false;
     const saved = readSavedVideos(); const existing = saved.findIndex(video => String(video.id).replace(/^pvdb-/, "") === id);
     if (existing >= 0) saved.splice(existing, 1); else saved.push({ id, title:String(item.title || "Untitled video").slice(0,500), thumbnail:item.thumbnail || null, duration:item.duration || "", duration_seconds:item.duration_seconds ?? null, source_site:item.source_site || "", views:Number.isSafeInteger(Number(item.views)) && item.views != null ? Number(item.views) : null, outbound_clicks:Number(item.outbound_clicks || 0), studio:item.studio || null, network:item.network || null, performers:Array.isArray(item.performers) ? item.performers : [], tags:Array.isArray(item.tags) ? item.tags : [], tag_slugs:Array.isArray(item.tag_slugs) ? item.tag_slugs : [], last_updated:item.last_updated || "", published_at:item.published_at || "" });
     try { localStorage.setItem(SAVED_KEY, JSON.stringify(saved.slice(-300))); } catch {}
@@ -143,13 +143,13 @@
     }).catch(() => slot.remove());
     return slot;
   }
-  async function showPreRoll(source) {
+  async function showPreRoll(source, scene = null) {
     let ad = null;
     try {
       const data = await getAds("preroll");
       ad = (data.ads || []).find(item => item.format === "video" && item.media_url && item.target_url);
     } catch {}
-    if (!ad) { location.assign(source); return; }
+    if (!ad) { trackOutboundClick(scene); location.assign(source); return; }
 
     const overlay = h("div", { class: "preroll-overlay", role: "dialog", "aria-modal": "true", "aria-label": "Advertisement before source video" });
     const close = h("button", { class: "preroll-close", type: "button" }, "Return to Pornigo");
@@ -191,6 +191,7 @@
     });
     continueButton.addEventListener("click", () => {
       recordAdEvent(ad, "preroll", "continue");
+      trackOutboundClick(scene);
       location.assign(source);
     });
     close.addEventListener("click", () => overlay.remove());
@@ -237,44 +238,29 @@
     const sourceType = item.source_link_type || "watch";
     const sourceName = item.source_site || (sourceType === "database" ? "Perverzija DB" : sourceType === "official" ? "Official site" : "Perverzija");
     const image = poster ? h("img", { src: poster, alt: item.title || "Original video cover", loading: "lazy", decoding: "async" }) : null;
-    const media = h("div", { class: "th" },
-      image,
+    const media = h("div", { class: "th" }, image,
       preview ? h("video", { class: "card-preview", src: preview, muted: true, playsinline: true, preload: "metadata", loop: true }) : null,
       item.duration ? h("span", { class: "duration" }, item.duration) : null,
-      h("span", { class: "preview-label" }, preview ? "PREVIEW" : "COVER")
-    );
+      h("span", { class: "preview-label" }, preview ? "PREVIEW" : "COVER"));
     const categoryContext = activeCategoryContext();
-    const destination = `/video/${String(item.id).replace(/^pvdb-/, "")}-${slug(item.title)}${categoryContext ? `?from_category=${encodeURIComponent(categoryContext)}` : ""}`;
-    const link = h("a", { class: "card", href: destination, "aria-label": `Open Pornigo details: ${item.title || "scene"}` },
-      media,
-      h("b", {}, item.title || "Untitled"),
+    const destination = "/video/" + String(item.id).replace(/^pvdb-/, "") + "-" + slug(item.title) + (categoryContext ? "?from_category=" + encodeURIComponent(categoryContext) : "");
+    const link = h("a", { class: "card", href: destination, "aria-label": "Open Pornigo details: " + (item.title || "scene") },
+      media, h("b", {}, item.title || "Untitled"),
       h("div", { class: "card-meta" },
         h("span", { class: "card-source" }, item.source_site || sourceName),
-        relativeDate(item.last_updated || item.published_at) ? h("time", { class: "card-date", datetime: item.last_updated || item.published_at }, relativeDate(item.last_updated || item.published_at)) : null
-      ),
-      h("small", { class: "card-submeta" }, [item.studio?.name || item.network?.name || "", item.duration || ""].filter(Boolean).join(" · "))
-    );
-    if (image) image.addEventListener("error", () => link.remove(), { once: true });
+        relativeDate(item.last_updated || item.published_at) ? h("time", { class: "card-date", datetime: item.last_updated || item.published_at }, relativeDate(item.last_updated || item.published_at)) : null),
+      h("small", { class: "card-submeta" }, [item.studio?.name || item.network?.name || "", item.duration || ""].filter(Boolean).join(" · ")),
+      popularityElement(item));
+    const shell = h("div", { class: "card-shell" }, link, saveVideoButton(item));
+    if (image) image.addEventListener("error", () => shell.remove(), { once: true });
     if (preview) {
-      const video = media.querySelector("video");
-      let previewTimer = null;
-      const stopPreview = () => {
-        clearTimeout(previewTimer);
-        video.pause();
-        try { video.currentTime = 0; } catch {}
-      };
-      const startPreview = () => {
-        clearTimeout(previewTimer);
-        try { video.currentTime = 0; } catch {}
-        video.play().catch(() => {});
-        previewTimer = setTimeout(stopPreview, 8000);
-      };
-      link.addEventListener("pointerenter", startPreview);
-      link.addEventListener("pointerleave", stopPreview);
-      link.addEventListener("focusin", startPreview);
-      link.addEventListener("focusout", stopPreview);
+      const video = media.querySelector("video"); let previewTimer = null;
+      const stopPreview = () => { clearTimeout(previewTimer); video.pause(); try { video.currentTime = 0; } catch {} };
+      const startPreview = () => { clearTimeout(previewTimer); try { video.currentTime = 0; } catch {} video.play().catch(() => {}); previewTimer = setTimeout(stopPreview, 8000); };
+      link.addEventListener("pointerenter", startPreview); link.addEventListener("pointerleave", stopPreview);
+      link.addEventListener("focusin", startPreview); link.addEventListener("focusout", stopPreview);
     }
-    return link;
+    return shell;
   };
   // Source previews are shown only when the provider supplies a validated preview URL.
   function renderVideoResults(box, data, ctx) {
@@ -300,7 +286,7 @@
         const data = await api(path, query, ctx.signal);
         if (!current(ctx)) return;
         renderVideoResults(box, data, ctx);
-        onLoaded?.(data);
+        onLoaded?.(data, el);
         ctx.restoreScroll?.();
       } catch (error) {
         if (!current(ctx) || error.name === "AbortError") return;
@@ -571,7 +557,7 @@
       posterLink.addEventListener("click", event => {
         if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         event.preventDefault();
-        showPreRoll(source);
+        showPreRoll(source, scene);
       });
     }
     if (poster && posterLink instanceof HTMLElement) {
@@ -594,9 +580,11 @@
       ? h("a", { href: `/studio/${scene.studio.slug}` }, scene.studio.name) : null;
     const detailInfo = h("section", { class: "detail-info" },
       h("h1", {}, scene.title || "Untitled video"),
+      saveVideoButton(scene, "detail-save"),
+      popularityElement(scene, true),
       h("div", { class: "detail-source" },
         h("span", {}, "Available to watch on: ", sourceLabel, scene.published_at ? ` · ${scene.published_at}` : ""),
-        source ? h("a", { class: "source-website-link", href: source, rel: "nofollow noopener", onClick: event => { event.preventDefault(); showPreRoll(source); } }, "Visit original source ↗") : null
+        source ? h("a", { class: "source-website-link", href: source, rel: "nofollow noopener", onClick: event => { event.preventDefault(); showPreRoll(source, scene); } }, "Visit original source ↗") : null
       ),
       adSlot("detail_sidebar", ctx),
       studio ? h("p", {}, h("b", {}, "Studio: "), studio) : null,
@@ -1055,18 +1043,36 @@
         ctx.view.append(
           h("section", { class: "hero" },
             h("div", { class: "hero-kicker" }, "PORNIGO / GLOBAL SCENE INDEX"),
-            h("h1", {}, "Find scenes. Follow the source."),
-            h("p", {}, "Search releases, studios, performers and tags in one discovery space. Every watch link opens at its original source."),
+            h("h1", {}, tr("heroTitle")),
+            h("p", {}, tr("heroCopy")),
             h("div", { class: "hero-tags" },
-              h("a", { href: "/new" }, "LATEST ADDITIONS"),
-              h("a", { href: "/studios" }, "STUDIOS"),
-              h("a", { href: "/performers" }, "PERFORMERS")
+              h("a", { href: "/new" }, tr("latest")),
+              h("a", { href: "/studios" }, tr("studios")),
+              h("a", { href: "/performers" }, tr("performers"))
             )
           ),
           adSlot("home_top", ctx),
-          section(ctx, "Recently indexed", "/catalogue/videos", { sort: "newest", per_page: 8 }, null, "/new"),
-          section(ctx, "Latest studio releases", "/catalogue/videos", { sort: "-release_date", per_page: 8 }, null, "/search?sort=-release_date"),
-          section(ctx, "Full-length movies", "/catalogue/videos", { kind: "movie", sort: "-release_date", per_page: 8 }, null, "/search?kind=movie&sort=-release_date"));
+          section(ctx, tr("recentTitle"), "/catalogue/videos", { sort: "newest", per_page: 8 }, null, "/new"),
+          section(ctx, tr("trendingTitle"), "/videos/trending", { period:"7d", per_page:8 }, null, "/trending"),
+          section(ctx, tr("mostClickedTitle"), "/videos/most-clicked", { per_page:8 }, (data, el) => { if (!(data.results || []).length) el.remove(); }, "/most-clicked"),
+          section(ctx, tr("studioTitle"), "/catalogue/videos", { sort: "-release_date", per_page: 8 }, null, "/search?sort=-release_date"),
+          section(ctx, tr("moviesTitle"), "/catalogue/videos", { kind: "movie", sort: "-release_date", per_page: 8 }, null, "/search?kind=movie&sort=-release_date"));
+      } else if (page === "trending") {
+        await renderDiscoveryPage(ctx, tr("trendingTitle"), "/videos/trending", tr("trendingCopy"), tr("noClicks"));
+      } else if (page === "most-clicked") {
+        await renderDiscoveryPage(ctx, tr("mostClickedTitle"), "/videos/most-clicked", tr("mostClickedCopy"), tr("noClicks"));
+      } else if (page === "saved") {
+        renderSavedPage(ctx);
+      } else if (page === "random") {
+        const data = await api("/videos/random", {}, ctx.signal);
+        if (!current(ctx)) return;
+        const item = data.results?.[0];
+        if (!item) throw new Error("No random video is available right now.");
+        const id = String(item.id || "").replace(/^pvdb-/, "");
+        if (!/^\d{1,12}$/.test(id)) throw new Error("The random video returned an invalid ID.");
+        const target = "/video/" + id + "-" + slug(item.title);
+        history.replaceState({ ...(history.state || {}), pornigoRoute:true, scrollY:0 }, "", target);
+        await videoPage(ctx, id + "-" + slug(item.title), {});
       } else if (page === "new") {
         searchPage(ctx, { sort: "newest", ...query }, {}, "New Videos", "/catalogue/videos");
       } else if (page === "search") searchPage(ctx, query, {}, null, "/catalogue/videos");
@@ -1120,6 +1126,18 @@
   };
 
   const gate = document.getElementById("gate");
+  const languageSelect = document.getElementById("language-select");
+  if (languageSelect) {
+    languageSelect.value = currentLanguage;
+    languageSelect.addEventListener("change", () => {
+      currentLanguage = LANGUAGES.includes(languageSelect.value) ? languageSelect.value : "en";
+      try { localStorage.setItem("pornigo-language", currentLanguage); } catch {}
+      applyShellLanguage();
+      route();
+    });
+  }
+  applyShellLanguage();
+  updateSavedCount();
   const start = () => { gate.hidden = true; route(); };
   let ageConfirmed = false;
   try { ageConfirmed = localStorage.getItem("pornigo-age") === "1"; } catch {}
