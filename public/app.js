@@ -632,6 +632,12 @@
         ? h("a", { class: "legal-contact-link", href: "mailto:" + email + "?subject=" + encodeURIComponent(subject) + "&body=" + encodeURIComponent(contactBody) }, page.contactLabel + " · " + email)
         : h("p", { class: "legal-contact-pending" }, "A dedicated public contact address has not been configured yet. This contact channel will be published before requests or campaign enquiries are accepted.")
     ));
+    if (key === "privacy") {
+      article.append(h("p", { class: "legal-regulator-link" },
+        "You may also contact the Austrian Data Protection Authority: ",
+        h("a", { href: "https://dsb.gv.at/", target: "_blank", rel: "noopener noreferrer" }, "Datenschutzbehörde (DSB)")
+      ));
+    }
     ctx.view.append(article);
   }
 
