@@ -18,6 +18,7 @@ header form{grid-area:search}
 .logo{display:flex;align-items:center;width:248px;max-width:100%;height:64px;line-height:0;flex-shrink:0;overflow:visible}.logo-image{display:block;width:100%;height:auto;max-height:64px;object-fit:contain;object-position:left center}
 header form{display:flex;gap:8px;align-items:center;position:relative;min-width:0;width:100%;max-width:560px;direction:ltr;justify-self:center}header input{width:100%;min-width:0;flex:1;text-align:left;direction:ltr;font-size:14px}header form button{white-space:nowrap;min-width:88px;padding:11px 18px;font-size:14px}#sug{position:absolute;top:calc(100% + 8px);left:0;right:0;z-index:12;background:var(--surface2);border:1px solid var(--line);border-radius:14px;padding:8px;box-shadow:0 18px 50px #000b}
 header nav,nav,.chips{display:flex;gap:8px;flex-wrap:wrap;align-items:center}header nav a{font-size:12px;color:var(--muted);padding:8px 10px;border-radius:9px;white-space:nowrap}header nav a:hover{color:#fff;background:#ffffff0d}
+.home-nav[hidden]{display:none!important}
 .home-nav{max-width:1480px;margin:0 auto;padding:16px 26px 8px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .home-nav[hidden]{display:none!important}
 .home-nav a{min-width:0;min-height:62px;display:flex;align-items:center;justify-content:center;text-align:center;padding:12px 9px;border:1px solid #ffffff17;border-radius:16px;background:#111117;color:#b9b8c5;font-size:clamp(13px,1.35vw,17px);font-weight:550;transition:border-color .18s ease,background .18s ease,color .18s ease}
@@ -195,15 +196,15 @@ footer nav a:hover{background:#ffffff0d;color:#fff}
 
 </div></header>
 <nav id="home-nav" class="home-nav" aria-label="Explore the catalogue" hidden>
-  <a href="/search">Videos</a>
-  <a href="/new">New videos</a>
-  <a href="/trending">Trending</a>
-  <a href="/most-clicked">Most clicked</a>
-  <a href="/categories">Categories</a>
-  <a href="/tags">Tags</a>
-  <a href="/performers">Performers</a>
-  <a href="/studios">Studios</a>
-  <a href="/stores">Stores</a>
+  <a href="/search" data-i18n="navVideos">Videos</a>
+  <a href="/new" data-i18n="navNew">New videos</a>
+  <a href="/trending" data-i18n="navTrending">Trending</a>
+  <a href="/most-clicked" data-i18n="navMostClicked">Most clicked</a>
+  <a href="/categories" data-i18n="navCategories">Categories</a>
+  <a href="/tags" data-i18n="navTags">Tags</a>
+  <a href="/performers" data-i18n="navPerformers">Performers</a>
+  <a href="/studios" data-i18n="navStudios">Studios</a>
+  <a href="/stores" data-i18n="navStores">Stores</a>
 </nav>
 <main id="app"></main>
 <footer><nav aria-label="Legal and business"><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="/removal">Content removal</a><a href="/advertise">Advertise with Us</a><a href="/impressum">Impressum</a></nav><p>Scene metadata: <a href="https://db.perverzija.com" rel="noopener noreferrer">Perverzija DB</a>. Listings link to the original source where available. Pornigo indexes metadata and does not host video files; playback is provided by third-party websites.</p></footer>
