@@ -181,17 +181,12 @@
     const poster = safeMedia(item.thumbnail);
     const sourceType = item.source_link_type || "watch";
     const sourceName = item.source_site || (sourceType === "database" ? "Perverzija DB" : sourceType === "official" ? "Official site" : "Perverzija");
-    const coverFallback = () => h("div", { class: "cover-fallback", role: "img", "aria-label": "Source cover unavailable" },
-      h("span", { class: "cover-kicker" }, "ORIGINAL SOURCE"),
-      h("strong", {}, "Cover unavailable"),
-      h("span", {}, "Scene details are still available")
-    );
-    const image = poster ? h("img", { src: poster, alt: item.title || "Original video cover", loading: "lazy", decoding: "async" }) : coverFallback();
+    const image = poster ? h("img", { src: poster, alt: item.title || "Original video cover", loading: "lazy", decoding: "async" }) : null;
     const media = h("div", { class: "th" },
       image,
       preview ? h("video", { class: "card-preview", src: preview, muted: true, playsinline: true, preload: "metadata", loop: true }) : null,
       item.duration ? h("span", { class: "duration" }, item.duration) : null,
-      h("span", { class: "preview-label" }, preview ? "PREVIEW" : poster ? "COVER" : "NO COVER")
+      h("span", { class: "preview-label" }, preview ? "PREVIEW" : "COVER")
     );
     const categoryContext = activeCategoryContext();
     const destination = `/video/${String(item.id).replace(/^pvdb-/, "")}-${slug(item.title)}${categoryContext ? `?from_category=${encodeURIComponent(categoryContext)}` : ""}`;
@@ -204,7 +199,7 @@
       ),
       h("small", { class: "card-submeta" }, [item.studio?.name || item.network?.name || "", item.duration || ""].filter(Boolean).join(" · "))
     );
-    if (poster) image.addEventListener("error", () => image.replaceWith(coverFallback()), { once: true });
+    if (image) image.addEventListener("error", () => link.remove(), { once: true });
     if (preview) {
       const video = media.querySelector("video");
       let previewTimer = null;
