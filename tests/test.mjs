@@ -42,6 +42,9 @@ assert.equal(sourceNormalized.thumbnail, sourceScene.cover);
 assert.equal(normalizeScene({ ...sourceScene, cover: "https://delivery.kickass.com/covers/scene.jpg" }).thumbnail, "https://delivery.kickass.com/covers/scene.jpg", "documented studio CDN cover images must remain visible");
 assert.equal(sourceNormalized.duration, "30:49");
 assert.equal(sourceNormalized.tag_slugs[0], "romance");
+assert.equal(sourceNormalized.views, null, "unknown source views must remain unreported");
+assert.equal(normalizeScene({ ...sourceScene, views: 24500 }).views, 24500, "a source-reported view count should be preserved when explicitly supplied");
+assert.equal(normalizeScene({ ...sourceScene, views: "not-a-number" }).views, null, "invalid source view values must be ignored");
 assert.equal(normalizeScene({ ...sourceScene, duration: null }).duration_seconds, null, "null durations must remain unknown instead of becoming 0:00");
 assert.equal(normalizeScene({ ...sourceScene, duration: null }).duration, "", "unknown durations must not render as 0:00");
 assert.equal(normalizeScene({ ...sourceScene, urls: { watch: null, official: null, page: "https://db.perverzija.com/scene/1611928" } }), null,
@@ -460,6 +463,31 @@ assert.ok(providerCalls.some(url => url.searchParams.get("updated_since")), "inc
 assert.ok(db.runs.length >= 4);
 assert.ok([...db.videos.values()].every(row => row.metadata_json && row.embed_url?.startsWith("https://adultembed.com/player/embed/")));
 
+// Outbound referrals are counted separately from source-provided view baselines.
+const outboundDb = new FakeD1();
+const outboundPayload = {
+  video_id: "1611928", title: sourceNormalized.title, thumbnail_url: sourceNormalized.thumbnail,
+  duration: sourceNormalized.duration, source_site: sourceNormalized.source_site,
+  source_url: sourceNormalized.source_url, source_views: 24500
+};
+const outboundRequest = () => worker.fetch(new Request("https://x.dev/api/outbound-click", {
+  method: "POST", headers: { origin: "https://x.dev", "content-type": "application/json" },
+  body: JSON.stringify(outboundPayload)
+}), { ...assetEnv, DB: outboundDb });
+const firstOutbound = await outboundRequest();
+assert.equal(firstOutbound.status, 202);
+const secondOutbound = await outboundRequest();
+assert.equal(secondOutbound.status, 202);
+assert.equal(outboundDb.videoOutboundStats.get("1611928").clicks_total, 2, "outbound referrals should increment the aggregate counter");
+assert.equal(outboundDb.videoOutboundClickEvents.length, 2, "each source handoff should create one analytics event");
+const outboundTop = await worker.fetch(new Request("https://x.dev/api/videos/most-clicked"), { ...assetEnv, DB: outboundDb });
+assert.equal(outboundTop.status, 200);
+assert.equal((await outboundTop.json()).results[0].outbound_clicks, 2);
+const blockedOutbound = await worker.fetch(new Request("https://x.dev/api/outbound-click", {
+  method: "POST", headers: { origin: "https://evil.dev", "content-type": "application/json" }, body: JSON.stringify(outboundPayload)
+}), { ...assetEnv, DB: outboundDb });
+assert.equal(blockedOutbound.status, 403, "cross-origin outbound tracking must be rejected");
+
 // Client regression guards: internal scene pages, hover previews and clean browser history.
 const { readFile } = await import("node:fs/promises");
 const appSource = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
@@ -477,6 +505,12 @@ assert.ok(appSource.includes("pager-pages"), "search and taxonomy pages should r
 assert.ok(appSource.includes('if (!/^\\d{1,12}$/.test(id))'), "numeric scene IDs must pass detail-page validation");
 assert.ok(appSource.includes('control.addEventListener("change", () => applyFilters())'), "catalogue filters must auto-apply when a selection changes");
 assert.ok(appSource.includes("section-more"), "homepage catalogue sections should link to their full listings");
+assert.ok(appSource.includes("function saveVideoButton") && appSource.includes("function renderSavedPage"), "saved videos should be stored locally and have a dedicated page");
+assert.ok(appSource.includes("function recordOutboundClick") || appSource.includes("function trackOutboundClick"), "source handoffs must trigger outbound click tracking");
+assert.ok(appSource.includes("Popularity") && appSource.includes("Source-reported views plus Pornigo referrals"), "public popularity must disclose its combined source/referral basis");
+assert.ok(appSource.includes('api("/videos/trending"') && appSource.includes('api("/videos/most-clicked"'), "Trending and Most Clicked pages should use their dedicated endpoints");
+assert.ok(publicHtmlSource.includes('id="language-select"') && !publicHtmlSource.includes('value="fa"'), "header language choices must exclude Persian");
+assert.ok(publicHtmlSource.includes('class="gate-card"') && publicHtmlSource.includes("I am under 18"), "the age gate should use the redesigned two-choice layout");
 assert.ok(appSource.includes('const destination = `/video/'), "discovery cards must open the Pornigo scene detail page first");
 assert.ok(!appSource.includes("location.replace(source)"), "opening the original source must preserve the Pornigo detail page in browser history");
 assert.ok(appSource.includes("href: source"), "the video poster must retain the original same-tab source destination");
@@ -513,6 +547,12 @@ assert.equal(approvedIconBytes.toString("hex", 0, 8), "89504e470d0a1a0a", "appro
 assert.ok(publicHtmlSource.includes('--accent:#C2184A') && publicHtmlSource.includes('--accent2:#7041C8'), "site accents must use the approved crimson and violet palette");
 assert.ok(!publicHtmlSource.includes("#d42d9a"), "legacy bright pink accents must not override the approved brand palette");
 const workerSource = await readFile(new URL("../src/worker.js", import.meta.url), "utf8");
+assert.ok(workerSource.includes('path === "/outbound-click"'), "outbound referral tracking endpoint must exist");
+assert.ok(workerSource.includes('path === "/api/admin/video-analytics"'), "admin video referral analytics endpoint must exist");
+assert.ok(workerSource.includes("video_outbound_click_events"), "outbound click events must be stored separately from advertising events");
+const outboundMigration = await readFile(new URL("../migrations/0004_outbound_clicks.sql", import.meta.url), "utf8");
+assert.ok(outboundMigration.includes("CREATE TABLE IF NOT EXISTS video_outbound_stats"));
+assert.ok(outboundMigration.includes("CREATE TABLE IF NOT EXISTS video_outbound_click_events"));
 assert.ok(workerSource.includes("const robotsMeta = noIndex ?"), "route-specific robots metadata must be applied consistently");
 assert.ok(workerSource.includes("async scheduled(_controller, env)"), "privacy data-retention cleanup must run on schedule");
 assert.ok(workerSource.includes("DELETE FROM ad_events WHERE created_at < ?"), "advertising events must have a finite retention period");
@@ -530,6 +570,7 @@ assert.ok(appSource.includes("Good-faith statement: I believe in good faith"), "
 const adminJsSource = await readAdminFile(new URL("../public/admin.js", import.meta.url), "utf8");
 assert.ok(adminHtmlSource.includes('id="feedback"') && adminJsSource.includes("/api/admin/feedback"), "the admin dashboard must manage private feedback and reports");
 assert.ok(adminHtmlSource.includes("Ad operations") && adminJsSource.includes("/api/admin/ads"), "admin dashboard must expose campaign management");
+assert.ok(adminHtmlSource.includes('id="video-analytics"') && adminJsSource.includes("/api/admin/video-analytics"), "admin dashboard must show outbound video referral analytics only");
 assert.ok(appSource.includes("per_page: 9"), "each compact related-video section should request no more than nine cards");
 assert.ok(appSource.includes('class: "related-section"') && appSource.includes('"View more"'), "related videos should use compact sections with a separate full-list link");
 assert.ok(!appSource.includes('class: "load-more"'), "video details must not expand into an unlimited related-video feed");
