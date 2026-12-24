@@ -57,8 +57,9 @@ assert.equal(normalizeScene({ ...sourceScene, cover: "https://cdn.perverzija.com
   "scenes without a public watch URL must be excluded");
 assert.equal(normalizeScene({ ...sourceScene, urls: { watch: "javascript:alert(1)" } }), null,
   "unsafe watch URLs must be excluded");
-assert.equal(normalizeScene({ ...sourceScene, cover: "https://cdn.perverzija.com.evil.test/cover.jpg" }), null,
-  "scenes with an untrusted cover host must be excluded");
+const untrustedCoverScene = normalizeScene({ ...sourceScene, cover: "https://cdn.perverzija.com.evil.test/cover.jpg" });
+assert.ok(untrustedCoverScene, "an untrusted cover URL must not discard an otherwise valid source-linked scene");
+assert.equal(untrustedCoverScene.thumbnail, null, "untrusted cover hosts must be rejected even when the scene itself remains listed");
 
 const analSceneOne = { ...sourceScene, id: 1611930, scene_title: "Anal Punishment", tags: [{ slug: "anal", name: "Anal" }, { slug: "anal-sex", name: "Anal Sex" }], performers: [{ slug: "female-one", name: "Female One", gender: "female" }, { slug: "male-one", name: "Male One", gender: "male" }] };
 const analSceneTwo = { ...sourceScene, id: 1611931, scene_title: "A Good Old Fashioned Orgy", tags: [{ slug: "anal", name: "Anal" }, { slug: "anal-masturbation", name: "Anal Masturbation" }, { slug: "orgy", name: "Orgy" }], performers: [{ slug: "female-two", name: "Female Two", gender: "female" }, { slug: "male-two", name: "Male Two", gender: "male" }, { slug: "male-extra", name: "Male Extra", gender: "male" }, { slug: "female-extra", name: "Female Extra", gender: "female" }] };
