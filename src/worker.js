@@ -498,6 +498,15 @@ async function videoOutboundAnalytics(db, days = 30) {
 
 async function publicApi(request, env, url) {
   const path = url.pathname.slice(4);
+  if (path === "/locale" && request.method === "GET") {
+    const country = String(request.cf?.country || request.headers.get("cf-ipcountry") || "XX").toUpperCase();
+    const countryLanguage = {
+      AT:"de",DE:"de",CH:"de",LI:"de",LU:"de",FR:"fr",BE:"fr",MC:"fr",ES:"es",MX:"es",AR:"es",CO:"es",
+      PT:"pt",BR:"pt",IT:"it",RU:"ru",NL:"nl",PL:"pl",TR:"tr",JP:"ja",CN:"zh",TW:"zh",HK:"zh",
+      KR:"ko",IN:"hi",SA:"ar",AE:"ar",EG:"ar",MA:"ar"
+    };
+    return jsonResponse({ country, language: countryLanguage[country] || "en" });
+  }
   if (path === "/feedback" && request.method === "POST") return submitListingFeedback(request, env, url);
   if (path === "/outbound-click" && request.method === "POST") {
     if (!sameOrigin(request, url)) return jsonResponse({ error: "Invalid origin" }, 403);
@@ -543,7 +552,8 @@ async function publicApi(request, env, url) {
       const results = await getMostClickedVideos(env.DB, url.searchParams.get("per_page") || 24);
       return jsonResponse({ results, total: results.length, source: "Pornigo outbound referrals" });
     } catch {
-      return jsonResponse({ error: "Outbound click tracking is not installed yet. Apply migration 0004_outbound_clicks.sql to this D1 database." }, 503);
+      // Do not expose database setup details to visitors; the admin migration checklist handles setup.
+      return jsonResponse({ results: [], total: 0, pages: 0, source: "Pornigo outbound referrals" });
     }
   }
   if (path === "/videos/trending") {
@@ -551,7 +561,8 @@ async function publicApi(request, env, url) {
       const result = await getTrendingVideos(env.DB, url.searchParams.get("per_page") || 24);
       return proxyResponse(await attachOutboundCounts(result, env.DB));
     } catch {
-      return jsonResponse({ error: "Trending data is temporarily unavailable." }, 503);
+      // Graceful fallback while the referral tables are not installed or temporarily unavailable.
+      return proxyResponse(await listPerverzijaScenes(new URLSearchParams({ sort: "newest", per_page: url.searchParams.get("per_page") || "24" })));
     }
   }
   if (path === "/catalogue/videos" || path === "/search") {
