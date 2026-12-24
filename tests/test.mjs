@@ -504,6 +504,11 @@ assert.ok(publicHtmlSource.includes('href="/assets/pornigo-icon-approved-v1.png"
 assert.ok(publicHtmlSource.includes(".logo-image{display:block;width:100%;height:auto;max-height:64px"), "header image must have explicit responsive sizing");
 const logoImageHeader = publicHtmlSource.slice(publicHtmlSource.indexOf("<header"), publicHtmlSource.indexOf("</header>"));
 assert.ok(logoImageHeader.includes('class="logo-image"'), "logo must be present in the first header row, before search");
+const approvedLogoBytes = await readFile(new URL("../public/assets/pornigo-logo-approved-v1.webp", import.meta.url));
+assert.equal(approvedLogoBytes.toString("ascii", 0, 4), "RIFF", "approved horizontal logo must be a real WebP image");
+assert.equal(approvedLogoBytes.toString("ascii", 8, 12), "WEBP", "approved horizontal logo must have WebP payload signature");
+const approvedIconBytes = await readFile(new URL("../public/assets/pornigo-icon-approved-v1.png", import.meta.url));
+assert.equal(approvedIconBytes.toString("hex", 0, 8), "89504e470d0a1a0a", "approved favicon must be a real PNG image");
 assert.ok(publicHtmlSource.includes('--accent:#C2184A') && publicHtmlSource.includes('--accent2:#7041C8'), "site accents must use the approved crimson and violet palette");
 assert.ok(!publicHtmlSource.includes("#d42d9a"), "legacy bright pink accents must not override the approved brand palette");
 const workerSource = await readFile(new URL("../src/worker.js", import.meta.url), "utf8");
