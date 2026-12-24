@@ -499,9 +499,10 @@ assert.ok(appSource.includes("good_faith: goodFaith.checked"), "safety notices m
 assert.ok(publicHtmlSource.includes(".feedback-panel") && publicHtmlSource.includes(".report-form"), "feedback and report forms must be styled for the public UI");
 assert.ok(!publicHtmlSource.includes('href="/admin">Admin'), "admin access should not be advertised in the public footer");
 assert.ok(publicHtmlSource.includes('href="/removal">Content removal'));
-assert.ok(publicHtmlSource.includes('src="/assets/pornigo-logo-approved-v1.webp"') && publicHtmlSource.includes('alt="PORNIGO"'), "the exact user-approved PORNIGO horizontal logo must render in the public header");
+assert.ok(publicHtmlSource.includes('src="data:image/webp;base64,') && publicHtmlSource.includes('alt="PORNIGO"'), "the exact user-approved PORNIGO horizontal logo must be embedded directly in the public header");
 assert.ok(publicHtmlSource.includes('href="/assets/pornigo-icon-approved-v1.png"'), "the exact approved PORNIGO app icon must be the site favicon");
 assert.ok(publicHtmlSource.includes(".logo-image{display:block;width:100%;height:auto;max-height:64px"), "header image must have explicit responsive sizing");
+assert.ok(!publicHtmlSource.includes('src="/assets/pornigo-logo-approved-v1.webp"'), "header must not depend on a separately fetched logo asset");
 const logoImageHeader = publicHtmlSource.slice(publicHtmlSource.indexOf("<header"), publicHtmlSource.indexOf("</header>"));
 assert.ok(logoImageHeader.includes('class="logo-image"'), "logo must be present in the first header row, before search");
 const approvedLogoBytes = await readFile(new URL("../public/assets/pornigo-logo-approved-v1.webp", import.meta.url));
