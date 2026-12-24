@@ -3,7 +3,7 @@ CREATE TABLE IF NOT EXISTS listing_feedback (
   video_id TEXT,
   listing_url TEXT NOT NULL DEFAULT '',
   source_url TEXT NOT NULL DEFAULT '',
-  feedback_type TEXT NOT NULL CHECK (feedback_type IN ('vote','correction','safety')),
+  feedback_type TEXT NOT NULL CHECK (feedback_type IN ('vote','correction','safety','privacy','advertiser')),
   vote TEXT,
   reason TEXT,
   details TEXT NOT NULL DEFAULT '',
