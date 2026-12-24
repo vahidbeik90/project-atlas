@@ -531,13 +531,18 @@ function protectTitleNames(title, names) {
     .map(value => cleanOutboundText(value, 120)).filter(value => value.length >= 2))]
     .sort((a,b) => b.length-a.length).slice(0,12);
   for (const name of unique) {
-    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\async function publicApi(request, env, url) {");
+    const lowerName = name.toLocaleLowerCase();
+    let lowerText = text.toLocaleLowerCase();
+    let index = lowerText.indexOf(lowerName);
+    if (index < 0) continue;
     const token = "ZXQPN" + protectedNames.length + "TOKEN";
-    const next = text.replace(new RegExp(escaped, "giu"), token);
-    if (next !== text) {
-      text = next;
-      protectedNames.push({ token, name });
+    while (index >= 0) {
+      text = text.slice(0,index) + token + text.slice(index + name.length);
+      lowerText = text.toLocaleLowerCase();
+      index = lowerText.indexOf(lowerName, index + token.length);
     }
+    protectedNames.push({ token, name });
+  }
   }
   return { text, protectedNames };
 }
