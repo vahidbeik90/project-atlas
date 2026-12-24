@@ -102,7 +102,9 @@ export function normalizeScene(raw) {
     performers,
     studio,
     network,
-    views: null,
+    views: raw.views !== null && raw.views !== undefined && raw.views !== ""
+      && Number.isSafeInteger(Number(raw.views)) && Number(raw.views) >= 0 && Number(raw.views) <= 1000000000000
+      ? Number(raw.views) : null,
     source_url: sourceUrl,
     source_link_type: watchUrl ? "watch" : "official",
     source_site: sourceSiteLabel(sourceUrl, watchUrl ? "watch" : "official"),
