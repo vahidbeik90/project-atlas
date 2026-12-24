@@ -487,7 +487,6 @@ assert.ok(appSource.includes("Visit original source"), "video details must expos
 assert.ok(appSource.includes("Submit a confidential report"), "the content removal page must contain a working report form");
 assert.ok(appSource.includes("good_faith: goodFaith.checked"), "safety notices must include the good-faith declaration");
 assert.ok(publicHtmlSource.includes(".feedback-panel") && publicHtmlSource.includes(".report-form"), "feedback and report forms must be styled for the public UI");
-assert.ok(adminHtmlSource.includes('id="feedback"') && adminJsSource.includes("/api/admin/feedback"), "the admin dashboard must manage private feedback and reports");
 assert.ok(!publicHtmlSource.includes('href="/admin">Admin'), "admin access should not be advertised in the public footer");
 assert.ok(publicHtmlSource.includes('href="/removal">Content removal'));
 assert.ok(publicHtmlSource.includes('src="/assets/pornigo-logo-v2.webp"'), "the selected horizontal PORNIGO logo must render in the public header");
@@ -508,6 +507,7 @@ assert.ok(workerSource.includes('DELETE FROM listing_feedback WHERE status IN'),
 assert.ok(workerSource.includes('hmac(secret, value || "unknown")'), "administrator IP rate-limit values must be keyed digests rather than plain IPs");
 assert.ok(appSource.includes("Good-faith statement: I believe in good faith"), "content removal notices must include a good-faith declaration");
 const adminJsSource = await readAdminFile(new URL("../public/admin.js", import.meta.url), "utf8");
+assert.ok(adminHtmlSource.includes('id="feedback"') && adminJsSource.includes("/api/admin/feedback"), "the admin dashboard must manage private feedback and reports");
 assert.ok(adminHtmlSource.includes("Ad operations") && adminJsSource.includes("/api/admin/ads"), "admin dashboard must expose campaign management");
 assert.ok(appSource.includes("per_page: 9"), "each compact related-video section should request no more than nine cards");
 assert.ok(appSource.includes('class: "related-section"') && appSource.includes('"View more"'), "related videos should use compact sections with a separate full-list link");
