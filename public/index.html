@@ -87,10 +87,32 @@ footer{border-top:1px solid var(--line);font-size:12px;padding-top:24px;padding-
 .detail-poster-link:hover .poster-play{transform:translate(-50%,-50%) scale(1.09);background:var(--accent)}
 .load-more-section{margin-top:30px}.load-more{display:block;min-width:150px;margin:18px auto 6px;padding:12px 24px}.load-more[hidden]{display:none}.filters{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.filters select{min-width:150px;flex:1 1 160px}@media(max-width:600px){.filters select{flex:1 1 calc(50% - 8px);min-width:0}}
 .ad-slot{margin:18px 0;min-width:0}.grid>.ad-slot{grid-column:1/-1}.ad-banner{display:block;position:relative;overflow:hidden;border:1px solid var(--line);border-radius:13px;background:var(--surface);line-height:0}.ad-banner img{display:block;width:100%;max-height:180px;object-fit:cover}.ad-banner-label{position:absolute;right:8px;top:8px;padding:4px 7px;border-radius:5px;background:#09090ddd;color:#fff;font-size:9px;line-height:1.2;font-weight:800;letter-spacing:.5px}.preroll-overlay{position:fixed;inset:0;z-index:40;display:grid;place-items:center;padding:18px;background:rgba(4,4,8,.96);overflow:auto}.preroll-panel{width:min(900px,100%);padding:16px;border:1px solid var(--line);border-radius:16px;background:var(--surface);box-shadow:0 24px 90px #000b}.preroll-heading,.preroll-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}.preroll-close{background:var(--surface2);box-shadow:none}.preroll-video{display:block;width:100%;max-height:65vh;aspect-ratio:16/9;background:#000;object-fit:contain;border-radius:10px}.preroll-countdown,.preroll-note{font-size:13px;color:var(--muted)}.preroll-actions button:disabled{opacity:.55;cursor:not-allowed}.preroll-actions a{font-size:13px;color:#ff9ab6;text-decoration:underline}.preroll-actions button[hidden]{display:none}.preroll-note{margin-bottom:0}
+
+.legal-page{max-width:940px;margin:0 auto}
+.legal-hero{padding:30px clamp(20px,4vw,42px);border:1px solid #ffffff14;border-radius:20px;margin:4px 0 20px;background:radial-gradient(ellipse at 86% 16%,rgba(139,92,246,.2),transparent 40%),linear-gradient(120deg,#171824,#10111a);box-shadow:0 18px 55px #0005}
+.legal-kicker{margin:0 0 10px;color:#ff83a5;font-size:10px;font-weight:900;letter-spacing:2px}
+.legal-hero h1{margin:0 0 12px;font-size:clamp(30px,4vw,43px)}
+.legal-intro{max-width:780px;margin:0;color:#d4d4df;font-size:15px}
+.legal-updated{margin:18px 0 0;color:var(--muted);font-size:11px}
+.legal-note{margin:16px 0 28px;padding:17px 20px;border:1px solid #8b5cf644;border-left:3px solid var(--accent2);border-radius:12px;background:#171625}
+.legal-note strong{display:block;margin-bottom:5px;font-size:13px}
+.legal-note p{margin:0;color:#c5c4d2;font-size:13px}
+.legal-section{padding:0 2px 15px;margin:0 0 17px;border-bottom:1px solid var(--line)}
+.legal-section h2{margin:0 0 8px;font-size:19px}
+.legal-section p{max-width:860px;margin:0 0 9px;color:#c7c8d3;font-size:13px;line-height:1.75}
+.legal-contact{margin-top:26px;padding:22px;border:1px solid var(--line);border-radius:15px;background:var(--surface)}
+.legal-contact h2{margin:0 0 12px;font-size:19px}
+.legal-contact-link{display:inline-flex;align-items:center;max-width:100%;padding:11px 15px;border-radius:10px;background:linear-gradient(110deg,var(--accent),#d42d9a);font-size:13px;font-weight:800;overflow-wrap:anywhere}
+.legal-contact-pending{margin:0;color:var(--muted);font-size:13px}
+footer{display:block;border-top:1px solid rgba(255,255,255,.07);color:var(--muted);font-size:12px}
+footer nav{margin-bottom:10px}
+footer nav a{padding:5px 8px;border-radius:7px}
+footer nav a:hover{background:#ffffff0d;color:#fff}
+@media(max-width:600px){.legal-hero{padding:23px 18px}.legal-section h2{font-size:17px}.legal-contact{padding:18px}}
 </style></head><body>
 <div id="gate" hidden><h1>Adults only</h1><p>This site contains sexually explicit material.<br>Enter only if you are 18 or older and it is legal where you are.</p><p><button id="enter">I am 18 or older</button></p><a href="https://www.google.com">Leave</a></div>
 <header><a class="logo" href="/">Pornigo</a><form id="sf" role="search" dir="ltr"><input name="q" type="search" dir="ltr" maxlength="100" autocomplete="off" placeholder="Search videos" aria-label="Search videos"><button type="submit">Search</button><div id="sug" class="chips" aria-live="polite"></div></form>
 <nav><a href="/search">Videos</a><a href="/new">New Videos</a><a href="/categories">Categories</a><a href="/tags">Tags</a><a href="/performers">Performers</a><a href="/studios">Studios</a><a href="/stores">Stores</a></nav></header>
 <main id="app"></main>
-<footer><nav><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="/removal">Content removal</a><a href="/admin">Admin</a></nav><p>Scene metadata: <a href="https://db.perverzija.com" rel="noopener noreferrer">Perverzija DB</a>. Listings link to the source watch page, official studio page or database record when available. Pornigo does not host video files; playback depends on each source.</p></footer>
+<footer><nav aria-label="Legal and business"><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="/removal">Content removal</a><a href="/advertise">Advertise with Us</a></nav><p>Scene metadata: <a href="https://db.perverzija.com" rel="noopener noreferrer">Perverzija DB</a>. Listings link to the original source where available. Pornigo indexes metadata and does not host video files; playback is provided by third-party websites.</p></footer>
 <!--boot--><script src="/app.js" defer></script></body></html>
