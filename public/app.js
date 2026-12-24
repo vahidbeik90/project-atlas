@@ -311,7 +311,7 @@
   async function translateSceneTitles(items, ctx) {
     const language = currentLanguage;
     const eligible = (Array.isArray(items) ? items : []).filter(item =>
-      item && item.id && item.title && /^pvdb-?\\d{1,12}$/.test(String(item.id).replace("-", "pvdb-"))
+      item && item.id && item.title && /^\\d{1,12}$/.test(String(item.id).replace(/^pvdb-/, ""))
     ).slice(0, 12);
     if (!eligible.length) return {};
     try {
