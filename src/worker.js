@@ -298,7 +298,7 @@ async function page(url, env, origin) {
   };
   if (pageMeta[kind]) { title = pageMeta[kind][0]; description = pageMeta[kind][1]; }
   const noIndex = status !== 200 || ["search", "removal", "privacy", "terms", "impressum"].includes(kind);
-  const head = `<title>${esc(title)}</title><meta name="description" content="${esc(description)}"><link rel="canonical" href="${esc(origin + canonicalPath)}"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(description)}"><meta property="og:url" content="${esc(origin + canonicalPath)}">${image ? `<meta property="og:image" content="${esc(image)}">` : ""}${noIndex ? '<meta name="robots" content="noindex,nofollow">' : ""}`;
+  const head = `<title>${esc(title)}</title><meta name="description" content="${esc(description)}"><link rel="canonical" href="${esc(origin + canonicalPath)}"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(description)}"><meta property="og:url" content="${esc(origin + canonicalPath)}">${image ? `<meta property="og:image" content="${esc(image)}">` : ""}`;
   const htmlResponse = await asset(env, origin, "/");
   const html = await htmlResponse.text();
   const publicEmail = value => typeof value === "string" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim()) ? value.trim() : "";
@@ -315,7 +315,9 @@ async function page(url, env, origin) {
     operatorPhone: publicText(env.LEGAL_OPERATOR_PHONE)
   };
   const bootScript = `<script>window.__PORNIGO_BOOTSTRAP__=${safeJson(bootstrap)};window.__PORNIGO_CONFIG__=${safeJson(contactConfig)};</script>`;
-  const output = html.replace("<!--head-->", head).replace("<!--boot-->", bootScript);
+  const robotsMeta = noIndex ? '<meta name="robots" content="noindex,nofollow">' : '<meta name="robots" content="index,follow">';
+  const output = html.replace('<meta name="robots" content="index,follow">', robotsMeta)
+    .replace("<!--head-->", head).replace("<!--boot-->", bootScript);
   return new Response(output, { status, headers: htmlHeaders() });
 }
 
