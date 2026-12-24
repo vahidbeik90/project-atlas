@@ -7,6 +7,7 @@
   let pollTimer = null;
   let adCampaigns = [];
   let adStats = [];
+  let feedbackItems = [];
 
   const node = (tag, text, className) => {
     const el = document.createElement(tag);
@@ -61,6 +62,7 @@
     renderState(status.state, status.latest_run);
     renderLogs(logs.runs);
     await refreshAds().catch(error => { document.getElementById("ad-message").textContent = error.message; });
+    await refreshFeedback().catch(error => { document.getElementById("feedback-empty").hidden = false; document.getElementById("feedback-empty").textContent = error.message; });
   }
   function eventTotal(creativeId, eventType) {
     return adStats.filter(item => item.creative_id === creativeId && item.event_type === eventType).reduce((sum, item) => sum + Number(item.total || 0), 0);
@@ -103,6 +105,101 @@
     adCampaigns = data.creatives || [];
     adStats = data.stats || [];
     renderAds();
+  }
+  const feedbackReasonLabels = {
+    wrong_title: "Incorrect title", wrong_cover: "Incorrect cover", wrong_performer: "Incorrect performer",
+    wrong_category: "Incorrect category / tags", broken_source: "Broken source link", duplicate: "Duplicate listing",
+    illegal_content: "Suspected illegal content", underage: "Suspected underage content",
+    nonconsensual: "Non-consensual content", exploitation: "Coercion / trafficking / exploitation",
+    copyright: "Copyright / IP rights", privacy: "Privacy / personal data", wrong_source: "Wrong / misleading source", other: "Other"
+  };
+  function renderFeedback() {
+    const body = document.getElementById("feedback-items");
+    const empty = document.getElementById("feedback-empty");
+    const selected = document.getElementById("feedback-status-filter").value;
+    const visible = selected === "all" ? feedbackItems : feedbackItems.filter(item => item.status === selected);
+    body.replaceChildren();
+    empty.hidden = visible.length > 0;
+    for (const item of visible) {
+      const row = node("tr");
+      row.append(node("td", item.created_at || "—"));
+      const typeCell = node("td");
+      typeCell.append(node("strong", item.feedback_type === "vote" ? "Accuracy vote" : item.feedback_type === "correction" ? "Correction" : "Safety / rights"));
+      if (item.vote) typeCell.append(node("small", item.vote === "accurate" ? "Marked accurate" : "Marked inaccurate"));
+      if (item.reason) typeCell.append(node("small", feedbackReasonLabels[item.reason] || item.reason));
+      row.append(typeCell);
+      const videoCell = node("td");
+      if (item.video_id) {
+        const link = node("a", "Video #" + item.video_id, "feedback-video-link");
+        link.href = "/video/" + encodeURIComponent(item.video_id);
+        link.target = "_blank";
+        link.rel = "noopener";
+        videoCell.append(link);
+      }
+      if (item.listing_url) videoCell.append(node("small", item.listing_url));
+      if (item.source_url) videoCell.append(node("small", "Source: " + item.source_url));
+      if (!videoCell.childNodes.length) videoCell.textContent = "—";
+      row.append(videoCell);
+      row.append(node("td", item.details || "—", "feedback-details-cell"));
+      const reporter = node("td");
+      if (item.reporter_name) reporter.append(node("span", item.reporter_name));
+      if (item.reporter_email) reporter.append(node("small", item.reporter_email));
+      if (item.country_code) reporter.append(node("small", "Country: " + item.country_code));
+      if (!reporter.childNodes.length) reporter.textContent = "Anonymous / not supplied";
+      row.append(reporter);
+      const workflowCell = node("td");
+      const status = document.createElement("select");
+      status.className = "feedback-status-select";
+      for (const value of ["new", "reviewing", "resolved", "rejected"]) {
+        const option = node("option", value[0].toUpperCase() + value.slice(1));
+        option.value = value;
+        status.append(option);
+      }
+      status.value = item.status || "new";
+      const note = document.createElement("textarea");
+      note.className = "feedback-admin-note";
+      note.rows = 2;
+      note.maxLength = 1000;
+      note.placeholder = "Private internal note";
+      note.value = item.admin_note || "";
+      workflowCell.append(status, note);
+      row.append(workflowCell);
+      const actionCell = node("td");
+      const save = node("button", "Save", "campaign-action");
+      save.type = "button";
+      save.onclick = async () => {
+        save.disabled = true;
+        save.textContent = "Saving…";
+        try {
+          await request("/api/admin/feedback/update", {
+            method: "POST",
+            body: JSON.stringify({ id: item.id, status: status.value, admin_note: note.value })
+          });
+          item.status = status.value;
+          item.admin_note = note.value;
+          renderFeedback();
+        } catch (error) {
+          save.disabled = false;
+          save.textContent = "Retry";
+          document.getElementById("dashboard-message").textContent = error.message;
+        }
+      };
+      actionCell.append(save);
+      row.append(actionCell);
+      body.append(row);
+    }
+    const stats = document.getElementById("feedback-stats");
+    stats.replaceChildren(
+      stat("New", feedbackItems.filter(x => x.status === "new").length),
+      stat("Reviewing", feedbackItems.filter(x => x.status === "reviewing").length),
+      stat("Resolved", feedbackItems.filter(x => x.status === "resolved").length),
+      stat("Rejected", feedbackItems.filter(x => x.status === "rejected").length)
+    );
+  }
+  async function refreshFeedback() {
+    const data = await request("/api/admin/feedback?status=all&limit=100");
+    feedbackItems = data.feedback || [];
+    renderFeedback();
   }
   function fillAdForm(campaign) {
     document.getElementById("ad-id").value = campaign.id;
@@ -168,6 +265,8 @@
   document.getElementById("refresh").onclick = () => refresh().catch(error => { message.textContent = error.message; });
   document.getElementById("refresh-ads").onclick = () => refreshAds().catch(error => { document.getElementById("ad-message").textContent = error.message; });
   document.getElementById("ad-placement").addEventListener("change", updateAdFields);
+  document.getElementById("feedback-status-filter").addEventListener("change", renderFeedback);
+  document.getElementById("refresh-feedback").onclick = () => refreshFeedback().catch(error => { document.getElementById("feedback-empty").hidden = false; document.getElementById("feedback-empty").textContent = error.message; });
   document.getElementById("ad-reset").onclick = resetAdForm;
   document.getElementById("ad-form").onsubmit = event => {
     event.preventDefault();
