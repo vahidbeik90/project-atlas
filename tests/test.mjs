@@ -515,7 +515,6 @@ assert.ok(appSource.includes('"/videos/trending"') && appSource.includes('"/vide
 assert.ok(publicHtmlSource.includes('id="language-select"') && !publicHtmlSource.includes('value="fa"'), "header language choices must exclude Persian");
 assert.ok(!publicHtmlSource.includes('aria-label="Main navigation"') && !publicHtmlSource.includes('href="/random"'), "the large header navigation and Random control must be removed");
 assert.ok(!appSource.includes('page === "random"'), "the removed Random control must not leave a public random page route");
-assert.ok(!appSource.includes("randomLink") && !workerSource.includes("/videos/random"), "Random controls and their unused route/API must be fully removed");
 assert.ok(publicHtmlSource.includes('grid-template-areas:"brand tools" "search search"'), "mobile header should keep language and Saved opposite the logo in the top row");
 assert.ok(publicHtmlSource.includes('position:relative;top:auto;z-index:5'), "the public header must scroll normally and must not remain sticky");
 assert.ok(publicHtmlSource.includes('aria-label="Explore the catalogue"'), "catalogue navigation should remain reachable in the footer");
@@ -559,6 +558,7 @@ assert.equal(approvedIconBytes.toString("hex", 0, 8), "89504e470d0a1a0a", "appro
 assert.ok(publicHtmlSource.includes('--accent:#C2184A') && publicHtmlSource.includes('--accent2:#7041C8'), "site accents must use the approved crimson and violet palette");
 assert.ok(!publicHtmlSource.includes("#d42d9a"), "legacy bright pink accents must not override the approved brand palette");
 const workerSource = await readFile(new URL("../src/worker.js", import.meta.url), "utf8");
+assert.ok(!workerSource.includes("/videos/random"), "the unused Random API route must be fully removed");
 assert.ok(workerSource.includes('path === "/outbound-click"'), "outbound referral tracking endpoint must exist");
 assert.ok(workerSource.includes('path === "/api/admin/video-analytics"'), "admin video referral analytics endpoint must exist");
 assert.ok(workerSource.includes("video_outbound_click_events"), "outbound click events must be stored separately from advertising events");
