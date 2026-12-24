@@ -417,13 +417,13 @@ async function attachOutboundCounts(result, db) {
   try {
     const placeholders = ids.map(() => "?").join(",");
     const resultRows = await db.prepare(
-      `SELECT video_id,clicks_total FROM video_outbound_stats WHERE video_id IN (${placeholders})`
+      `SELECT video_id,clicks_total,source_views FROM video_outbound_stats WHERE video_id IN (${placeholders})`
     ).bind(...ids).all();
-    const counts = new Map((resultRows.results || []).map(item => [String(item.video_id), Number(item.clicks_total || 0)]));
-    const attach = item => ({
-      ...item,
-      outbound_clicks: counts.get(sceneNumericId(item.id)) || 0
-    });
+    const counts = new Map((resultRows.results || []).map(item => [String(item.video_id), { clicks: Number(item.clicks_total || 0), sourceViews: cleanSourceViews(item.source_views) }]));
+    const attach = item => {
+      const stored = counts.get(sceneNumericId(item.id));
+      return { ...item, outbound_clicks: stored?.clicks || 0, source_views: item.views ?? stored?.sourceViews ?? null };
+    };
     return {
       ...result,
       body: Array.isArray(result.body.results)
