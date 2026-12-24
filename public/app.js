@@ -788,7 +788,7 @@
       );
       form.addEventListener("submit", async event => {
         event.preventDefault();
-        if (!form.reporter_name.checkValidity() || !form.reporter_email.checkValidity()) { form.reporter_name.reportValidity(); form.reporter_email.reportValidity(); return; }
+        if (!reporterName.checkValidity() || !reporterEmail.checkValidity()) { reporterName.reportValidity(); reporterEmail.reportValidity(); return; }
         const submit = form.querySelector('button[type="submit"]');
         submit.disabled = true;
         status.textContent = "Submitting securely…";
