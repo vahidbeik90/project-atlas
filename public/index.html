@@ -18,6 +18,12 @@ header form{grid-area:search}
 .logo{display:flex;align-items:center;width:248px;max-width:100%;height:64px;line-height:0;flex-shrink:0;overflow:visible}.logo-image{display:block;width:100%;height:auto;max-height:64px;object-fit:contain;object-position:left center}
 header form{display:flex;gap:8px;align-items:center;position:relative;min-width:0;width:100%;max-width:560px;direction:ltr;justify-self:center}header input{width:100%;min-width:0;flex:1;text-align:left;direction:ltr;font-size:14px}header form button{white-space:nowrap;min-width:88px;padding:11px 18px;font-size:14px}#sug{position:absolute;top:calc(100% + 8px);left:0;right:0;z-index:12;background:var(--surface2);border:1px solid var(--line);border-radius:14px;padding:8px;box-shadow:0 18px 50px #000b}
 header nav,nav,.chips{display:flex;gap:8px;flex-wrap:wrap;align-items:center}header nav a{font-size:12px;color:var(--muted);padding:8px 10px;border-radius:9px;white-space:nowrap}header nav a:hover{color:#fff;background:#ffffff0d}
+.home-nav{max-width:1480px;margin:0 auto;padding:16px 26px 8px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.home-nav[hidden]{display:none!important}
+.home-nav a{min-width:0;min-height:62px;display:flex;align-items:center;justify-content:center;text-align:center;padding:12px 9px;border:1px solid #ffffff17;border-radius:16px;background:#111117;color:#b9b8c5;font-size:clamp(13px,1.35vw,17px);font-weight:550;transition:border-color .18s ease,background .18s ease,color .18s ease}
+.home-nav a:hover,.home-nav a:focus-visible{border-color:#7041C8;background:#17141f;color:#fff;outline:none}
+@media(max-width:600px){.home-nav{padding:10px 14px 5px;gap:8px}.home-nav a{min-height:56px;padding:10px 5px;border-radius:14px;font-size:14px}}
+
 input,select,button{font:inherit;color:var(--text);background:var(--surface2);border:1px solid var(--line);border-radius:11px;padding:11px 14px;min-width:0}input:focus,select:focus{outline:2px solid var(--accent);border-color:transparent}button{background:linear-gradient(110deg,var(--accent),#7041c8);border:0;font-weight:750;cursor:pointer;box-shadow:0 7px 24px var(--glow)}button:hover{filter:brightness(1.1)}
 main{padding-top:30px;padding-bottom:70px}h1,h2{letter-spacing:-.7px;line-height:1.15;margin:28px 0 16px}h1{font-size:clamp(28px,4vw,48px);font-weight:850}h2{font-size:23px;font-weight:800}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,245px),1fr));gap:26px 16px}.grid>p.mu{grid-column:1/-1}
 .cover-fallback{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:flex-end;gap:6px;padding:16px;background:radial-gradient(ellipse at 78% 16%,rgba(139,92,246,.35),transparent 42%),radial-gradient(ellipse at 12% 100%,rgba(194,24,74,.26),transparent 48%),linear-gradient(135deg,#25283b,#11121a);color:#fff}
@@ -188,6 +194,17 @@ footer nav a:hover{background:#ffffff0d;color:#fff}
   </div>
 
 </div></header>
+<nav id="home-nav" class="home-nav" aria-label="Explore the catalogue" hidden>
+  <a href="/search">Videos</a>
+  <a href="/new">New videos</a>
+  <a href="/trending">Trending</a>
+  <a href="/most-clicked">Most clicked</a>
+  <a href="/categories">Categories</a>
+  <a href="/tags">Tags</a>
+  <a href="/performers">Performers</a>
+  <a href="/studios">Studios</a>
+  <a href="/stores">Stores</a>
+</nav>
 <main id="app"></main>
-<footer><nav aria-label="Explore the catalogue"><a href="/search">Videos</a><a href="/new">New videos</a><a href="/trending">Trending</a><a href="/most-clicked">Most clicked</a><a href="/categories">Categories</a><a href="/tags">Tags</a><a href="/performers">Performers</a><a href="/studios">Studios</a><a href="/stores">Stores</a></nav><nav aria-label="Legal and business"><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="/removal">Content removal</a><a href="/advertise">Advertise with Us</a><a href="/impressum">Impressum</a></nav><p>Scene metadata: <a href="https://db.perverzija.com" rel="noopener noreferrer">Perverzija DB</a>. Listings link to the original source where available. Pornigo indexes metadata and does not host video files; playback is provided by third-party websites.</p></footer>
+<footer><nav aria-label="Legal and business"><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="/removal">Content removal</a><a href="/advertise">Advertise with Us</a><a href="/impressum">Impressum</a></nav><p>Scene metadata: <a href="https://db.perverzija.com" rel="noopener noreferrer">Perverzija DB</a>. Listings link to the original source where available. Pornigo indexes metadata and does not host video files; playback is provided by third-party websites.</p></footer>
 <!--boot--><script src="/app.js" defer></script></body></html>
