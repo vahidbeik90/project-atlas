@@ -543,7 +543,6 @@ function protectTitleNames(title, names) {
     }
     protectedNames.push({ token, name });
   }
-  }
   return { text, protectedNames };
 }
 async function translateOneSceneTitle(env, item, language) {
