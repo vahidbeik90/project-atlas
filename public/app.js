@@ -1359,6 +1359,8 @@
   document.querySelector("#sf input").onfocus = () => {
     if (searchFocusGuardActive) return;
     searchFocusGuardActive = true;
+    searchViewportBaseline = window.visualViewport?.height || window.innerHeight;
+    searchKeyboardWasOpen = false;
     history.pushState({ ...(history.state || {}), searchFocusGuard: true }, "", location.href);
   };
   if (window.visualViewport) {
