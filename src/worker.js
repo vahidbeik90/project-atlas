@@ -547,7 +547,7 @@ async function translateOneSceneTitle(env, item, language) {
   const title = cleanOutboundText(item.title, 1200);
   if (!title) throw translationFailure("EMPTY_SOURCE_TEXT");
   if (!env.AI || typeof env.AI.run !== "function") throw translationFailure("AI_BINDING_MISSING");
-    // Cache keys are versioned so older untranslated results can never be served again.
+  // Cache keys are versioned so older untranslated results can never be served again.
   const sourceHash = await hashTitle(`title-translation-v2\n${language}\n${title}`);
   try {
     const cached = await env.DB?.prepare(`SELECT translated_title FROM scene_title_translations
@@ -594,7 +594,7 @@ ${protectedTitle.text}
   if (!translated || translated.length < 2) throw translationFailure("AI_INVALID_RESPONSE");
   const comparable = value => cleanOutboundText(value, 1600)
     .normalize("NFKC").toLocaleLowerCase()
-    .replace(/[\\p{P}\\p{S}\\s]/gu, "");
+    .replace(/[\p{P}\p{S}\s]/gu, "");
   // Never cache or display the English source unchanged for a non-English locale.
   if (language !== "en" && comparable(translated) === comparable(title)) {
     throw translationFailure("AI_UNTRANSLATED_RESPONSE");
