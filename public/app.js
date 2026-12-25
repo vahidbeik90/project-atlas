@@ -343,7 +343,8 @@
     return relative.format(-years, "year");
   }
 
-  async function translateSceneTitles(items, ctx, { includeDescriptions = false } = {}) {
+  let sceneTitleTranslationQueue = Promise.resolve();
+  async function performSceneTitleTranslations(items, ctx, { includeDescriptions = false } = {}) {
     const language = currentLanguage;
     const eligible = (Array.isArray(items) ? items : []).filter(item =>
       item && item.id && item.title && /^\d{1,12}$/.test(String(item.id).replace(/^pvdb-/, ""))
@@ -396,6 +397,14 @@
       }
     }
     return { titles: translations, descriptions, errors, failedTitles: [...failedTitles] };
+  }
+  function translateSceneTitles(items, ctx, options = {}) {
+    const task = sceneTitleTranslationQueue.then(
+      () => performSceneTitleTranslations(items, ctx, options),
+      () => performSceneTitleTranslations(items, ctx, options)
+    );
+    sceneTitleTranslationQueue = task.then(() => undefined, () => undefined);
+    return task;
   }
   async function applySceneTitleTranslations(items, container, ctx) {
     const language = currentLanguage;
