@@ -382,6 +382,7 @@
           errors.push(data?.code || `HTTP_${response.status}`);
           for (const failure of data?.failed_titles || []) {
             if (failure?.id) failedTitles.add(String(failure.id));
+            if (failure?.code) errors.push(String(failure.code).slice(0, 80));
             if (failure?.diagnostic) errors.push(String(failure.diagnostic).slice(0, 240));
           }
           continue;
@@ -394,6 +395,7 @@
         Object.assign(descriptions, data.descriptions || {});
         for (const failure of data.failed_titles || []) {
           if (failure?.id) failedTitles.add(String(failure.id));
+          if (failure?.code) errors.push(String(failure.code).slice(0, 80));
           if (failure?.diagnostic) errors.push(String(failure.diagnostic).slice(0, 240));
         }
         if (Array.isArray(data.failed_titles) && data.failed_titles.length) errors.push("PARTIAL_TRANSLATION_FAILURE");
