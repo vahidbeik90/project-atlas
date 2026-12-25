@@ -547,6 +547,28 @@ assert.equal(detectedSourceLanguage, "en", "Latin-script English titles must not
 const japaneseTitleBody = await englishTitleWithJapaneseHint.json();
 assert.ok(japaneseTitleBody.translations["1611999"].includes("[ja]"), "English titles must be returned translated for the selected Asian language");
 
+// Latin-script English scene titles must also override a conflicting German hint.
+let detectedGermanHintSourceLanguage = null;
+const germanHintAI = {
+  async run(model, input) {
+    detectedGermanHintSourceLanguage = input.source_lang;
+    assert.equal(model, "@cf/meta/m2m100-1.2b");
+    assert.equal(input.target_lang, "ja");
+    return { translated_text: input.text + " [ja]" };
+  }
+};
+const englishTitleWithGermanHint = await worker.fetch(new Request("https://x.dev/api/translate-titles", {
+  method: "POST", headers: { origin: "https://x.dev", "content-type": "application/json" },
+  body: JSON.stringify({
+    language: "ja",
+    items: [{ id: "1611998", title: "Girl on Girl", source_language: "de" }]
+  })
+}), { ...assetEnv, DB: titleDb, AI: germanHintAI });
+assert.equal(englishTitleWithGermanHint.status, 200);
+assert.equal(detectedGermanHintSourceLanguage, "en", "common English phrases must override an unrelated Latin-script provider hint");
+const girlOnGirlBody = await englishTitleWithGermanHint.json();
+assert.ok(girlOnGirlBody.translations["1611998"].includes("[ja]"), "English phrases must be translated even when source metadata says German");
+
 const invalidTranslationLanguage = await worker.fetch(new Request("https://x.dev/api/translate-titles", {
   method: "POST", headers: { origin: "https://x.dev", "content-type": "application/json" },
   body: JSON.stringify({ language: "fa", items: titleTranslationPayload.items })
