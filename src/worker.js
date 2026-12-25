@@ -520,7 +520,7 @@ function detectTitleSourceLanguage(title, hint) {
   if (includesAny([" het "," een "," van "," voor "," met "," niet "])) return "nl";
   if (/[ąćęłńóśźż]/iu.test(text) || includesAny([" i "," oraz "," jest "," nie "," dla "])) return "pl";
   // A strong English signal overrides a conflicting provider hint such as "Japanese".
-  if (includesAny([" the "," and "," with "," from "," this "," that "," she "," he "," her "," his "," meets "," joins "," unexpected "," part "," episode "," girl "," girls "," boy "," boys "," wife "," husband "," first "," my "," step "," friends "," school "," full "," movie "," scene "," blowjob"," cumshot"," fuck"," anal "," babes"," amateur "])) return "en";
+  if (/\b(the|and|with|from|this|that|she|he|her|his|meets|joins|unexpected|part|episode|girl|girls|boy|boys|wife|husband|first|my|step|friends|school|full|movie|scene|blowjob|cumshot|fuck|anal|babes|amateur)\b/i.test(text)) return "en";
   // A Latin-script hint is only a fallback; a non-Latin hint must never cause
   // an English/Latin-script title to be mistaken for already translated content.
   if (/[A-Za-z]/u.test(text) && ["en","de","es","fr","pt","it","nl","pl","tr"].includes(cleanHint)) return cleanHint;
