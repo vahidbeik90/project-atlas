@@ -508,7 +508,7 @@ async function hashTitle(text) {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
   return [...digest].map(byte => byte.toString(16).padStart(2,"0")).join("");
 }
-function detectTitleSourceLanguage(value) {
+function detectTitleSourceLanguage(value, languageHint) {
   const text = String(value || "");
   if (/[\u0600-\u06ff]/u.test(text)) return "ar";
   if (/[\u0900-\u097f]/u.test(text)) return "hi";
@@ -517,6 +517,9 @@ function detectTitleSourceLanguage(value) {
   if (/[\u4e00-\u9fff]/u.test(text)) return "zh";
   if (/[\u0400-\u052f]/u.test(text)) return "ru";
   const lower = text.toLocaleLowerCase();
+  const hint = String(languageHint || "").toLowerCase().slice(0,2);
+  if (/[^\u0000-\u007f]/u.test(text) && TITLE_TRANSLATION_LANGUAGES.has(hint)) return hint;
+  if (/[äöüß]/u.test(lower)) return "de";
   if (/[ğış]/u.test(lower)) return "tr";
   if (/[ąćęłńśźż]/u.test(lower)) return "pl";
   if (/[ãõ]/u.test(lower)) return "pt";
@@ -559,7 +562,7 @@ async function translateOneSceneTitle(env, item, language) {
   const title = cleanOutboundText(item.title, 1200);
   if (!title) throw translationFailure("EMPTY_SOURCE_TEXT");
   if (!env.AI || typeof env.AI.run !== "function") throw translationFailure("AI_BINDING_MISSING");
-  const sourceLanguage = detectTitleSourceLanguage(title);
+  const sourceLanguage = detectTitleSourceLanguage(title, item.source_language);
   if (sourceLanguage === language) return title;
   // Version the cache by the dedicated translation model and detected source language.
   const sourceHash = await hashTitle("title-translation-v3\n" + language + "\n" + sourceLanguage + "\n" + title);
@@ -622,10 +625,10 @@ async function handleTitleTranslations(request, env, url) {
       if (!/^\d{1,12}$/.test(id)) return null;
       const preserve = Array.isArray(item.preserve) ? item.preserve : [];
       const [title, description] = await Promise.all([
-        translateOneSceneTitle(env, { id, title: item.title, preserve }, language)
+        translateOneSceneTitle(env, { id, title: item.title, preserve, source_language: item.source_language }, language)
           .then(value => ({ value }), error => ({ error: error?.code || "AI_MODEL_ERROR" })),
         item.description
-          ? translateOneSceneTitle(env, { id, title: item.description, preserve }, language)
+          ? translateOneSceneTitle(env, { id, title: item.description, preserve, source_language: item.source_language }, language)
               .then(value => ({ value }), error => ({ error: error?.code || "AI_MODEL_ERROR" }))
           : Promise.resolve({ value: null })
       ]);
