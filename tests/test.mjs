@@ -542,6 +542,7 @@ assert.equal(blockedOutbound.status, 403, "cross-origin outbound tracking must b
 // Client regression guards: internal scene pages, hover previews and clean browser history.
 const { readFile } = await import("node:fs/promises");
 const appSource = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
+assert.ok(appSource.includes("async function detectVisitorLanguage()"), "locale detection uses await and must be declared async so the homepage app script parses");
 const publicHtmlSource = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
 assert.ok(appSource.includes("routeController.abort()"));
 assert.ok(appSource.includes('section(ctx, tr("recentTitle"), "/catalogue/videos"'));
