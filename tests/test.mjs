@@ -512,9 +512,9 @@ const titleAI = {
       generated = generated
         .replace(/ZXQPN0TOKEN/g, "Sample Studio")
         .replace(/ZXQPN1TOKEN/g, "Sample Performer")
-        .replace(/\\bmeets\\b/gi, "trifft")
-        .replace(/\\bin a scene\\b/gi, "in einer Szene")
-        .replace(/\\bA source synopsis starring\\b/gi, "Eine Beschreibung mit")
+        .replace(/\bmeets\b/gi, "trifft")
+        .replace(/\bin a scene\b/gi, "in einer Szene")
+        .replace(/\bA source synopsis starring\b/gi, "Eine Beschreibung mit")
         .replace(/An English catalogue title/g, "Ein englischer Katalogtitel")
         .replace(/A Beautiful Summer Morning/g, "Ein schöner Sommermorgen");
     } else {
