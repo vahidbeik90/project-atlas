@@ -498,27 +498,16 @@ async function videoOutboundAnalytics(db, days = 30) {
 
 
 const TITLE_TRANSLATION_LANGUAGES = new Set(["en","de","es","fr","pt","it","ru","nl","pl","tr","ja","zh","ar","hi","ko"]);
-function detectTitleSourceLanguage(title, hint) {
-  const cleanHint = String(hint || "").toLowerCase().split("-")[0];
-  if (TITLE_TRANSLATION_LANGUAGES.has(cleanHint)) return cleanHint;
-  const text = String(title || "");
-  if (/[ぁ-ゟ゠-ヿ]/u.test(text)) return "ja";
-  if (/[\u4e00-\u9fff]/u.test(text)) return "zh";
-  if (/[\u0600-\u06ff]/u.test(text)) return "ar";
-  if (/[\u0900-\u097f]/u.test(text)) return "hi";
-  if (/[\uac00-\ud7af]/u.test(text)) return "ko";
-  if (/[\u0400-\u04ff]/u.test(text)) return "ru";
-  const lower = text.toLowerCase();
-  const includesAny = words => words.some(word => lower.includes(word));
-  if (/[ğışİı]/u.test(text) || includesAny([" ve "," için "," değil "," çok "])) return "tr";
-  if (/[äöüß]/u.test(text) || includesAny([" der "," die "," das "," und "," mit "," für "," nicht "])) return "de";
-  if (/[ãõ]/u.test(text) || includesAny([" não "," uma "," você "," para "," com "," muito "])) return "pt";
-  if (/[ñ¿¡]/u.test(text) || includesAny([" el "," la "," los "," las "," una "," que "," para "," con "])) return "es";
-  if (/[àâçéèêëîïôùûüÿœ]/iu.test(text) || includesAny([" le "," les "," des "," une "," avec "," pour "," pas "])) return "fr";
-  if (/[àèìòù]/iu.test(text) || includesAny([" il "," lo "," gli "," una "," che "," con "," per "])) return "it";
-  if (includesAny([" het "," een "," van "," voor "," met "," niet "])) return "nl";
-  if (/[ąćęłńóśźż]/iu.test(text) || includesAny([" i "," oraz "," jest "," nie "," dla "])) return "pl";
-  return "en";
+const TITLE_TRANSLATION_LANGUAGE_NAMES = Object.freeze({
+  en:"English",de:"German",es:"Spanish",fr:"French",pt:"Portuguese",it:"Italian",
+  ru:"Russian",nl:"Dutch",pl:"Polish",tr:"Turkish",ja:"Japanese",zh:"Chinese",
+  ar:"Arabic",hi:"Hindi",ko:"Korean"
+});
+const TITLE_TRANSLATION_MODEL = "@cf/zai-org/glm-4.7-flash";
+function translationFailure(code) {
+  const error = new Error(code);
+  error.code = code;
+  return error;
 }
 async function hashTitle(text) {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
@@ -545,61 +534,81 @@ function protectTitleNames(title, names) {
   }
   return { text, protectedNames };
 }
+function extractGeneratedText(result) {
+  const content = result?.choices?.[0]?.message?.content
+    ?? result?.response ?? result?.output_text ?? result?.translated_text ?? result?.translation ?? "";
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) return content.map(part => typeof part === "string" ? part : part?.text || "").join("");
+  return "";
+}
 async function translateOneSceneTitle(env, item, language) {
   const id = String(item.id || "").replace(/^pvdb-/, "");
-  if (!/^\d{1,12}$/.test(id)) return null;
-  const title = cleanOutboundText(item.title, 500);
-  if (!title) return null;
-  const sourceLanguage = detectTitleSourceLanguage(title, item.source_language);
-  if (sourceLanguage === language) return title;
+  if (!/^\d{1,12}$/.test(id)) throw translationFailure("INVALID_SCENE_ID");
+  const title = cleanOutboundText(item.title, 1200);
+  if (!title) throw translationFailure("EMPTY_SOURCE_TEXT");
+  if (!env.AI || typeof env.AI.run !== "function") throw translationFailure("AI_BINDING_MISSING");
   const sourceHash = await hashTitle(title);
   try {
     const cached = await env.DB?.prepare(`SELECT translated_title FROM scene_title_translations
       WHERE scene_id=? AND language_code=? AND source_hash=?`).bind(id,language,sourceHash).first();
     if (cached?.translated_title) return cached.translated_title;
   } catch {}
-  if (!env.AI || typeof env.AI.run !== "function") return null;
-  const names = [
-    ...(Array.isArray(item.preserve) ? item.preserve : []),
-  ];
-  const protectedTitle = protectTitleNames(title, names);
+  const targetName = TITLE_TRANSLATION_LANGUAGE_NAMES[language];
+  if (!targetName) throw translationFailure("UNSUPPORTED_LANGUAGE");
+  const protectedTitle = protectTitleNames(title, item.preserve);
+  const prompt = `Target language: ${targetName} (${language}).
+Translate the source text below into ${targetName}. Detect the source language yourself; do not rely on provider metadata.
+Keep the meaning and tone faithful. Do not summarize, censor, or add details.
+Keep performer names, studio names, brand names, and every ZXQPN...TOKEN placeholder exactly unchanged.
+Return only the translated text, with no quotation marks, labels, or explanation.
+<SOURCE_TEXT>
+${protectedTitle.text}
+</SOURCE_TEXT>`;
+  let result;
   try {
-    const result = await env.AI.run("@cf/meta/m2m100-1.2b", {
-      text: protectedTitle.text,
-      source_lang: sourceLanguage,
-      target_lang: language
+    result = await env.AI.run(TITLE_TRANSLATION_MODEL, {
+      messages: [
+        { role: "system", content: "You are a precise multilingual translation engine for catalogue titles and descriptions. Follow the requested target language exactly." },
+        { role: "user", content: prompt }
+      ],
+      temperature: 0,
+      max_completion_tokens: Math.min(600, Math.max(120, Math.ceil(title.length * 1.4)))
     });
-    let translated = cleanOutboundText(
-      typeof result === "string" ? result : result?.translated_text || result?.translation || "",
-      700
-    );
-    if (!translated) return null;
-    for (const item of protectedTitle.protectedNames) {
-      const tokenPattern = new RegExp(item.token, "i");
-      if (!tokenPattern.test(translated)) return null;
-      translated = translated.replace(tokenPattern, item.name);
-    }
-    if (!translated || translated.length < 2) return null;
-    try {
-      await env.DB?.prepare(`INSERT OR REPLACE INTO scene_title_translations
-        (scene_id,language_code,source_hash,translated_title,created_at)
-        VALUES (?,?,?,?,?)`).bind(id,language,sourceHash,translated,new Date().toISOString()).run();
-    } catch {}
-    return translated;
-  } catch {
-    return null;
+  } catch (error) {
+    console.error("Pornigo Workers AI title translation failed:", error?.message || error);
+    throw translationFailure("AI_MODEL_ERROR");
   }
+  let translated = cleanOutboundText(extractGeneratedText(result), 1600)
+    .replace(/^["'“”]+|["'“”]+$/g, "").trim();
+  if (!translated) throw translationFailure("AI_EMPTY_RESPONSE");
+  for (const protectedName of protectedTitle.protectedNames) {
+    const tokenPattern = new RegExp(protectedName.token, "i");
+    if (!tokenPattern.test(translated)) throw translationFailure("AI_DROPPED_PROTECTED_NAME");
+    translated = translated.replace(tokenPattern, protectedName.name);
+  }
+  if (!translated || translated.length < 2) throw translationFailure("AI_INVALID_RESPONSE");
+  try {
+    await env.DB?.prepare(`INSERT OR REPLACE INTO scene_title_translations
+      (scene_id,language_code,source_hash,translated_title,created_at)
+      VALUES (?,?,?,?,?)`).bind(id,language,sourceHash,translated,new Date().toISOString()).run();
+  } catch {}
+  return translated;
 }
 async function handleTitleTranslations(request, env, url) {
-  if (!sameOrigin(request, url)) return jsonResponse({ error: "Invalid origin" }, 403);
+  if (!sameOrigin(request, url)) return jsonResponse({ error: "Invalid origin", code: "INVALID_ORIGIN" }, 403);
   let body;
   try { body = await requestJson(request, 65536); }
-  catch { return jsonResponse({ error: "Invalid title translation request" }, 400); }
+  catch { return jsonResponse({ error: "Invalid title translation request", code: "INVALID_REQUEST" }, 400); }
   const language = String(body?.language || "").toLowerCase();
-  if (!TITLE_TRANSLATION_LANGUAGES.has(language)) return jsonResponse({ error: "Unsupported language" }, 400);
+  if (!TITLE_TRANSLATION_LANGUAGES.has(language)) return jsonResponse({ error: "Unsupported language", code: "UNSUPPORTED_LANGUAGE" }, 400);
   const items = Array.isArray(body?.items) ? body.items.slice(0,12) : [];
+  if (items.length && (!env.AI || typeof env.AI.run !== "function")) {
+    return jsonResponse({ error: "Video title translation is not enabled for this deployment.", code: "AI_BINDING_MISSING" }, 503);
+  }
   const translations = {};
   const descriptions = {};
+  const failedTitles = [];
+  const failedDescriptions = [];
   for (let i=0;i<items.length;i+=3) {
     const batch = items.slice(i,i+3);
     const results = await Promise.all(batch.map(async item => {
@@ -607,25 +616,37 @@ async function handleTitleTranslations(request, env, url) {
       if (!/^\d{1,12}$/.test(id)) return null;
       const preserve = Array.isArray(item.preserve) ? item.preserve : [];
       const [title, description] = await Promise.all([
-        translateOneSceneTitle(env, {
-          id, title: item.title, source_language: item.source_language, preserve
-        }, language),
-        item.description ? translateOneSceneTitle(env, {
-          id, title: item.description, source_language: item.source_language, preserve
-        }, language) : Promise.resolve(null)
+        translateOneSceneTitle(env, { id, title: item.title, preserve }, language)
+          .then(value => ({ value }), error => ({ error: error?.code || "AI_MODEL_ERROR" })),
+        item.description
+          ? translateOneSceneTitle(env, { id, title: item.description, preserve }, language)
+              .then(value => ({ value }), error => ({ error: error?.code || "AI_MODEL_ERROR" }))
+          : Promise.resolve({ value: null })
       ]);
       return { id, title, description };
     }));
     for (const result of results) {
       if (!result) continue;
-      if (result.title) translations[result.id] = result.title;
-      if (result.description) descriptions[result.id] = result.description;
+      if (result.title?.value) translations[result.id] = result.title.value;
+      else failedTitles.push({ id: result.id, code: result.title?.error || "AI_MODEL_ERROR" });
+      if (result.description?.value) descriptions[result.id] = result.description.value;
+      else if (result.description?.error) failedDescriptions.push({ id: result.id, code: result.description.error });
     }
   }
-  if (items.length && Object.keys(translations).length === 0 && !env.AI) {
-    return jsonResponse({ error: "Title translation is not enabled for this preview yet." }, 503);
+  const responseBody = {
+    language, translations, descriptions,
+    failed_titles: failedTitles,
+    failed_descriptions: failedDescriptions,
+    model: TITLE_TRANSLATION_MODEL
+  };
+  if (items.length && failedTitles.length === items.length && Object.keys(translations).length === 0) {
+    return jsonResponse({
+      ...responseBody,
+      error: "The translation service could not translate these titles. Check the Workers AI binding and model availability.",
+      code: failedTitles[0]?.code || "AI_MODEL_ERROR"
+    }, 503);
   }
-  return jsonResponse({ language, translations, descriptions });
+  return jsonResponse(responseBody);
 }
 
 async function publicApi(request, env, url) {
