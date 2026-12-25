@@ -523,6 +523,30 @@ assert.equal(titleTranslationCalls, 2, "title and description should each be tra
 const cachedTranslatedResponse = await translateRequest();
 assert.equal(cachedTranslatedResponse.status, 200);
 assert.equal(titleTranslationCalls, 2, "cached titles and descriptions must not invoke Workers AI again");
+
+// A provider language hint describes the scene, not necessarily its English title.
+// The English title must still be translated when the selected language is Japanese.
+let detectedSourceLanguage = null;
+const japaneseTitleAI = {
+  async run(model, input) {
+    detectedSourceLanguage = input.source_lang;
+    assert.equal(model, "@cf/meta/m2m100-1.2b");
+    assert.equal(input.target_lang, "ja");
+    return { translated_text: input.text + " [ja]" };
+  }
+};
+const englishTitleWithJapaneseHint = await worker.fetch(new Request("https://x.dev/api/translate-titles", {
+  method: "POST", headers: { origin: "https://x.dev", "content-type": "application/json" },
+  body: JSON.stringify({
+    language: "ja",
+    items: [{ id: "1611999", title: "Unexpected Anal Fuck - Face Sitting & Facial Cumshot", source_language: "ja" }]
+  })
+}), { ...assetEnv, DB: titleDb, AI: japaneseTitleAI });
+assert.equal(englishTitleWithJapaneseHint.status, 200);
+assert.equal(detectedSourceLanguage, "en", "Latin-script English titles must not be skipped because the provider labels the scene Japanese");
+const japaneseTitleBody = await englishTitleWithJapaneseHint.json();
+assert.ok(japaneseTitleBody.translations["1611999"].includes("[ja]"), "English titles must be returned translated for the selected Asian language");
+
 const invalidTranslationLanguage = await worker.fetch(new Request("https://x.dev/api/translate-titles", {
   method: "POST", headers: { origin: "https://x.dev", "content-type": "application/json" },
   body: JSON.stringify({ language: "fa", items: titleTranslationPayload.items })
