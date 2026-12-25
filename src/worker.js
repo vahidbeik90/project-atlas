@@ -575,7 +575,7 @@ async function translateOneSceneTitle(env, item, language) {
   if (sourceLanguage === language) return title;
   // v4 intentionally bypasses the old M2M100 cache: that cache could contain
   // untranslated source text and was keyed by an unreliable source-language guess.
-  const sourceHash = await hashTitle("title-translation-v4-llama-auto\\n" + language + "\\n" + title);
+  const sourceHash = await hashTitle("title-translation-v4-llama-auto\n" + language + "\n" + title);
   try {
     const cached = await env.DB?.prepare("SELECT translated_title FROM scene_title_translations WHERE scene_id=? AND language_code=? AND source_hash=?").bind(id,language,sourceHash).first();
     if (cached?.translated_title) return cached.translated_title;
