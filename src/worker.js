@@ -513,9 +513,10 @@ async function hashTitle(text) {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
   return [...digest].map(byte => byte.toString(16).padStart(2,"0")).join("");
 }
-function detectTitleSourceLanguage(value, languageHint) {
+function detectTitleSourceLanguage(value) {
   const text = String(value || "");
-  // Script-based detection is reliable for these writing systems.
+  // Only short-circuit when the writing system or distinctive accents give
+  // strong evidence. Provider language labels are not authoritative.
   if (/[\u0600-\u06ff]/u.test(text)) return "ar";
   if (/[\u0900-\u097f]/u.test(text)) return "hi";
   if (/[\u3040-\u30ff]/u.test(text)) return "ja";
@@ -529,12 +530,9 @@ function detectTitleSourceLanguage(value, languageHint) {
   if (/[ãõ]/u.test(lower)) return "pt";
   if (/[ñ¿¡]/u.test(lower)) return "es";
   if (/[àâçèêëîïôùûüÿœ]/u.test(lower)) return "fr";
-  // A provider hint can help with Latin-script languages, but must not force
-  // an ASCII title to be Japanese, Chinese, Arabic, Hindi, Korean or Russian.
-  const hint = String(languageHint || "").toLowerCase().split("-")[0].slice(0,2);
-  if (["en","de","es","fr","pt","it","nl","pl","tr"].includes(hint)) return hint;
-  // Do not guess English for every unaccented Latin title. Let the model
-  // identify the source language from the title itself.
+  // Unaccented Latin titles are ambiguous: ask the translation model to
+  // identify their source language instead of guessing English or trusting
+  // potentially incorrect provider metadata.
   return null;
 }
 function protectTitleNames(title, names) {
@@ -571,7 +569,7 @@ async function translateOneSceneTitle(env, item, language) {
   const title = cleanOutboundText(item.title, 1200);
   if (!title) throw translationFailure("EMPTY_SOURCE_TEXT");
   if (!env.AI || typeof env.AI.run !== "function") throw translationFailure("AI_BINDING_MISSING");
-  const sourceLanguage = detectTitleSourceLanguage(title, item.source_language);
+  const sourceLanguage = detectTitleSourceLanguage(title);
   if (sourceLanguage === language) return title;
   // v4 intentionally bypasses the old M2M100 cache: that cache could contain
   // untranslated source text and was keyed by an unreliable source-language guess.
