@@ -499,6 +499,7 @@ async function videoOutboundAnalytics(db, days = 30) {
 
 const TITLE_TRANSLATION_LANGUAGES = new Set(["en","de","es","fr","pt","it","ru","nl","pl","tr","ja","zh","ar","hi","ko"]);
 const TITLE_TRANSLATION_MODEL = "@cf/meta/m2m100-1.2b";
+const TITLE_TRANSLATION_LANGUAGE_NAMES = {"en":"english","de":"german","es":"spanish","fr":"french","pt":"portuguese","it":"italian","ru":"russian","nl":"dutch","pl":"polish","tr":"turkish","ja":"japanese","zh":"chinese","ar":"arabic","hi":"hindi","ko":"korean"};
 function translationFailure(code) {
   const error = new Error(code);
   error.code = code;
@@ -576,8 +577,8 @@ async function translateOneSceneTitle(env, item, language) {
     // reasoning chat model. Its input contract is plain text + source/target codes.
     result = await env.AI.run(TITLE_TRANSLATION_MODEL, {
       text: protectedTitle.text,
-      source_lang: sourceLanguage,
-      target_lang: language
+      source_lang: TITLE_TRANSLATION_LANGUAGE_NAMES[sourceLanguage],
+      target_lang: TITLE_TRANSLATION_LANGUAGE_NAMES[language]
     });
   } catch (error) {
     console.error("Pornigo Workers AI title translation failed:", error?.message || error);
