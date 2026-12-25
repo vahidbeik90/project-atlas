@@ -380,7 +380,10 @@
         const data = await response.json().catch(() => null);
         if (!response.ok) {
           errors.push(data?.code || `HTTP_${response.status}`);
-          for (const failure of data?.failed_titles || []) if (failure?.id) failedTitles.add(String(failure.id));
+          for (const failure of data?.failed_titles || []) {
+            if (failure?.id) failedTitles.add(String(failure.id));
+            if (failure?.diagnostic) errors.push(String(failure.diagnostic).slice(0, 240));
+          }
           continue;
         }
         if (!data || data.language !== language || typeof data.translations !== "object") {
@@ -389,7 +392,10 @@
         }
         Object.assign(translations, data.translations || {});
         Object.assign(descriptions, data.descriptions || {});
-        for (const failure of data.failed_titles || []) if (failure?.id) failedTitles.add(String(failure.id));
+        for (const failure of data.failed_titles || []) {
+          if (failure?.id) failedTitles.add(String(failure.id));
+          if (failure?.diagnostic) errors.push(String(failure.diagnostic).slice(0, 240));
+        }
         if (Array.isArray(data.failed_titles) && data.failed_titles.length) errors.push("PARTIAL_TRANSLATION_FAILURE");
       } catch (error) {
         if (error.name === "AbortError") break;
@@ -430,7 +436,8 @@
     const existingStatus = container.querySelector(".translation-status");
     if (showFailure && !existingStatus) {
       const label = TRANSLATION_STATUS_LABELS[language] || TRANSLATION_STATUS_LABELS.en;
-      container.prepend(h("p", { class:"mu translation-status", role:"status", style:"grid-column:1 / -1" }, label));
+      const diagnostic = translatedData.errors.filter(value => !["PARTIAL_TRANSLATION_FAILURE","NETWORK_ERROR","INVALID_TRANSLATION_RESPONSE"].includes(value)).slice(0, 3).join(" · ");
+      container.prepend(h("p", { class:"mu translation-status", role:"status", style:"grid-column:1 / -1", title: diagnostic }, diagnostic ? `${label} (${diagnostic})` : label));
     } else if (!showFailure && existingStatus) {
       existingStatus.remove();
     }
