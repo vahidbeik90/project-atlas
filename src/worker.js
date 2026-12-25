@@ -498,7 +498,7 @@ async function videoOutboundAnalytics(db, days = 30) {
 
 
 const TITLE_TRANSLATION_LANGUAGES = new Set(["en","de","es","fr","pt","it","ru","nl","pl","tr","ja","zh","ar","hi","ko"]);
-const TITLE_TRANSLATION_MODEL = "@cf/meta/llama-3.1-8b-instruct";
+const TITLE_TRANSLATION_MODEL = "@cf/zai-org/glm-4.7-flash";
 const TITLE_TRANSLATION_LANGUAGE_NAMES = {
   en:"English",de:"German",es:"Spanish",fr:"French",pt:"Portuguese",it:"Italian",
   ru:"Russian",nl:"Dutch",pl:"Polish",tr:"Turkish",ja:"Japanese",zh:"Chinese",
@@ -600,7 +600,8 @@ async function translateOneSceneTitle(env, item, language) {
         { role: "user", content: protectedTitle.text }
       ],
       temperature: 0,
-      max_tokens: 512
+      max_completion_tokens: 512,
+      chat_template_kwargs: { enable_thinking: false, clear_thinking: true }
     });
   } catch (error) {
     console.error("Pornigo Workers AI title translation failed:", error?.message || error);
