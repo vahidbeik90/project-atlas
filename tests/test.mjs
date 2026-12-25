@@ -508,12 +508,9 @@ const titleAI = {
     const target = Object.entries(titleLanguageNames).find(([,name]) => instructions.includes("into " + name))?.[0];
     assert.ok(target, "translation prompt must name one of the supported target languages");
     let generated = sourceText;
-    if (target === "de") {
-      if (sourceText.includes("ZXQPN1TOKEN")) {
-        generated = generated
-          .replace(/ZXQPN0TOKEN/g, "Sample Studio")
-          .replace(/ZXQPN1TOKEN/g, "Sample Performer");
-      } else {
+    if (target === "de" && !sourceText.includes("ZXQPN")) {
+      generated = "German translation: " + generated;
+    } else {
         generated = generated.replace(/ZXQPN0TOKEN/g, "Sample Performer");
       }
       generated = generated
