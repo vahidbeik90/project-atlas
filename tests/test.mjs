@@ -27,7 +27,7 @@ assert.equal(getApiBase({ ADULT_EMBED_API_BASE_URL: "https://pornalizer.app/api/
 // Multi-source metadata adapter: Perverzija DB records must resolve to a safe source URL.
 const sourceScene = {
   id: 1611928, title: "Studio - Performer - Scene", scene_title: "Scene",
-  kind: "scene", release_date: "2026-10-26", added_date: "2026-10-27",
+  kind: "scene", description: "A source-provided scene synopsis.", release_date: "2026-10-26", added_date: "2026-10-27",
   duration: 1849, studio: { slug: "sample-studio", name: "Sample Studio" },
   performers: [{ slug: "sample-performer", name: "Sample Performer" }],
   tags: [{ slug: "romance", name: "Romance" }],
@@ -42,6 +42,7 @@ assert.equal(sourceNormalized.thumbnail, sourceScene.cover);
 assert.equal(normalizeScene({ ...sourceScene, cover: "https://delivery.kickass.com/covers/scene.jpg" }).thumbnail, "https://delivery.kickass.com/covers/scene.jpg", "documented studio CDN cover images must remain visible");
 assert.equal(sourceNormalized.duration, "30:49");
 assert.equal(sourceNormalized.tag_slugs[0], "romance");
+assert.equal(sourceNormalized.description, "A source-provided scene synopsis.", "source scene descriptions should be kept for localized display");
 assert.equal(sourceNormalized.views, null, "unknown source views must remain unreported");
 assert.equal(normalizeScene({ ...sourceScene, views: 24500 }).views, 24500, "a source-reported view count should be preserved when explicitly supplied");
 assert.equal(normalizeScene({ ...sourceScene, views: "not-a-number" }).views, null, "invalid source view values must be ignored");
@@ -240,6 +241,13 @@ const apiCases = [
 ];
 const get = path => worker.fetch(new Request(`https://x.dev${path}`), assetEnv);
 for (const [path, status] of apiCases) assert.equal((await get(path)).status, status, path);
+const suggestionsResponse = await get("/api/suggest?q=ass");
+assert.equal(suggestionsResponse.status, 200);
+const suggestionsData = await suggestionsResponse.json();
+assert.ok([...(suggestionsData.performers || []), ...(suggestionsData.categories || [])].every(item =>
+  String(item.name || "").toLowerCase().split(/[^a-z0-9]+/).some(token => token.startsWith("ass"))
+), "autocomplete should only return tags and performers whose words match the typed query");
+
 assert.ok(calls.some(value => value.includes("https://api.perverzija.com/v1/scenes?q=a")), "global discovery must query the permission-aware Perverzija metadata API");
 assert.ok(calls.some(value => value.includes("/v1/tags/anal/scenes")), "tag routes must use the dedicated exact-tag endpoint");
 assert.ok(!calls.some(value => value.includes("adultembed.com")), "public discovery must never contact the retired AdultEmbed provider");
@@ -496,6 +504,7 @@ const titleTranslationPayload = {
   items: [{
     id: "1611928",
     title: "Sample Studio meets Sample Performer in a scene",
+    description: "A source synopsis starring Sample Performer.",
     source_language: "en",
     preserve: ["Sample Studio", "Sample Performer"]
   }]
@@ -509,10 +518,11 @@ assert.equal(translatedResponse.status, 200);
 const translatedBody = await translatedResponse.json();
 assert.ok(translatedBody.translations["1611928"].includes("Sample Studio"));
 assert.ok(translatedBody.translations["1611928"].includes("Sample Performer"));
-assert.equal(titleTranslationCalls, 1);
+assert.ok(translatedBody.descriptions["1611928"].includes("Sample Performer"), "source-provided video descriptions should be translated and preserve performer names");
+assert.equal(titleTranslationCalls, 2, "title and description should each be translated once");
 const cachedTranslatedResponse = await translateRequest();
 assert.equal(cachedTranslatedResponse.status, 200);
-assert.equal(titleTranslationCalls, 1, "cached title translations must not invoke Workers AI again");
+assert.equal(titleTranslationCalls, 2, "cached titles and descriptions must not invoke Workers AI again");
 const invalidTranslationLanguage = await worker.fetch(new Request("https://x.dev/api/translate-titles", {
   method: "POST", headers: { origin: "https://x.dev", "content-type": "application/json" },
   body: JSON.stringify({ language: "fa", items: titleTranslationPayload.items })
@@ -555,9 +565,17 @@ assert.ok(appSource.includes("Popularity") && appSource.includes("Source-reporte
 assert.ok(appSource.includes('"/videos/trending"') && appSource.includes('"/videos/most-clicked"'), "Trending and Most Clicked pages should use their dedicated endpoints");
 assert.ok(publicHtmlSource.includes('id="language-select"') && !publicHtmlSource.includes('value="fa"'), "header language choices must exclude Persian");
 assert.ok(publicHtmlSource.includes('id="home-nav"') && publicHtmlSource.includes('href="/categories"'), "catalogue navigation must remain in its original homepage area");
+assert.ok(publicHtmlSource.includes('.home-nav{max-width:1480px') && publicHtmlSource.includes('flex-wrap:nowrap'), "homepage navigation must be compact and horizontally scrollable on mobile, not oversized grid cards");
+assert.ok(publicHtmlSource.includes('.detail-tag-list{max-height:116px'), "video tags should show no more than about three rows before expanding");
+
 assert.ok(!publicHtmlSource.slice(publicHtmlSource.indexOf("<footer>")).includes('aria-label="Explore the catalogue"'), "catalogue navigation must not be moved to the footer");
 assert.ok(appSource.includes('homeNav.hidden = Boolean(page)'), "the homepage catalogue navigation must be hidden on video and other internal pages");
 assert.ok(appSource.includes("translateSceneTitles") && appSource.includes("data-scene-id") && appSource.includes("scene.display_title"), "translated video titles must be applied to cards and video detail pages");
+assert.ok(appSource.includes("display_description") && appSource.includes("data-scene-description"), "source descriptions should be translated on video cards and details when supplied");
+assert.ok(appSource.includes("searchFocusGuardActive") && appSource.includes('if (searchFocusGuardActive)'), "Android Back while search is focused should dismiss the search keyboard without navigating");
+assert.ok(appSource.includes("suggestionController.abort()") && appSource.includes('input.blur()'), "search submit should close the keyboard and autocomplete panel");
+assert.ok(appSource.includes("detail-tag-list") && appSource.includes("tag-expand") && appSource.includes("is-expanded"), "video detail tags should collapse to a few rows with a View more control");
+
 
 assert.ok(!publicHtmlSource.includes('aria-label="Main navigation"') && !publicHtmlSource.includes('href="/random"'), "the large header navigation and Random control must be removed");
 assert.ok(!appSource.includes('page === "random"'), "the removed Random control must not leave a public random page route");
