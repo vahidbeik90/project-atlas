@@ -713,15 +713,19 @@ async function publicApi(request, env, url) {
   if (path === "/suggest") {
     const q = url.searchParams.get("q") || "";
     if (q.length < 2 || q.length > 60) return jsonResponse({ error: "Invalid query" }, 400);
-    const params = new URLSearchParams({ q, per_page: "6" });
+    const params = new URLSearchParams({ q, per_page: "100" });
     const [performers, tags] = await Promise.all([
       listPerverzijaTaxonomy("performers", params),
       listPerverzijaTaxonomy("tags", params)
     ]);
-    const matches = values => (Array.isArray(values) ? values : []).filter(item =>
-      String(item?.name || "").toLocaleLowerCase().includes(q.toLocaleLowerCase()) ||
-      String(item?.slug || "").toLocaleLowerCase().includes(q.toLocaleLowerCase())
-    ).slice(0, 6);
+    const needle = q.toLocaleLowerCase().trim();
+    const matches = values => (Array.isArray(values) ? values : []).filter(item => {
+      const name = String(item?.name || "").toLocaleLowerCase();
+      const slug = String(item?.slug || "").toLocaleLowerCase().replace(/-/g, " ");
+      const tokens = (name + " " + slug).split(/[^\\p{L}\\p{N}]+/u).filter(Boolean);
+      return name.startsWith(needle) || slug.startsWith(needle) || name.includes(" " + needle)
+        || tokens.some(token => token.startsWith(needle));
+    }).slice(0, 6);
     return jsonResponse({
       performers: performers.status === 200 ? matches(performers.body.results) : [],
       categories: tags.status === 200 ? matches(tags.body.results) : [],
