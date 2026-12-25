@@ -517,15 +517,14 @@ function detectTitleSourceLanguage(value, languageHint) {
   if (/[\u4e00-\u9fff]/u.test(text)) return "zh";
   if (/[\u0400-\u052f]/u.test(text)) return "ru";
   const lower = text.toLocaleLowerCase();
-  const hint = String(languageHint || "").toLowerCase().slice(0,2);
-  if (/[^\u0000-\u007f]/u.test(text) && TITLE_TRANSLATION_LANGUAGES.has(hint)) return hint;
   if (/[äöüß]/u.test(lower)) return "de";
   if (/[ğış]/u.test(lower)) return "tr";
   if (/[ąćęłńśźż]/u.test(lower)) return "pl";
   if (/[ãõ]/u.test(lower)) return "pt";
   if (/[ñ¿¡]/u.test(lower)) return "es";
-  if (/ß/u.test(lower)) return "de";
   if (/[àâçèêëîïôùûüÿœ]/u.test(lower)) return "fr";
+  const hint = String(languageHint || "").toLowerCase().slice(0,2);
+  if (/[^\u0000-\u007f]/u.test(text) && TITLE_TRANSLATION_LANGUAGES.has(hint)) return hint;
   return "en";
 }
 function protectTitleNames(title, names) {
