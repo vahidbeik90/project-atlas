@@ -488,33 +488,27 @@ const secondOutbound = await outboundRequest();
 assert.equal(secondOutbound.status, 202);
 assert.equal(outboundDb.videoOutboundStats.get("1611928").clicks_total, 2, "outbound referrals should increment the aggregate counter");
 assert.equal(outboundDb.videoOutboundClickEvents.length, 2, "each source handoff should create one analytics event");
-// Multilingual video-title translation: provider/person names are protected and results are cached.
+// Multilingual video-title translation uses Cloudflare's dedicated many-to-many translation model.
 const titleDb = new FakeD1();
 let titleTranslationCalls = 0;
 const titleAI = {
   async run(model, input) {
     titleTranslationCalls++;
-    assert.equal(model, "@cf/zai-org/glm-4.7-flash");
-    assert.equal(input.temperature, 0);
-    assert.deepEqual(input.chat_template_kwargs, { enable_thinking: false, clear_thinking: true },
-      "GLM reasoning must be disabled so short title translation budgets produce visible translated text");
-    assert.ok(input.max_completion_tokens >= 256, "title translation must have enough output budget");
-    const prompt = input.messages?.find(message => message.role === "user")?.content || "";
-    const target = prompt.match(/Target language: [^(]+\(([a-z]{2})\)/);
-    const source = prompt.match(/<SOURCE_TEXT>\n([\s\S]*?)\n<\/SOURCE_TEXT>/);
-    assert.ok(target, "the requested locale must be explicit in the translation prompt");
-    assert.ok(source, "the source text must be isolated from the prompt instructions");
-    assert.ok(prompt.includes("Detect the source language yourself"), "translation must not trust provider scene-language metadata");
-    let generated = source[1];
-    if (target[1] === "de") {
+    assert.equal(model, "@cf/meta/m2m100-1.2b");
+    assert.equal(input.source_lang, "en", "Latin-script English titles must not trust a misleading provider language hint");
+    assert.ok(["en","de","es","fr","pt","it","ru","nl","pl","tr","ja","zh","ar","hi","ko"].includes(input.target_lang));
+    assert.equal(typeof input.text, "string", "the translation model must receive plain text");
+    assert.ok(!("messages" in input), "the dedicated translation model must not receive chat-completion arguments");
+    let generated = input.text;
+    if (input.target_lang === "de") {
       generated = generated
-        .replace(/\bmeets\b/gi, "trifft")
-        .replace(/\bin a scene\b/gi, "in einer Szene")
-        .replace(/\bA source synopsis starring\b/gi, "Eine Beschreibung mit");
+        .replace(/\\bmeets\\b/gi, "trifft")
+        .replace(/\\bin a scene\\b/gi, "in einer Szene")
+        .replace(/\\bA source synopsis starring\\b/gi, "Eine Beschreibung mit");
     } else {
-      generated += " [" + target[1] + "]";
+      generated += " [" + input.target_lang + "]";
     }
-    return { choices: [{ message: { content: generated } }] };
+    return { translated_text: generated };
   }
 };
 const titleTranslationPayload = {
@@ -532,8 +526,7 @@ const translateRequest = (payload = titleTranslationPayload, env = { ...assetEnv
   body: JSON.stringify(payload)
 }), env);
 // Seed the exact legacy cache key with the old bad behavior: the untranslated
-// English source was saved as a successful German translation. The versioned
-// key must bypass this stale entry and call Workers AI again.
+// English source was saved as a successful German translation. The v3 key must bypass it.
 const legacyTitleHash = createHash("sha256")
   .update(titleTranslationPayload.items[0].title)
   .digest("hex");
@@ -550,7 +543,7 @@ assert.ok(translatedBody.translations["1611928"].includes("Sample Performer"));
 assert.ok(translatedBody.translations["1611928"].includes("trifft") && translatedBody.translations["1611928"].endsWith("in einer Szene"),
   "an English title with a misleading Japanese scene-language hint must be translated to German, not served from the stale English cache");
 assert.ok(translatedBody.descriptions["1611928"].includes("Sample Performer"), "source-provided video descriptions should be translated and preserve performer names");
-assert.equal(translatedBody.model, "@cf/zai-org/glm-4.7-flash");
+assert.equal(translatedBody.model, "@cf/meta/m2m100-1.2b");
 assert.equal(titleTranslationCalls, 2, "title and description should each be translated once");
 const cachedTranslatedResponse = await translateRequest();
 assert.equal(cachedTranslatedResponse.status, 200);
@@ -565,8 +558,16 @@ for (let index=0;index<supportedTranslationLanguages.length;index++) {
   }, { ...assetEnv, DB: new FakeD1(), AI: titleAI });
   assert.equal(response.status, 200, `title translation should accept the supported locale ${language}`);
   const body = await response.json();
-  assert.ok(body.translations[String(1613000 + index)].endsWith("[" + language + "]"));
+  if (language === "en") assert.equal(body.translations[String(1613000 + index)], "An English catalogue title");
+  else assert.ok(body.translations[String(1613000 + index)].endsWith("[" + language + "]"));
 }
+
+const sameLanguageResponse = await translateRequest(
+  { language:"ar", items:[{ id:"1613500", title:"عنوان فيديو عربي", preserve:[] }] },
+  { ...assetEnv, DB:new FakeD1(), AI:{ async run(){ throw new Error("same-language titles must not invoke AI"); } } }
+);
+assert.equal(sameLanguageResponse.status, 200, "titles already written in the selected language should be returned without unnecessary model calls");
+assert.equal((await sameLanguageResponse.json()).translations["1613500"], "عنوان فيديو عربي");
 
 const missingAiResponse = await translateRequest(
   titleTranslationPayload,
@@ -586,11 +587,7 @@ assert.equal(failedAiBody.failed_titles[0].id, "1611928");
 
 const untranslatedResponse = await translateRequest(
   { language:"de", items:[{ id:"1614000", title:"A Beautiful Summer Morning", preserve:[] }] },
-  { ...assetEnv, DB:new FakeD1(), AI:{ async run(_model,input) {
-    const prompt=input.messages?.find(message=>message.role==="user")?.content || "";
-    const source=prompt.match(/<SOURCE_TEXT>\n([\s\S]*?)\n<\/SOURCE_TEXT>/);
-    return { choices:[{ message:{ content:source?.[1] || "" } }] };
-  } } }
+  { ...assetEnv, DB:new FakeD1(), AI:{ async run(_model,input) { return { translated_text: input.text }; } } }
 );
 assert.equal(untranslatedResponse.status,503,"an unchanged English response must be rejected instead of cached as German");
 assert.equal((await untranslatedResponse.json()).code,"AI_UNTRANSLATED_RESPONSE");
@@ -600,7 +597,6 @@ const invalidTranslationLanguage = await worker.fetch(new Request("https://x.dev
   body: JSON.stringify({ language: "fa", items: titleTranslationPayload.items })
 }), { ...assetEnv, DB: titleDb, AI: titleAI });
 assert.equal(invalidTranslationLanguage.status, 400, "unsupported and Persian languages must not be accepted by title translation");
-
 
 const outboundTop = await worker.fetch(new Request("https://x.dev/api/videos/most-clicked"), { ...assetEnv, DB: outboundDb });
 assert.equal(outboundTop.status, 200);
