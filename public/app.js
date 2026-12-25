@@ -94,7 +94,7 @@
   function toggleSavedVideo(item) {
     const id = String(item?.id || "").replace(/^pvdb-/, ""); if (!/^\d{1,12}$/.test(id)) return false;
     const saved = readSavedVideos(); const existing = saved.findIndex(video => String(video.id).replace(/^pvdb-/, "") === id);
-    if (existing >= 0) saved.splice(existing, 1); else saved.push({ id, title:String(item.title || "Untitled video").slice(0,500), thumbnail:item.thumbnail || null, duration:item.duration || "", duration_seconds:item.duration_seconds ?? null, source_site:item.source_site || "", views:Number.isSafeInteger(Number(item.views)) && item.views != null ? Number(item.views) : null, outbound_clicks:Number(item.outbound_clicks || 0), studio:item.studio || null, network:item.network || null, performers:Array.isArray(item.performers) ? item.performers : [], tags:Array.isArray(item.tags) ? item.tags : [], tag_slugs:Array.isArray(item.tag_slugs) ? item.tag_slugs : [], last_updated:item.last_updated || "", published_at:item.published_at || "" });
+    if (existing >= 0) saved.splice(existing, 1); else saved.push({ id, title:String(item.title || "Untitled video").slice(0,500), description:String(item.description || "").slice(0,1200), thumbnail:item.thumbnail || null, duration:item.duration || "", duration_seconds:item.duration_seconds ?? null, source_site:item.source_site || "", views:Number.isSafeInteger(Number(item.views)) && item.views != null ? Number(item.views) : null, outbound_clicks:Number(item.outbound_clicks || 0), studio:item.studio || null, network:item.network || null, performers:Array.isArray(item.performers) ? item.performers : [], tags:Array.isArray(item.tags) ? item.tags : [], tag_slugs:Array.isArray(item.tag_slugs) ? item.tag_slugs : [], last_updated:item.last_updated || "", published_at:item.published_at || "" });
     try { localStorage.setItem(SAVED_KEY, JSON.stringify(saved.slice(-300))); } catch {}
     updateSavedCount(); return true;
   }
@@ -120,7 +120,11 @@
   function renderSavedPage(ctx) {
     const saved = readSavedVideos(); ctx.view.append(h("h1", {}, tr("savedTitle")), h("p", { class:"mu" }, tr("savedCopy")));
     if (!saved.length) { ctx.view.append(h("div", { class:"saved-empty" }, tr("noSaved"), " ", h("a", { href:"/search" }, tr("browseVideos")))); return; }
-    ctx.view.append(h("div", { class:"grid" }, saved.map(item => card({ ...item, id:"pvdb-" + String(item.id).replace(/^pvdb-/,"") }))));
+    const grid = h("div", { class:"grid" });
+    const normalized = saved.map(item => ({ ...item, id:"pvdb-" + String(item.id).replace(/^pvdb-/,"") }));
+    grid.replaceChildren(...normalized.map(card));
+    ctx.view.append(grid);
+    applySceneTitleTranslations(normalized, grid, ctx);
   }
   async function renderDiscoveryPage(ctx, title, endpoint, description, emptyMessage) {
     const query = endpoint === "/videos/trending" ? { period:"7d", per_page:36 } : { per_page:36 };
