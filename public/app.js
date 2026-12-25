@@ -9,6 +9,7 @@
   let scrollSaveFrame = 0;
   let searchFocusGuardActive = false;
   let suppressSearchPopstate = false;
+  let skipSearchGuardBlur = false;
   try { history.scrollRestoration = "manual"; } catch {}
   addEventListener("scroll", () => {
     if (pendingScrollRestoreY != null || scrollSaveFrame) return;
@@ -1255,6 +1256,9 @@
     const target = new URL(url, location.href);
     if (target.origin !== location.origin) return;
     const state = { ...(history.state || {}) };
+    skipSearchGuardBlur = true;
+    const searchInput = document.querySelector("#sf input");
+    if (document.activeElement === searchInput) searchInput.blur();
     delete state.searchFocusGuard;
     searchFocusGuardActive = false;
     history.replaceState({ ...state, scrollY: window.scrollY }, "", location.href);
@@ -1281,6 +1285,12 @@
     pendingScrollRestoreY = targetY;
     route(targetY);
   });
+  document.addEventListener("pointerdown", event => {
+    const link = event.target.closest("a[href]");
+    if (link && link.origin === location.origin && document.activeElement === document.querySelector("#sf input")) {
+      skipSearchGuardBlur = true;
+    }
+  }, true);
   addEventListener("click", event => {
     const link = event.target.closest("a");
     if (link && !link.target && link.origin === location.origin && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
@@ -1295,6 +1305,7 @@
     if (suggestionController) suggestionController.abort();
     suggestionController = null;
     document.getElementById("sug")?.replaceChildren();
+    skipSearchGuardBlur = true;
     input.blur();
     go(query ? `/search?${new URLSearchParams({ query })}` : "/search");
   };
@@ -1324,6 +1335,18 @@
     if (searchFocusGuardActive) return;
     searchFocusGuardActive = true;
     history.pushState({ ...(history.state || {}), searchFocusGuard: true }, "", location.href);
+  };
+  document.querySelector("#sf input").onblur = () => {
+    if (skipSearchGuardBlur) { skipSearchGuardBlur = false; return; }
+    clearTimeout(suggestionTimer);
+    if (suggestionController) suggestionController.abort();
+    suggestionController = null;
+    document.getElementById("sug")?.replaceChildren();
+    if (searchFocusGuardActive && history.state?.searchFocusGuard) {
+      searchFocusGuardActive = false;
+      suppressSearchPopstate = true;
+      history.back();
+    }
   };
   document.querySelector("#sf input").onkeydown = event => {
     if (event.key === "Escape") {
