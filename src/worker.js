@@ -573,7 +573,7 @@ async function translateOneSceneTitle(env, item, language) {
   if (sourceLanguage === language) return title;
   // v4 intentionally bypasses the old M2M100 cache: that cache could contain
   // untranslated source text and was keyed by an unreliable source-language guess.
-  const sourceHash = await hashTitle("title-translation-v4-llama-auto\n" + language + "\n" + title);
+  const sourceHash = await hashTitle("title-translation-v5-" + TITLE_TRANSLATION_MODEL + "-auto\n" + language + "\n" + title);
   try {
     const cached = await env.DB?.prepare("SELECT translated_title FROM scene_title_translations WHERE scene_id=? AND language_code=? AND source_hash=?").bind(id,language,sourceHash).first();
     if (cached?.translated_title) return cached.translated_title;
@@ -644,7 +644,11 @@ async function handleTitleTranslations(request, env, url) {
   const failedDescriptions = [];
   for (let i=0;i<items.length;i+=3) {
     const batch = items.slice(i,i+3);
-    const results = await Promise.all(batch.map(async item => {
+    const results = [];
+    // Run inference sequentially: homepage sections can request translations
+    // at the same time, and parallel calls can trigger model throttling.
+    for (const item of batch) {
+      results.push(await (async () => {
       const id = String(item?.id || "").replace(/^pvdb-/, "");
       if (!/^\d{1,12}$/.test(id)) return null;
       const preserve = Array.isArray(item.preserve) ? item.preserve : [];
@@ -657,7 +661,8 @@ async function handleTitleTranslations(request, env, url) {
           : Promise.resolve({ value: null })
       ]);
       return { id, title, description };
-    }));
+      })());
+    }
     for (const result of results) {
       if (!result) continue;
       if (result.title?.value) translations[result.id] = result.title.value;
