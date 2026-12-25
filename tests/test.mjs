@@ -493,10 +493,15 @@ let titleTranslationCalls = 0;
 const titleAI = {
   async run(model, input) {
     titleTranslationCalls++;
-    assert.equal(model, "@cf/meta/m2m100-1.2b");
-    assert.equal(input.source_lang, "en");
-    assert.equal(input.target_lang, "de");
-    return { translated_text: input.text + " [de]" };
+    assert.equal(model, "@cf/zai-org/glm-4.7-flash");
+    assert.equal(input.temperature, 0);
+    const prompt = input.messages?.find(message => message.role === "user")?.content || "";
+    const target = prompt.match(/Target language: [^(]+\(([a-z]{2})\)/);
+    const source = prompt.match(/<SOURCE_TEXT>\n([\s\S]*?)\n<\/SOURCE_TEXT>/);
+    assert.ok(target, "the requested locale must be explicit in the translation prompt");
+    assert.ok(source, "the source text must be isolated from the prompt instructions");
+    assert.ok(prompt.includes("Detect the source language yourself"), "translation must not trust provider scene-language metadata");
+    return { choices: [{ message: { content: source[1] + " [" + target[1] + "]" } }] };
   }
 };
 const titleTranslationPayload = {
@@ -505,29 +510,61 @@ const titleTranslationPayload = {
     id: "1611928",
     title: "Sample Studio meets Sample Performer in a scene",
     description: "A source synopsis starring Sample Performer.",
-    source_language: "en",
+    source_language: "ja",
     preserve: ["Sample Studio", "Sample Performer"]
   }]
 };
-const translateRequest = () => worker.fetch(new Request("https://x.dev/api/translate-titles", {
+const translateRequest = (payload = titleTranslationPayload, env = { ...assetEnv, DB: titleDb, AI: titleAI }) => worker.fetch(new Request("https://x.dev/api/translate-titles", {
   method: "POST", headers: { origin: "https://x.dev", "content-type": "application/json" },
-  body: JSON.stringify(titleTranslationPayload)
-}), { ...assetEnv, DB: titleDb, AI: titleAI });
+  body: JSON.stringify(payload)
+}), env);
 const translatedResponse = await translateRequest();
 assert.equal(translatedResponse.status, 200);
 const translatedBody = await translatedResponse.json();
 assert.ok(translatedBody.translations["1611928"].includes("Sample Studio"));
 assert.ok(translatedBody.translations["1611928"].includes("Sample Performer"));
+assert.ok(translatedBody.translations["1611928"].endsWith("[de]"), "an English title with a misleading Japanese scene-language hint must still be translated to German");
 assert.ok(translatedBody.descriptions["1611928"].includes("Sample Performer"), "source-provided video descriptions should be translated and preserve performer names");
+assert.equal(translatedBody.model, "@cf/zai-org/glm-4.7-flash");
 assert.equal(titleTranslationCalls, 2, "title and description should each be translated once");
 const cachedTranslatedResponse = await translateRequest();
 assert.equal(cachedTranslatedResponse.status, 200);
 assert.equal(titleTranslationCalls, 2, "cached titles and descriptions must not invoke Workers AI again");
+
+const supportedTranslationLanguages = ["en","de","es","fr","pt","it","ru","nl","pl","tr","ja","zh","ar","hi","ko"];
+for (let index=0;index<supportedTranslationLanguages.length;index++) {
+  const language = supportedTranslationLanguages[index];
+  const response = await translateRequest({
+    language,
+    items: [{ id: String(1613000 + index), title: "An English catalogue title", source_language: "ja", preserve: [] }]
+  }, { ...assetEnv, DB: new FakeD1(), AI: titleAI });
+  assert.equal(response.status, 200, `title translation should accept the supported locale ${language}`);
+  const body = await response.json();
+  assert.ok(body.translations[String(1613000 + index)].endsWith("[" + language + "]"));
+}
+
+const missingAiResponse = await translateRequest(
+  titleTranslationPayload,
+  { ...assetEnv, DB: new FakeD1() }
+);
+assert.equal(missingAiResponse.status, 503, "missing Workers AI binding must produce a visible server error instead of silently returning source titles");
+assert.equal((await missingAiResponse.json()).code, "AI_BINDING_MISSING");
+
+const failedAiResponse = await translateRequest(
+  titleTranslationPayload,
+  { ...assetEnv, DB: new FakeD1(), AI: { async run() { throw new Error("simulated model outage"); } } }
+);
+assert.equal(failedAiResponse.status, 503, "a model outage must not be reported as a successful empty translation");
+const failedAiBody = await failedAiResponse.json();
+assert.equal(failedAiBody.code, "AI_MODEL_ERROR");
+assert.equal(failedAiBody.failed_titles[0].id, "1611928");
+
 const invalidTranslationLanguage = await worker.fetch(new Request("https://x.dev/api/translate-titles", {
   method: "POST", headers: { origin: "https://x.dev", "content-type": "application/json" },
   body: JSON.stringify({ language: "fa", items: titleTranslationPayload.items })
 }), { ...assetEnv, DB: titleDb, AI: titleAI });
 assert.equal(invalidTranslationLanguage.status, 400, "unsupported and Persian languages must not be accepted by title translation");
+
 
 const outboundTop = await worker.fetch(new Request("https://x.dev/api/videos/most-clicked"), { ...assetEnv, DB: outboundDb });
 assert.equal(outboundTop.status, 200);
