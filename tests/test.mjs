@@ -534,7 +534,7 @@ const titleTranslationPayload = {
     id: "1611928",
     title: "Sample Studio meets Sample Performer in a scene",
     description: "A source synopsis starring Sample Performer.",
-    source_language: "ja",
+    source_language: "de",
     preserve: ["Sample Studio", "Sample Performer"]
   }]
 };
@@ -558,7 +558,7 @@ const translatedBody = await translatedResponse.json();
 assert.ok(translatedBody.translations["1611928"].includes("Sample Studio"));
 assert.ok(translatedBody.translations["1611928"].includes("Sample Performer"));
 assert.ok(translatedBody.translations["1611928"].includes("trifft") && translatedBody.translations["1611928"].endsWith("in einer Szene"),
-  "an ASCII title with a misleading Japanese provider hint must be auto-detected and translated to German");
+  "an ASCII title with misleading provider metadata must be auto-detected and translated to German");
 assert.ok(translatedBody.descriptions["1611928"].includes("Sample Performer"), "source-provided video descriptions should be translated and preserve performer names");
 assert.equal(translatedBody.model, "@cf/meta/llama-3.1-8b-instruct");
 assert.equal(titleTranslationCalls, 2, "title and description should each be translated once");
@@ -603,10 +603,10 @@ assert.equal(failedAiBody.code, "AI_MODEL_ERROR");
 assert.equal(failedAiBody.failed_titles[0].id, "1611928");
 
 const untranslatedResponse = await translateRequest(
-  { language:"de", items:[{ id:"1614000", title:"A Beautiful Summer Morning", source_language:"en", preserve:[] }] },
+  { language:"de", items:[{ id:"1614000", title:"Une très belle journée", source_language:"en", preserve:[] }] },
   { ...assetEnv, DB:new FakeD1(), AI:{ async run(_model,input) { return { choices:[{message:{content:input.messages[1].content}}] }; } } }
 );
-assert.equal(untranslatedResponse.status,503,"an unchanged response must be rejected when the source language is known to differ from German");
+assert.equal(untranslatedResponse.status,503,"an unchanged French response must be rejected rather than cached as German");
 assert.equal((await untranslatedResponse.json()).code,"AI_UNTRANSLATED_RESPONSE");
 
 const invalidTranslationLanguage = await worker.fetch(new Request("https://x.dev/api/translate-titles", {
