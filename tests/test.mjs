@@ -508,9 +508,9 @@ const titleAI = {
     let generated = source[1];
     if (target[1] === "de") {
       generated = generated
-        .replace(/\\bmeets\\b/gi, "trifft")
-        .replace(/\\bin a scene\\b/gi, "in einer Szene")
-        .replace(/\\bA source synopsis starring\\b/gi, "Eine Beschreibung mit");
+        .replace(/\bmeets\b/gi, "trifft")
+        .replace(/\bin a scene\b/gi, "in einer Szene")
+        .replace(/\bA source synopsis starring\b/gi, "Eine Beschreibung mit");
     } else {
       generated += " [" + target[1] + "]";
     }
@@ -588,7 +588,7 @@ const untranslatedResponse = await translateRequest(
   { language:"de", items:[{ id:"1614000", title:"A Beautiful Summer Morning", preserve:[] }] },
   { ...assetEnv, DB:new FakeD1(), AI:{ async run(_model,input) {
     const prompt=input.messages?.find(message=>message.role==="user")?.content || "";
-    const source=prompt.match(/<SOURCE_TEXT>\\n([\\s\\S]*?)\\n<\\/SOURCE_TEXT>/);
+    const source=prompt.match(/<SOURCE_TEXT>\n([\s\S]*?)\n<\/SOURCE_TEXT>/);
     return { choices:[{ message:{ content:source?.[1] || "" } }] };
   } } }
 );
