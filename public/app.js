@@ -48,6 +48,24 @@
     if (LANGUAGES.includes(savedLanguage)) { currentLanguage = savedLanguage; languageWasChosen = true; }
   } catch {}
   const tr = key => TRANSLATIONS[currentLanguage]?.[key] || TRANSLATIONS.en[key] || key;
+  const DETAIL_UI_TRANSLATIONS = {
+    en:{watchOn:"Available to watch on:",visitSource:"Visit original source ↗",studio:"Studio:",performers:"Performers",tags:"Tags",attribution:trDetail("attribution"),moreFrom:"More from",moreIn:"More in",similar:trDetail("similar")},
+    de:{watchOn:"Verfügbar bei:",visitSource:"Zur Originalquelle ↗",studio:"Studio:",performers:"Darsteller",tags:"Tags",attribution:"Metadaten von Perverzija DB. Das Video wird nicht von Pornigo gehostet.",moreFrom:"Mehr von",moreIn:"Mehr aus",similar:"Ähnliche Videos"},
+    es:{watchOn:"Disponible en:",visitSource:"Ver fuente original ↗",studio:"Estudio:",performers:"Intérpretes",tags:"Etiquetas",attribution:"Metadatos proporcionados por Perverzija DB. Pornigo no aloja el vídeo.",moreFrom:"Más de",moreIn:"Más en",similar:"Vídeos similares"},
+    fr:{watchOn:"Disponible sur :",visitSource:"Voir la source originale ↗",studio:"Studio :",performers:"Interprètes",tags:"Tags",attribution:"Métadonnées fournies par Perverzija DB. La vidéo n’est pas hébergée par Pornigo.",moreFrom:"Autres vidéos de",moreIn:"Plus dans",similar:"Vidéos similaires"},
+    pt:{watchOn:"Disponível em:",visitSource:"Visitar fonte original ↗",studio:"Estúdio:",performers:"Artistas",tags:"Tags",attribution:"Metadados fornecidos pelo Perverzija DB. O vídeo não é hospedado pelo Pornigo.",moreFrom:"Mais de",moreIn:"Mais em",similar:"Vídeos semelhantes"},
+    it:{watchOn:"Disponibile su:",visitSource:"Visita la fonte originale ↗",studio:"Studio:",performers:"Interpreti",tags:"Tag",attribution:"Metadati forniti da Perverzija DB. Il video non è ospitato da Pornigo.",moreFrom:"Altro da",moreIn:"Altro in",similar:"Video simili"},
+    ru:{watchOn:"Доступно на:",visitSource:"Перейти к оригинальному источнику ↗",studio:"Студия:",performers:"Исполнители",tags:"Теги",attribution:"Метаданные предоставлены Perverzija DB. Видео не размещено на Pornigo.",moreFrom:"Ещё от",moreIn:"Ещё в",similar:"Похожие видео"},
+    nl:{watchOn:"Beschikbaar op:",visitSource:"Bezoek de originele bron ↗",studio:"Studio:",performers:"Uitvoerders",tags:"Tags",attribution:"Metadata van Perverzija DB. De video wordt niet door Pornigo gehost.",moreFrom:"Meer van",moreIn:"Meer in",similar:"Vergelijkbare video's"},
+    pl:{watchOn:"Dostępne w:",visitSource:"Przejdź do oryginalnego źródła ↗",studio:"Studio:",performers:"Wykonawcy",tags:"Tagi",attribution:"Metadane dostarczone przez Perverzija DB. Film nie jest hostowany przez Pornigo.",moreFrom:"Więcej od",moreIn:"Więcej w",similar:"Podobne filmy"},
+    tr:{watchOn:"Şu kaynakta mevcut:",visitSource:"Orijinal kaynağı ziyaret et ↗",studio:"Stüdyo:",performers:"Oyuncular",tags:"Etiketler",attribution:"Meta veriler Perverzija DB tarafından sağlanır. Video Pornigo'da barındırılmaz.",moreFrom:"Devamı",moreIn:"Şurada daha fazla",similar:"Benzer videolar"},
+    ja:{watchOn:"視聴できるサイト：",visitSource:"元のサイトへ ↗",studio:"スタジオ：",performers:"出演者",tags:"タグ",attribution:"メタデータ提供：Perverzija DB。動画はPornigoでホストされていません。",moreFrom:"さらに見る：",moreIn:"このカテゴリの動画",similar:"関連動画"},
+    zh:{watchOn:"可在以下网站观看：",visitSource:"访问原始来源 ↗",studio:"片商：",performers:"演员",tags:"标签",attribution:"元数据由 Perverzija DB 提供。视频并未托管在 Pornigo。",moreFrom:"更多来自",moreIn:"更多分类内容",similar:"相似视频"},
+    ar:{watchOn:"متاح للمشاهدة على:",visitSource:"زيارة المصدر الأصلي ↗",studio:"الاستوديو:",performers:"المؤدون",tags:"الوسوم",attribution:"البيانات الوصفية مقدمة من Perverzija DB. الفيديو غير مستضاف على Pornigo.",moreFrom:"المزيد من",moreIn:"المزيد في",similar:"فيديوهات مشابهة"},
+    hi:{watchOn:"यहाँ देखने के लिए उपलब्ध:",visitSource:"मूल स्रोत पर जाएँ ↗",studio:"स्टूडियो:",performers:"कलाकार",tags:"टैग",attribution:"मेटाडेटा Perverzija DB द्वारा प्रदान किया गया है। वीडियो Pornigo पर होस्ट नहीं है।",moreFrom:"और देखें",moreIn:"इस श्रेणी में और",similar:"मिलते-जुलते वीडियो"},
+    ko:{watchOn:"다음 사이트에서 시청 가능:",visitSource:"원본 사이트 방문 ↗",studio:"스튜디오:",performers:"출연자",tags:"태그",attribution:"메타데이터 제공: Perverzija DB. 동영상은 Pornigo에서 호스팅되지 않습니다.",moreFrom:"더 보기:",moreIn:"이 분류 더 보기",similar:"비슷한 동영상"}
+  };
+  const trDetail = key => DETAIL_UI_TRANSLATIONS[currentLanguage]?.[key] || DETAIL_UI_TRANSLATIONS.en[key] || key;
   const EXTRA_TRANSLATIONS = {
     en: { retry:"Retry", trendingFallback:"Trending is being prepared. Here are the latest additions instead.", interests:"Based on your interests" },
     de: { retry:"Erneut versuchen", trendingFallback:"Trends werden vorbereitet. Hier sind stattdessen die neuesten Einträge.", interests:"Basierend auf deinen Interessen" },
@@ -753,12 +771,12 @@
       saveVideoButton(scene, "detail-save"),
       popularityElement(scene, true),
       h("div", { class: "detail-source" },
-        h("span", {}, "Available to watch on: ", sourceLabel, scene.published_at ? ` · ${scene.published_at}` : ""),
-        source ? h("a", { class: "source-website-link", href: source, rel: "nofollow noopener", onClick: event => { event.preventDefault(); showPreRoll(source, scene); } }, "Visit original source ↗") : null
+        h("span", {}, trDetail("watchOn")+" ", sourceLabel, scene.published_at ? ` · ${scene.published_at}` : ""),
+        source ? h("a", { class: "source-website-link", href: source, rel: "nofollow noopener", onClick: event => { event.preventDefault(); showPreRoll(source, scene); } }, trDetail("visitSource")) : null
       ),
       adSlot("detail_sidebar", ctx),
-      studio ? h("p", {}, h("b", {}, "Studio: "), studio) : null,
-      performerLinks.length ? h("div", { class: "detail-block" }, h("b", {}, "Performers"), h("div", { class: "chips" }, performerLinks)) : null,
+      studio ? h("p", {}, h("b", {}, trDetail("studio")+" "), studio) : null,
+      performerLinks.length ? h("div", { class: "detail-block" }, h("b", {}, trDetail("performers")), h("div", { class: "chips" }, performerLinks)) : null,
       tagLinks.length ? (() => {
         const tagList = h("div", { class: "chips detail-tag-list" }, tagLinks);
         const expand = h("button", { type: "button", class: "tag-expand", hidden: true }, tagExpandLabel(false));
@@ -767,7 +785,7 @@
           expand.textContent = tagExpandLabel(expanded);
         });
         requestAnimationFrame(() => { expand.hidden = tagList.scrollHeight <= tagList.clientHeight + 2; });
-        return h("div", { class: "detail-block" }, h("b", {}, "Tags"), tagList, expand);
+        return h("div", { class: "detail-block" }, h("b", {}, trDetail("tags")), tagList, expand);
       })() : null,
       h("p", { class: "detail-attribution" }, "Metadata provided by Perverzija DB. The video is not hosted by Pornigo.")
     );
@@ -776,14 +794,14 @@
     ctx.view.append(adSlot("detail_related", ctx));
     const relatedSeen = new Set([String(scene.id)]);
     if (performers[0]?.slug) {
-      ctx.view.append(relatedSection(ctx, "More from " + performers[0].name, { performers: performers[0].slug }, scene.id, relatedSeen, "/performer/" + performers[0].slug));
+      ctx.view.append(relatedSection(ctx, trDetail("moreFrom") + " " + performers[0].name, { performers: performers[0].slug }, scene.id, relatedSeen, "/performer/" + performers[0].slug));
     } else if (scene.studio?.slug) {
-      ctx.view.append(relatedSection(ctx, "More from " + scene.studio.name, { studios: scene.studio.slug }, scene.id, relatedSeen, "/studio/" + scene.studio.slug));
+      ctx.view.append(relatedSection(ctx, trDetail("moreFrom") + " " + scene.studio.name, { studios: scene.studio.slug }, scene.id, relatedSeen, "/studio/" + scene.studio.slug));
     }
     const categorySlug = String(query.from_category || "");
     if (/^[a-z0-9-]{1,100}$/i.test(categorySlug)) {
       const categoryName = categorySlug.split("-").map(part => part.charAt(0).toUpperCase() + part.slice(1)).join(" ");
-      ctx.view.append(relatedSection(ctx, "More in " + categoryName, {}, scene.id, relatedSeen, "/category/" + categorySlug, "/catalogue/categories/" + categorySlug + "/videos"));
+      ctx.view.append(relatedSection(ctx, trDetail("moreIn") + " " + categoryName, {}, scene.id, relatedSeen, "/category/" + categorySlug, "/catalogue/categories/" + categorySlug + "/videos"));
     } else {
       const primaryTag = tagSlugs[0];
       if (primaryTag) ctx.view.append(relatedSection(ctx, "Similar videos", {}, scene.id, relatedSeen, "/tag/" + primaryTag, "/catalogue/tags/" + primaryTag + "/videos"));
