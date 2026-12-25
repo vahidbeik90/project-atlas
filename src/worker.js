@@ -722,7 +722,7 @@ async function publicApi(request, env, url) {
     const matches = values => (Array.isArray(values) ? values : []).filter(item => {
       const name = String(item?.name || "").toLocaleLowerCase();
       const slug = String(item?.slug || "").toLocaleLowerCase().replace(/-/g, " ");
-      const tokens = (name + " " + slug).split(/[^\\p{L}\\p{N}]+/u).filter(Boolean);
+      const tokens = (name + " " + slug).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
       return name.startsWith(needle) || slug.startsWith(needle) || name.includes(" " + needle)
         || tokens.some(token => token.startsWith(needle));
     }).slice(0, 6);
