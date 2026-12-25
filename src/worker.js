@@ -3,7 +3,7 @@ import { AD_PLACEMENTS, listPublicAds, listAdminAds, saveAdCreative, recordAdEve
 import { listScenes as listPerverzijaScenes, listTaxonomy as listPerverzijaTaxonomy, getPerformer as getPerverzijaPerformer, getScene as getPerverzijaScene, listTagScenes as listPerverzijaTagScenes } from "./perverzija.js";
 
 const CSP = `default-src 'self'; img-src 'self' data: https:; media-src 'self' https:; frame-src 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`;
-const PAGE = /^\/(?:$|(?:search|new|categories|tags|performers|studios|stores|terms|privacy|removal|advertise|impressum)$|(?:category|tag|performer|studio)\/[a-z0-9-]+|video\/\d{1,12}-[a-z0-9-]+)$/;
+const PAGE = /^\/(?:$|(?:search|new|trending|most-clicked|saved|categories|tags|performers|studios|stores|terms|privacy|removal|advertise|impressum)$|(?:category|tag|performer|studio)\/[a-z0-9-]+|video\/\d{1,12}-[a-z0-9-]+)$/;
 const ADMIN_COOKIE = "__Host-pornigo-admin";
 const ADMIN_TTL_SECONDS = 8 * 60 * 60;
 const esc = value => String(value).replace(/[&<>"']/g, char => `&#${char.charCodeAt(0)};`);
@@ -263,6 +263,14 @@ async function adminApi(request, env, url, ctx) {
       return jsonResponse({ updated: true });
     } catch { return jsonResponse({ error: "Feedback could not be updated." }, 503); }
   }
+  if (request.method === "GET" && path === "/api/admin/video-analytics") {
+    try {
+      const days = url.searchParams.get("days") || "30";
+      return jsonResponse(await videoOutboundAnalytics(env.DB, days));
+    } catch {
+      return jsonResponse({ error: "Outbound click tables are not installed yet. Apply migration 0004_outbound_clicks.sql to this D1 database." }, 503);
+    }
+  }
   if (request.method === "GET" && path === "/api/admin/status") return jsonResponse(await catalogueStats(env.DB));
   if (request.method === "GET" && path === "/api/admin/logs") {
     const limit = Math.min(50, Math.max(1, Number(url.searchParams.get("limit") || 20)));
@@ -286,6 +294,9 @@ async function page(url, env, origin) {
   if (arg) title = `${arg.replace(/-/g, " ")} | Pornigo`;
   else if (kind) title = `${kind[0].toUpperCase() + kind.slice(1)} | Pornigo`;
   if (kind === "new") title = "New Videos | Pornigo";
+  if (kind === "trending") title = "Trending Videos | Pornigo";
+  if (kind === "most-clicked") title = "Most Clicked Videos | Pornigo";
+  if (kind === "saved") title = "Saved Videos | Pornigo";
 
   const pageNumber = Number(url.searchParams.get("page"));
   if (Number.isSafeInteger(pageNumber) && pageNumber > 1) canonicalPath += `?page=${pageNumber}`;
@@ -297,7 +308,7 @@ async function page(url, env, origin) {
     impressum: ["Impressum | Pornigo", "Provider identification and legal contact information for Pornigo."]
   };
   if (pageMeta[kind]) { title = pageMeta[kind][0]; description = pageMeta[kind][1]; }
-  const noIndex = status !== 200 || ["search", "removal", "privacy", "terms", "impressum"].includes(kind);
+  const noIndex = status !== 200 || ["search", "saved", "removal", "privacy", "terms", "impressum"].includes(kind);
   const head = `<title>${esc(title)}</title><meta name="description" content="${esc(description)}"><link rel="canonical" href="${esc(origin + canonicalPath)}"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(description)}"><meta property="og:url" content="${esc(origin + canonicalPath)}">${image ? `<meta property="og:image" content="${esc(image)}">` : ""}`;
   const htmlResponse = await asset(env, origin, "/");
   const html = await htmlResponse.text();
@@ -329,9 +340,399 @@ async function sitemap(url) {
   const body = paths.map(path => `<url><loc>${esc(url.origin + path)}</loc></url>`).join("");
   return xmlResponse(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${body}</urlset>`);
 }
+
+function cleanOutboundText(value, maxLength = 500) {
+  return typeof value === "string"
+    ? value.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, maxLength)
+    : "";
+}
+function safeOutboundSource(value) {
+  try {
+    const url = new URL(String(value || ""));
+    const host = url.hostname.toLowerCase();
+    const allowed = host === "tube.perverzija.com" || host.endsWith(".perverzija.com")
+      || host === "faphouse.com" || host.endsWith(".faphouse.com");
+    return url.protocol === "https:" && allowed && !url.username && !url.password && !url.port
+      ? { url: url.href, host } : null;
+  } catch { return null; }
+}
+function safeOutboundThumbnail(value) {
+  try {
+    const url = new URL(String(value || ""));
+    const host = url.hostname.toLowerCase();
+    const allowed = host === "perverzija.com" || host.endsWith(".perverzija.com")
+      || host === "kickass.com" || host.endsWith(".kickass.com");
+    return url.protocol === "https:" && allowed && !url.username && !url.password && !url.port ? url.href : null;
+  } catch { return null; }
+}
+function cleanSourceViews(value) {
+  if (value === null || value === undefined || value === "") return null;
+  const number = Number(value);
+  return Number.isSafeInteger(number) && number >= 0 && number <= 1000000000000 ? number : null;
+}
+function sceneNumericId(value) {
+  const id = String(value || "").replace(/^pvdb-/, "");
+  return /^\d{1,12}$/.test(id) ? id : null;
+}
+async function recordOutboundClick(db, body, countryCode = "XX") {
+  if (!db) throw new Error("D1 database binding DB is not configured");
+  const videoId = sceneNumericId(body.video_id);
+  const source = safeOutboundSource(body.source_url);
+  if (!videoId || !source) throw new Error("Invalid video or source link.");
+  const title = cleanOutboundText(body.title, 500);
+  const thumbnail = safeOutboundThumbnail(body.thumbnail_url);
+  const duration = cleanOutboundText(body.duration, 20);
+  const sourceSite = cleanOutboundText(body.source_site, 100);
+  const sourceViews = cleanSourceViews(body.source_views);
+  const country = /^[A-Z]{2}$/.test(String(countryCode || "").toUpperCase())
+    ? String(countryCode).toUpperCase() : "XX";
+  const now = new Date().toISOString();
+  await db.batch([
+    db.prepare(`INSERT INTO video_outbound_stats
+      (video_id,title,thumbnail_url,duration,source_site,source_host,source_views,clicks_total,created_at,updated_at,last_clicked_at)
+      VALUES (?,?,?,?,?,?,?,1,?,?,?)
+      ON CONFLICT(video_id) DO UPDATE SET
+        title=CASE WHEN excluded.title<>'' THEN excluded.title ELSE video_outbound_stats.title END,
+        thumbnail_url=COALESCE(excluded.thumbnail_url,video_outbound_stats.thumbnail_url),
+        duration=CASE WHEN excluded.duration<>'' THEN excluded.duration ELSE video_outbound_stats.duration END,
+        source_site=CASE WHEN excluded.source_site<>'' THEN excluded.source_site ELSE video_outbound_stats.source_site END,
+        source_host=excluded.source_host,
+        source_views=COALESCE(excluded.source_views,video_outbound_stats.source_views),
+        clicks_total=video_outbound_stats.clicks_total+1,
+        updated_at=excluded.updated_at,last_clicked_at=excluded.last_clicked_at`)
+      .bind(videoId,title,thumbnail,duration,sourceSite,source.host,sourceViews,now,now,now),
+    db.prepare(`INSERT INTO video_outbound_click_events (video_id,source_host,country_code,created_at)
+      VALUES (?,?,?,?)`).bind(videoId,source.host,country,now)
+  ]);
+  return { recorded: true };
+}
+async function attachOutboundCounts(result, db) {
+  if (!result || result.status !== 200 || !result.body || !db) return result;
+  const rows = Array.isArray(result.body.results) ? result.body.results
+    : result.body.id ? [result.body] : [];
+  if (!rows.length) return result;
+  const ids = [...new Set(rows.map(item => sceneNumericId(item.id)).filter(Boolean))].slice(0, 100);
+  if (!ids.length) return result;
+  try {
+    const placeholders = ids.map(() => "?").join(",");
+    const resultRows = await db.prepare(
+      `SELECT video_id,clicks_total,source_views FROM video_outbound_stats WHERE video_id IN (${placeholders})`
+    ).bind(...ids).all();
+    const counts = new Map((resultRows.results || []).map(item => [String(item.video_id), { clicks: Number(item.clicks_total || 0), sourceViews: cleanSourceViews(item.source_views) }]));
+    const attach = item => {
+      const stored = counts.get(sceneNumericId(item.id));
+      return { ...item, outbound_clicks: stored?.clicks || 0, source_views: item.views ?? stored?.sourceViews ?? null };
+    };
+    return {
+      ...result,
+      body: Array.isArray(result.body.results)
+        ? { ...result.body, results: result.body.results.map(attach) }
+        : attach(result.body)
+    };
+  } catch {
+    // Public discovery remains available while the preview database is awaiting migration 0004.
+    return result;
+  }
+}
+async function getMostClickedVideos(db, limit = 24) {
+  const size = Math.min(100, Math.max(1, Number(limit) || 24));
+  const result = await db.prepare(`SELECT video_id,title,thumbnail_url AS thumbnail,duration,source_site,
+      source_views,clicks_total AS outbound_clicks,last_clicked_at
+    FROM video_outbound_stats WHERE clicks_total>0
+    ORDER BY clicks_total DESC,last_clicked_at DESC LIMIT ?`).bind(size).all();
+  return (result.results || []).map(item => ({ ...item, id: "pvdb-" + item.video_id, source_link_type: "watch" }));
+}
+async function getTrendingVideos(db, limit = 24) {
+  const size = Math.min(100, Math.max(1, Number(limit) || 24));
+  const cutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  let popular = [];
+  if (db) {
+    const rows = await db.prepare(`SELECT s.video_id,s.title,s.thumbnail_url AS thumbnail,s.duration,s.source_site,
+        s.source_views,COUNT(e.id) AS outbound_clicks,MAX(e.created_at) AS last_clicked_at
+      FROM video_outbound_click_events e JOIN video_outbound_stats s ON s.video_id=e.video_id
+      WHERE e.created_at>=? GROUP BY s.video_id
+      ORDER BY outbound_clicks DESC,last_clicked_at DESC LIMIT ?`).bind(cutoff,size).all();
+    popular = (rows.results || []).map(item => ({ ...item, id: "pvdb-" + item.video_id, source_link_type: "watch" }));
+  }
+  if (popular.length >= size) return { status: 200, body: { page: 1, per_page: size, total: popular.length, pages: 1, next_page: null, results: popular, ranking_basis: "Pornigo referrals in the last 7 days" } };
+  const freshResponse = await listPerverzijaScenes(new URLSearchParams({ sort: "newest", per_page: String(Math.min(100, size * 3)) }));
+  if (freshResponse.status !== 200) return freshResponse;
+  const seen = new Set(popular.map(item => sceneNumericId(item.id)));
+  for (const item of freshResponse.body.results || []) {
+    const id = sceneNumericId(item.id);
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    popular.push({ ...item, outbound_clicks: Number(item.outbound_clicks || 0), ranking_basis: "recently indexed" });
+    if (popular.length >= size) break;
+  }
+  return { status: 200, body: { ...freshResponse.body, per_page: size, results: popular, ranking_basis: "7-day Pornigo referrals with recent additions filling remaining slots" } };
+}
+async function videoOutboundAnalytics(db, days = 30) {
+  const periodDays = Math.min(365, Math.max(1, Number(days) || 30));
+  const cutoff = new Date(Date.now() - periodDays * 24 * 60 * 60 * 1000).toISOString();
+  const [period, allTime, daily, top] = await Promise.all([
+    db.prepare(`SELECT COUNT(*) AS clicks,COUNT(DISTINCT video_id) AS videos
+      FROM video_outbound_click_events WHERE created_at>=?`).bind(cutoff).first(),
+    db.prepare(`SELECT COALESCE(SUM(clicks_total),0) AS clicks,COUNT(*) AS videos
+      FROM video_outbound_stats WHERE clicks_total>0`).first(),
+    db.prepare(`SELECT substr(created_at,1,10) AS day,COUNT(*) AS clicks
+      FROM video_outbound_click_events WHERE created_at>=?
+      GROUP BY substr(created_at,1,10) ORDER BY day ASC`).bind(cutoff).all(),
+    db.prepare(`SELECT s.video_id,s.title,s.source_site,s.clicks_total,COUNT(e.id) AS clicks_period
+      FROM video_outbound_stats s LEFT JOIN video_outbound_click_events e
+      ON e.video_id=s.video_id AND e.created_at>=?
+      GROUP BY s.video_id ORDER BY clicks_period DESC,s.clicks_total DESC LIMIT 20`).bind(cutoff).all()
+  ]);
+  return {
+    days: periodDays,
+    summary: {
+      clicks_period: Number(period?.clicks || 0),
+      videos_period: Number(period?.videos || 0),
+      clicks_all_time: Number(allTime?.clicks || 0),
+      videos_all_time: Number(allTime?.videos || 0)
+    },
+    daily: daily.results || [],
+    top: top.results || []
+  };
+}
+
+
+const TITLE_TRANSLATION_LANGUAGES = new Set(["en","de","es","fr","pt","it","ru","nl","pl","tr","ja","zh","ar","hi","ko"]);
+const TITLE_TRANSLATION_MODEL = "@cf/zai-org/glm-4.7-flash";
+const TITLE_TRANSLATION_LANGUAGE_NAMES = {
+  en:"English",de:"German",es:"Spanish",fr:"French",pt:"Portuguese",it:"Italian",
+  ru:"Russian",nl:"Dutch",pl:"Polish",tr:"Turkish",ja:"Japanese",zh:"Chinese",
+  ar:"Arabic",hi:"Hindi",ko:"Korean"
+};
+function translationFailure(code, diagnostic = "") {
+  const error = new Error(code);
+  error.code = code;
+  error.diagnostic = String(diagnostic || "").replace(/[\\r\\n\\t]+/g, " ").slice(0, 240);
+  return error;
+}
+async function hashTitle(text) {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
+  return [...digest].map(byte => byte.toString(16).padStart(2,"0")).join("");
+}
+function detectTitleSourceLanguage(value) {
+  const text = String(value || "");
+  // Only short-circuit when the writing system or distinctive accents give
+  // strong evidence. Provider language labels are not authoritative.
+  if (/[\u0600-\u06ff]/u.test(text)) return "ar";
+  if (/[\u0900-\u097f]/u.test(text)) return "hi";
+  if (/[\u3040-\u30ff]/u.test(text)) return "ja";
+  if (/[\uac00-\ud7af]/u.test(text)) return "ko";
+  if (/[\u4e00-\u9fff]/u.test(text)) return "zh";
+  if (/[\u0400-\u052f]/u.test(text)) return "ru";
+  const lower = text.toLocaleLowerCase();
+  if (/[äöüß]/u.test(lower)) return "de";
+  if (/[ğış]/u.test(lower)) return "tr";
+  if (/[ąćęłńśźż]/u.test(lower)) return "pl";
+  if (/[ãõ]/u.test(lower)) return "pt";
+  if (/[ñ¿¡]/u.test(lower)) return "es";
+  if (/[àâçèêëîïôùûüÿœ]/u.test(lower)) return "fr";
+  // Unaccented Latin titles are ambiguous: ask the translation model to
+  // identify their source language instead of guessing English or trusting
+  // potentially incorrect provider metadata.
+  return null;
+}
+function protectTitleNames(title, names) {
+  let text = title;
+  const protectedNames = [];
+  const unique = [...new Set((Array.isArray(names) ? names : [])
+    .map(value => cleanOutboundText(value, 120)).filter(value => value.length >= 2))]
+    .sort((a,b) => b.length-a.length).slice(0,12);
+  for (const name of unique) {
+    const lowerName = name.toLocaleLowerCase();
+    let lowerText = text.toLocaleLowerCase();
+    let index = lowerText.indexOf(lowerName);
+    if (index < 0) continue;
+    const token = "ZXQPN" + protectedNames.length + "TOKEN";
+    while (index >= 0) {
+      text = text.slice(0,index) + token + text.slice(index + name.length);
+      lowerText = text.toLocaleLowerCase();
+      index = lowerText.indexOf(lowerName, index + token.length);
+    }
+    protectedNames.push({ token, name });
+  }
+  return { text, protectedNames };
+}
+function extractGeneratedText(result) {
+  const content = result?.translated_text ?? result?.choices?.[0]?.message?.content
+    ?? result?.response ?? result?.output_text ?? result?.translation ?? "";
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) return content.map(part => typeof part === "string" ? part : part?.text || "").join("");
+  return "";
+}
+async function translateOneSceneTitle(env, item, language) {
+  const id = String(item.id || "").replace(/^pvdb-/, "");
+  if (!/^\d{1,12}$/.test(id)) throw translationFailure("INVALID_SCENE_ID");
+  const title = cleanOutboundText(item.title, 1200);
+  if (!title) throw translationFailure("EMPTY_SOURCE_TEXT");
+  if (!env.AI || typeof env.AI.run !== "function") throw translationFailure("AI_BINDING_MISSING");
+  const sourceLanguage = detectTitleSourceLanguage(title);
+  if (sourceLanguage === language) return title;
+  // v4 intentionally bypasses the old M2M100 cache: that cache could contain
+  // untranslated source text and was keyed by an unreliable source-language guess.
+  const sourceHash = await hashTitle("title-translation-v5-" + TITLE_TRANSLATION_MODEL + "-auto\n" + language + "\n" + title);
+  try {
+    const cached = await env.DB?.prepare("SELECT translated_title FROM scene_title_translations WHERE scene_id=? AND language_code=? AND source_hash=?").bind(id,language,sourceHash).first();
+    if (cached?.translated_title) return cached.translated_title;
+  } catch {}
+  const protectedTitle = protectTitleNames(title, item.preserve);
+  const targetLanguage = TITLE_TRANSLATION_LANGUAGE_NAMES[language];
+  let result;
+  try {
+    // The model detects the source language from the actual text instead of
+    // assuming English or trusting incomplete metadata from a source catalogue.
+    result = await env.AI.run(TITLE_TRANSLATION_MODEL, {
+      messages: [
+        {
+          role: "system",
+          content: [
+            `Translate the supplied video title or synopsis into ${targetLanguage}.`,
+            "Automatically identify the source language from the text itself; do not assume it is English and do not rely on upstream language metadata.",
+            "Translate faithfully without summarizing, censoring, adding explanations, or changing the meaning.",
+            "Keep names, performer names, studio names, brands, numbers, and model placeholders exactly as written.",
+            "If the supplied text is already in the target language, return it unchanged.",
+            "Return only the translated text, without a label, quotation marks, markdown, or commentary."
+          ].join(" ")
+        },
+        { role: "user", content: protectedTitle.text }
+      ],
+      temperature: 0,
+      max_completion_tokens: 512,
+      chat_template_kwargs: { enable_thinking: false, clear_thinking: true }
+    });
+  } catch (error) {
+    console.error("Pornigo Workers AI title translation failed:", error?.message || error);
+    throw translationFailure("AI_MODEL_ERROR", error?.message || error);
+  }
+  let translated = cleanOutboundText(extractGeneratedText(result), 1600)
+    .replace(/^["'“”]+|["'“”]+$/g, "").trim();
+  translated = translated.replace(/^(?:translation|translated text)\s*:\s*/i, "");
+  if (!translated) throw translationFailure("AI_EMPTY_RESPONSE");
+  for (const protectedName of protectedTitle.protectedNames) {
+    const tokenPattern = new RegExp(protectedName.token, "i");
+    if (tokenPattern.test(translated)) translated = translated.replace(tokenPattern, protectedName.name);
+  }
+  if (!translated || translated.length < 2) throw translationFailure("AI_INVALID_RESPONSE");
+  const comparable = value => cleanOutboundText(value, 1600)
+    .normalize("NFKC").toLocaleLowerCase()
+    .replace(/[\p{P}\p{S}\s]/gu, "");
+  if (comparable(translated) === comparable(title) && sourceLanguage && sourceLanguage !== language) {
+    throw translationFailure("AI_UNTRANSLATED_RESPONSE");
+  }
+  try {
+    await env.DB?.prepare("INSERT OR REPLACE INTO scene_title_translations (scene_id,language_code,source_hash,translated_title,created_at) VALUES (?,?,?,?,?)").bind(id,language,sourceHash,translated,new Date().toISOString()).run();
+  } catch {}
+  return translated;
+}
+async function handleTitleTranslations(request, env, url) {
+  if (!sameOrigin(request, url)) return jsonResponse({ error: "Invalid origin", code: "INVALID_ORIGIN" }, 403);
+  let body;
+  try { body = await requestJson(request, 65536); }
+  catch { return jsonResponse({ error: "Invalid title translation request", code: "INVALID_REQUEST" }, 400); }
+  const language = String(body?.language || "").toLowerCase();
+  if (!TITLE_TRANSLATION_LANGUAGES.has(language)) return jsonResponse({ error: "Unsupported language", code: "UNSUPPORTED_LANGUAGE" }, 400);
+  const items = Array.isArray(body?.items) ? body.items.slice(0,12) : [];
+  if (items.length && (!env.AI || typeof env.AI.run !== "function")) {
+    return jsonResponse({ error: "Video title translation is not enabled for this deployment.", code: "AI_BINDING_MISSING" }, 503);
+  }
+  const translations = {};
+  const descriptions = {};
+  const failedTitles = [];
+  const failedDescriptions = [];
+  const diagnostics = {
+    stage: "worker",
+    items_received: items.length,
+    ai_binding_available: Boolean(env.AI && typeof env.AI.run === "function"),
+    model: TITLE_TRANSLATION_MODEL,
+    processed_titles: 0,
+    already_target_language: 0,
+    translated_titles: 0,
+    failed_titles: 0,
+    invalid_items: 0
+  };
+  for (let i=0;i<items.length;i+=3) {
+    const batch = items.slice(i,i+3);
+    const results = [];
+    // Run inference sequentially: homepage sections can request translations
+    // at the same time, and parallel calls can trigger model throttling.
+    for (const item of batch) {
+      results.push(await (async () => {
+      const id = String(item?.id || "").replace(/^pvdb-/, "");
+      if (!/^\d{1,12}$/.test(id)) { diagnostics.invalid_items += 1; return null; }
+      diagnostics.processed_titles += 1;
+      if (detectTitleSourceLanguage(cleanOutboundText(item.title, 1200)) === language) diagnostics.already_target_language += 1;
+      const preserve = Array.isArray(item.preserve) ? item.preserve : [];
+      const [title, description] = await Promise.all([
+        translateOneSceneTitle(env, { id, title: item.title, preserve, source_language: item.source_language }, language)
+          .then(value => ({ value }), error => ({ error: error?.code || "AI_MODEL_ERROR", diagnostic: error?.diagnostic || "" })),
+        item.description
+          ? translateOneSceneTitle(env, { id, title: item.description, preserve, source_language: item.source_language }, language)
+              .then(value => ({ value }), error => ({ error: error?.code || "AI_MODEL_ERROR" }))
+          : Promise.resolve({ value: null })
+      ]);
+      return { id, title, description };
+      })());
+    }
+    for (const result of results) {
+      if (!result) continue;
+      if (result.title?.value) translations[result.id] = result.title.value;
+      else failedTitles.push({ id: result.id, code: result.title?.error || "AI_MODEL_ERROR", diagnostic: result.title?.diagnostic || "" });
+      if (result.description?.value) descriptions[result.id] = result.description.value;
+      else if (result.description?.error) failedDescriptions.push({ id: result.id, code: result.description.error });
+    }
+  }
+  diagnostics.translated_titles = Object.keys(translations).length;
+  diagnostics.failed_titles = failedTitles.length;
+  const responseBody = {
+    language, translations, descriptions,
+    failed_titles: failedTitles,
+    failed_descriptions: failedDescriptions,
+    model: TITLE_TRANSLATION_MODEL,
+    diagnostics
+  };
+  console.info("[PORNIGO_TITLE_TRANSLATION]", {
+    ...diagnostics, language, response_status: failedTitles.length === items.length && items.length ? 503 : 200
+  });
+  if (items.length && failedTitles.length === items.length && Object.keys(translations).length === 0) {
+    return jsonResponse({
+      ...responseBody,
+      error: "The translation service could not translate these titles. Check the Workers AI binding and model availability.",
+      code: failedTitles[0]?.code || "AI_MODEL_ERROR"
+    }, 503);
+  }
+  return jsonResponse(responseBody);
+}
+
 async function publicApi(request, env, url) {
   const path = url.pathname.slice(4);
+  if (path === "/translate-titles" && request.method === "POST") return handleTitleTranslations(request, env, url);
+  if (path === "/locale" && request.method === "GET") {
+    const country = String(request.cf?.country || request.headers.get("cf-ipcountry") || "XX").toUpperCase();
+    const countryLanguage = {
+      AT:"de",DE:"de",CH:"de",LI:"de",LU:"de",FR:"fr",BE:"fr",MC:"fr",ES:"es",MX:"es",AR:"es",CO:"es",
+      PT:"pt",BR:"pt",IT:"it",RU:"ru",NL:"nl",PL:"pl",TR:"tr",JP:"ja",CN:"zh",TW:"zh",HK:"zh",
+      KR:"ko",IN:"hi",SA:"ar",AE:"ar",EG:"ar",MA:"ar"
+    };
+    return jsonResponse({ country, language: countryLanguage[country] || "en" });
+  }
   if (path === "/feedback" && request.method === "POST") return submitListingFeedback(request, env, url);
+  if (path === "/outbound-click" && request.method === "POST") {
+    if (!sameOrigin(request, url)) return jsonResponse({ error: "Invalid origin" }, 403);
+    let body;
+    try { body = await requestJson(request, 4096); }
+    catch { return jsonResponse({ error: "Invalid outbound click request" }, 400); }
+    try {
+      await recordOutboundClick(env.DB, body, request.cf?.country || request.headers.get("cf-ipcountry") || "XX");
+      return jsonResponse({ recorded: true }, 202);
+    } catch (error) {
+      const status = !env.DB ? 503 : /no such table/i.test(error.message || "") ? 503 : 400;
+      return jsonResponse({ error: status === 503 ? "Outbound click tracking is not installed yet. Apply migration 0004_outbound_clicks.sql to this D1 database." : error.message }, status);
+    }
+  }
   if (path === "/ad-events" && request.method === "POST") {
     if (!sameOrigin(request, url)) return jsonResponse({ error: "Invalid origin" }, 403);
     let body;
@@ -353,17 +754,33 @@ async function publicApi(request, env, url) {
   // Records carry their own watch URL; playback stays on that source instead of
   // embedding an unverified third-party player.
   const sceneMatch = path.match(/^\/scene\/(\d{1,12})$/);
-  if (sceneMatch) return proxyResponse(await getPerverzijaScene(sceneMatch[1]));
+  if (sceneMatch) return proxyResponse(await attachOutboundCounts(await getPerverzijaScene(sceneMatch[1]), env.DB));
   const categoryScenesMatch = path.match(/^\/catalogue\/categories\/([a-z0-9-]{1,100})\/videos$/i);
-  if (categoryScenesMatch) return proxyResponse(await listPerverzijaTagScenes(categoryScenesMatch[1], new URLSearchParams(url.searchParams), { category: true }));
+  if (categoryScenesMatch) return proxyResponse(await attachOutboundCounts(await listPerverzijaTagScenes(categoryScenesMatch[1], new URLSearchParams(url.searchParams), { category: true }), env.DB));
   const tagScenesMatch = path.match(/^\/catalogue\/tags\/([a-z0-9-]{1,100})\/videos$/i);
-  if (tagScenesMatch) return proxyResponse(await listPerverzijaTagScenes(tagScenesMatch[1], new URLSearchParams(url.searchParams)));
-  if (path === "/catalogue/videos" || path === "/search" || path === "/videos/trending" || path === "/videos/random") {
+  if (tagScenesMatch) return proxyResponse(await attachOutboundCounts(await listPerverzijaTagScenes(tagScenesMatch[1], new URLSearchParams(url.searchParams)), env.DB));
+  if (path === "/videos/most-clicked") {
+    try {
+      const results = await getMostClickedVideos(env.DB, url.searchParams.get("per_page") || 24);
+      return jsonResponse({ results, total: results.length, source: "Pornigo outbound referrals" });
+    } catch {
+      // Do not expose database setup details to visitors; the admin migration checklist handles setup.
+      return jsonResponse({ results: [], total: 0, pages: 0, source: "Pornigo outbound referrals" });
+    }
+  }
+  if (path === "/videos/trending") {
+    try {
+      const result = await getTrendingVideos(env.DB, url.searchParams.get("per_page") || 24);
+      return proxyResponse(await attachOutboundCounts(result, env.DB));
+    } catch {
+      // Graceful fallback while the referral tables are not installed or temporarily unavailable.
+      return proxyResponse(await listPerverzijaScenes(new URLSearchParams({ sort: "newest", per_page: url.searchParams.get("per_page") || "24" })));
+    }
+  }
+  if (path === "/catalogue/videos" || path === "/search") {
     const params = new URLSearchParams(url.searchParams);
-    if (path === "/videos/trending") { params.delete("period"); params.set("sort", "-added"); }
-    if (path === "/videos/random") { params.delete("count"); params.set("sort", "-duration"); }
     if (!params.has("per_page")) params.set("per_page", "24");
-    return proxyResponse(await listPerverzijaScenes(params));
+    return proxyResponse(await attachOutboundCounts(await listPerverzijaScenes(params), env.DB));
   }
   if (path === "/catalogue/taxonomy") {
     const type = url.searchParams.get("type");
@@ -375,14 +792,22 @@ async function publicApi(request, env, url) {
   if (path === "/suggest") {
     const q = url.searchParams.get("q") || "";
     if (q.length < 2 || q.length > 60) return jsonResponse({ error: "Invalid query" }, 400);
-    const params = new URLSearchParams({ q, per_page: "6" });
+    const params = new URLSearchParams({ q, per_page: "100" });
     const [performers, tags] = await Promise.all([
       listPerverzijaTaxonomy("performers", params),
       listPerverzijaTaxonomy("tags", params)
     ]);
+    const needle = q.toLocaleLowerCase().trim();
+    const matches = values => (Array.isArray(values) ? values : []).filter(item => {
+      const name = String(item?.name || "").toLocaleLowerCase();
+      const slug = String(item?.slug || "").toLocaleLowerCase().replace(/-/g, " ");
+      const tokens = (name + " " + slug).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+      return name.startsWith(needle) || slug.startsWith(needle) || name.includes(" " + needle)
+        || tokens.some(token => token.startsWith(needle));
+    }).slice(0, 6);
     return jsonResponse({
-      performers: performers.status === 200 ? performers.body.results : [],
-      categories: tags.status === 200 ? tags.body.results : [],
+      performers: performers.status === 200 ? matches(performers.body.results) : [],
+      categories: tags.status === 200 ? matches(tags.body.results) : [],
       source: "perverzija"
     });
   }
@@ -419,7 +844,8 @@ export default {
     const loginHashesCutoff = new Date(now - 24 * 60 * 60 * 1000).toISOString();
     await Promise.all([
       env.DB.prepare("DELETE FROM ad_events WHERE created_at < ?").bind(adEventsCutoff).run(),
-      env.DB.prepare("DELETE FROM admin_login_attempts WHERE window_started_at < ?").bind(loginHashesCutoff).run()
+      env.DB.prepare("DELETE FROM admin_login_attempts WHERE window_started_at < ?").bind(loginHashesCutoff).run(),
+      env.DB.prepare("DELETE FROM video_outbound_click_events WHERE created_at < ?").bind(adEventsCutoff).run()
     ]);
     // Feedback tables are introduced by migration 0003. Keep the existing
     // worker cron safe while a database environment is awaiting that migration.
