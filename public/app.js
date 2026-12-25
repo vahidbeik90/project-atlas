@@ -314,9 +314,9 @@
   async function translateSceneTitles(items, ctx) {
     const language = currentLanguage;
     const eligible = (Array.isArray(items) ? items : []).filter(item =>
-      item && item.id && item.title && /^\\d{1,12}$/.test(String(item.id).replace(/^pvdb-/, ""))
+      item && item.id && item.title && /^\d{1,12}$/.test(String(item.id).replace(/^pvdb-/, ""))
     ).slice(0, 12);
-    if (!eligible.length) return {};
+    if (!eligible.length) return { titles: {}, descriptions: {} };
     try {
       const response = await fetch("/api/translate-titles", {
         method: "POST",
@@ -343,7 +343,7 @@
       return data && data.language === language
         ? { titles: data.translations || {}, descriptions: data.descriptions || {} }
         : { titles: {}, descriptions: {} };
-    } catch { return {}; }
+    } catch { return { titles: {}, descriptions: {} }; }
   }
   async function applySceneTitleTranslations(items, container, ctx) {
     const language = currentLanguage;
@@ -1258,7 +1258,10 @@
     const state = { ...(history.state || {}) };
     skipSearchGuardBlur = true;
     const searchInput = document.querySelector("#sf input");
-    if (document.activeElement === searchInput) searchInput.blur();
+    if (document.activeElement === searchInput) {
+      skipSearchGuardBlur = true;
+      searchInput.blur();
+    }
     delete state.searchFocusGuard;
     searchFocusGuardActive = false;
     history.replaceState({ ...state, scrollY: window.scrollY }, "", location.href);
