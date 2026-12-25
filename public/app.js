@@ -7,6 +7,8 @@
   let suggestionController = null;
   let pendingScrollRestoreY = null;
   let scrollSaveFrame = 0;
+  let searchFocusGuardActive = false;
+  let suppressSearchPopstate = false;
   try { history.scrollRestoration = "manual"; } catch {}
   addEventListener("scroll", () => {
     if (pendingScrollRestoreY != null || scrollSaveFrame) return;
@@ -325,6 +327,7 @@
           items: eligible.map(item => ({
             id: String(item.id).replace(/^pvdb-/, ""),
             title: String(item.title).slice(0, 500),
+            description: String(item.description || "").slice(0, 1200),
             source_language: item.original_language || null,
             preserve: [
               ...(Array.isArray(item.performers) ? item.performers.map(person => person?.name) : []),
@@ -334,27 +337,32 @@
           }))
         })
       });
-      if (!response.ok) return {};
+      if (!response.ok) return { titles: {}, descriptions: {} };
       const data = await response.json();
-      return data && data.language === language && data.translations && typeof data.translations === "object"
-        ? data.translations : {};
+      return data && data.language === language
+        ? { titles: data.translations || {}, descriptions: data.descriptions || {} }
+        : { titles: {}, descriptions: {} };
     } catch { return {}; }
   }
   async function applySceneTitleTranslations(items, container, ctx) {
     const language = currentLanguage;
-    const translations = await translateSceneTitles(items, ctx);
+    const translatedData = await translateSceneTitles(items, ctx);
     if (!current(ctx) || currentLanguage !== language || !container?.isConnected) return;
     for (const item of items || []) {
       const id = String(item?.id || "").replace(/^pvdb-/, "");
-      const translated = translations[id];
-      if (typeof translated !== "string" || !translated.trim()) continue;
-      item.display_title = translated.trim();
+      const translated = translatedData.titles[id];
+      const translatedDescription = translatedData.descriptions[id];
+      if (typeof translated === "string" && translated.trim()) item.display_title = translated.trim();
+      if (typeof translatedDescription === "string" && translatedDescription.trim()) item.display_description = translatedDescription.trim();
       const node = [...container.querySelectorAll("[data-scene-id]")].find(element => element.getAttribute("data-scene-id") === id);
-      if (!node) continue;
-      node.textContent = item.display_title;
-      node.title = item.title || "";
-      const link = node.closest("a.card");
-      if (link) link.setAttribute("aria-label", "Open Pornigo details: " + item.display_title);
+      if (node && item.display_title) {
+        node.textContent = item.display_title;
+        node.title = item.title || "";
+        const link = node.closest("a.card");
+        if (link) link.setAttribute("aria-label", "Open Pornigo details: " + item.display_title);
+      }
+      const descriptionNode = [...container.querySelectorAll("[data-scene-description]")].find(element => element.getAttribute("data-scene-description") === id);
+      if (descriptionNode && item.display_description) descriptionNode.textContent = item.display_description;
     }
   }
 
@@ -372,6 +380,7 @@
     const destination = "/video/" + String(item.id).replace(/^pvdb-/, "") + "-" + slug(item.title) + (categoryContext ? "?from_category=" + encodeURIComponent(categoryContext) : "");
     const link = h("a", { class: "card", href: destination, "aria-label": "Open Pornigo details: " + (item.display_title || item.title || "scene") },
       media, h("b", { class: "card-title", "data-scene-id": String(item.id || "").replace(/^pvdb-/, "") }, item.display_title || item.title || "Untitled"),
+      item.description ? h("p", { class: "card-description", "data-scene-description": String(item.id || "").replace(/^pvdb-/, "") }, item.display_description || item.description) : null,
       h("div", { class: "card-meta" },
         h("span", { class: "card-source" }, item.source_site || sourceName),
         relativeDate(item.last_updated || item.published_at) ? h("time", { class: "card-date", datetime: item.last_updated || item.published_at }, relativeDate(item.last_updated || item.published_at)) : null),
@@ -672,7 +681,8 @@
     if (!current(ctx)) return;
     const detailTranslations = await translateSceneTitles([scene], ctx);
     if (!current(ctx)) return;
-    scene.display_title = detailTranslations[id] || scene.title;
+    scene.display_title = detailTranslations.titles[id] || scene.title;
+    scene.display_description = detailTranslations.descriptions[id] || scene.description || "";
     const displayTitle = scene.display_title || scene.title;
     const poster = safeMedia(scene.thumbnail);
     const source = safeSourceUrl(scene.source_url);
@@ -716,6 +726,7 @@
       ? h("a", { href: `/studio/${scene.studio.slug}` }, scene.studio.name) : null;
     const detailInfo = h("section", { class: "detail-info" },
       h("h1", {}, displayTitle || "Untitled video"),
+      scene.display_description ? h("p", { class: "detail-description" }, scene.display_description) : null,
       saveVideoButton(scene, "detail-save"),
       popularityElement(scene, true),
       h("div", { class: "detail-source" },
@@ -725,7 +736,16 @@
       adSlot("detail_sidebar", ctx),
       studio ? h("p", {}, h("b", {}, "Studio: "), studio) : null,
       performerLinks.length ? h("div", { class: "detail-block" }, h("b", {}, "Performers"), h("div", { class: "chips" }, performerLinks)) : null,
-      tagLinks.length ? h("div", { class: "detail-block" }, h("b", {}, "Tags"), h("div", { class: "chips" }, tagLinks)) : null,
+      tagLinks.length ? (() => {
+        const tagList = h("div", { class: "chips detail-tag-list" }, tagLinks);
+        const expand = h("button", { type: "button", class: "tag-expand", hidden: true }, "View more");
+        expand.addEventListener("click", () => {
+          const expanded = tagList.classList.toggle("is-expanded");
+          expand.textContent = expanded ? "View less" : "View more";
+        });
+        requestAnimationFrame(() => { expand.hidden = tagList.scrollHeight <= tagList.clientHeight + 2; });
+        return h("div", { class: "detail-block" }, h("b", {}, "Tags"), tagList, expand);
+      })() : null,
       h("p", { class: "detail-attribution" }, "Metadata provided by Perverzija DB. The video is not hosted by Pornigo.")
     );
     ctx.view.append(h("div", { class: "video-detail" }, player, detailInfo));
@@ -1234,13 +1254,30 @@
   function go(url) {
     const target = new URL(url, location.href);
     if (target.origin !== location.origin) return;
-    history.replaceState({ ...(history.state || {}), scrollY: window.scrollY }, "", location.href);
+    const state = { ...(history.state || {}) };
+    delete state.searchFocusGuard;
+    searchFocusGuardActive = false;
+    history.replaceState({ ...state, scrollY: window.scrollY }, "", location.href);
     pendingScrollRestoreY = null;
     history.pushState({ pornigoRoute: true, scrollY: 0 }, "", target.pathname + target.search + target.hash);
     route();
   }
   addEventListener("popstate", event => {
+    if (suppressSearchPopstate) { suppressSearchPopstate = false; return; }
+    if (searchFocusGuardActive) {
+      searchFocusGuardActive = false;
+      const input = document.querySelector("#sf input");
+      if (document.activeElement === input) input.blur();
+      clearTimeout(suggestionTimer);
+      if (suggestionController) suggestionController.abort();
+      suggestionController = null;
+      document.getElementById("sug")?.replaceChildren();
+      return;
+    }
     const targetY = Number.isFinite(event.state?.scrollY) ? event.state.scrollY : 0;
+    const searchInput = document.querySelector("#sf input");
+    if (searchInput && !event.state?.searchFocusGuard) searchInput.value = "";
+    document.getElementById("sug")?.replaceChildren();
     pendingScrollRestoreY = targetY;
     route(targetY);
   });
@@ -1252,7 +1289,13 @@
   });
   document.getElementById("sf").onsubmit = event => {
     event.preventDefault();
-    const query = document.querySelector("#sf input").value.trim();
+    const input = document.querySelector("#sf input");
+    const query = input.value.trim();
+    clearTimeout(suggestionTimer);
+    if (suggestionController) suggestionController.abort();
+    suggestionController = null;
+    document.getElementById("sug")?.replaceChildren();
+    input.blur();
     go(query ? `/search?${new URLSearchParams({ query })}` : "/search");
   };
 
@@ -1277,6 +1320,19 @@
   if (ageConfirmed) start(); else gate.hidden = false;
   document.getElementById("enter").onclick = () => { try { localStorage.setItem("pornigo-age", "1"); } catch {} start(); };
 
+  document.querySelector("#sf input").onfocus = () => {
+    if (searchFocusGuardActive) return;
+    searchFocusGuardActive = true;
+    history.pushState({ ...(history.state || {}), searchFocusGuard: true }, "", location.href);
+  };
+  document.querySelector("#sf input").onkeydown = event => {
+    if (event.key === "Escape") {
+      clearTimeout(suggestionTimer);
+      if (suggestionController) suggestionController.abort();
+      document.getElementById("sug")?.replaceChildren();
+      event.currentTarget.blur();
+    }
+  };
   document.querySelector("#sf input").oninput = event => {
     clearTimeout(suggestionTimer);
     if (suggestionController) suggestionController.abort();
@@ -1290,8 +1346,14 @@
         const data = await api("/suggest", { q: value }, controller.signal);
         if (controller.signal.aborted || event.target.value.trim() !== value) return;
         const kinds = { performers: "performer", categories: "category", tags: "tag" };
-        const items = Object.entries(kinds).flatMap(([key, page]) => (data[key] || data.results?.[key] || []).map(item => h("a", { href: `/${page}/${item.slug}` }, `${item.name} (${page})`)));
+        const normalize = text => String(text || "").normalize("NFKC").toLocaleLowerCase().trim();
+        const needle = normalize(value);
+        const items = Object.entries(kinds).flatMap(([key, page]) => (data[key] || data.results?.[key] || [])
+          .filter(item => normalize(item.name).includes(needle) || normalize(item.slug).includes(needle))
+          .slice(0, 6)
+          .map(item => h("a", { href: `/${page}/${item.slug}` }, `${item.name} (${page})`)));
         box.replaceChildren(...items);
+        if (!items.length) box.replaceChildren(h("p", { class: "mu suggestion-empty" }, "No matching tags or performers."));
       } catch (error) {
         if (error.name !== "AbortError") box.replaceChildren();
       }
