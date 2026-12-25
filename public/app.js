@@ -353,10 +353,19 @@
     const descriptions = {};
     const errors = [];
     const failedTitles = new Set();
+    const diagnostics = {
+      language, received_items: Array.isArray(items) ? items.length : 0,
+      eligible_items: eligible.length, batches: 0, requests_started: 0,
+      responses_received: 0, response_statuses: [], response_language: null,
+      returned_translations: 0, failed_titles: 0, applied_titles: 0,
+      skipped_reason: eligible.length ? null : "NO_ELIGIBLE_ITEMS"
+    };
     for (let offset=0;offset<eligible.length;offset+=12) {
       if (ctx?.signal?.aborted || currentLanguage !== language) break;
       const batch = eligible.slice(offset,offset+12);
+      diagnostics.batches += 1;
       try {
+        diagnostics.requests_started += 1;
         const response = await fetch("/api/translate-titles", {
           method: "POST",
           credentials: "same-origin",
@@ -377,6 +386,8 @@
             }))
           })
         });
+        diagnostics.responses_received += 1;
+        diagnostics.response_statuses.push(response.status);
         const data = await response.json().catch(() => null);
         if (!response.ok) {
           errors.push(data?.code || `HTTP_${response.status}`);
@@ -391,6 +402,7 @@
           errors.push("INVALID_TRANSLATION_RESPONSE");
           continue;
         }
+        diagnostics.response_language = data.language || null;
         Object.assign(translations, data.translations || {});
         Object.assign(descriptions, data.descriptions || {});
         for (const failure of data.failed_titles || []) {
@@ -404,7 +416,14 @@
         errors.push("NETWORK_ERROR");
       }
     }
-    return { titles: translations, descriptions, errors, failedTitles: [...failedTitles] };
+    diagnostics.returned_translations = Object.keys(translations).length;
+    diagnostics.failed_titles = failedTitles.size;
+    if (eligible.length && diagnostics.returned_translations === 0 && diagnostics.failed_titles === 0 && errors.length === 0) {
+      errors.push("NO_TRANSLATIONS_RETURNED");
+      diagnostics.skipped_reason = "SERVER_RETURNED_ZERO_TRANSLATIONS";
+    }
+    console.debug("[PORNIGO_TITLE_TRANSLATION]", { ...diagnostics, errors: [...errors] });
+    return { titles: translations, descriptions, errors, failedTitles: [...failedTitles], diagnostics };
   }
   function translateSceneTitles(items, ctx, options = {}) {
     const task = sceneTitleTranslationQueue.then(
@@ -417,7 +436,14 @@
   async function applySceneTitleTranslations(items, container, ctx) {
     const language = currentLanguage;
     const translatedData = await translateSceneTitles(items, ctx);
-    if (!current(ctx) || currentLanguage !== language || !container?.isConnected) return;
+    if (!current(ctx) || currentLanguage !== language || !container?.isConnected) {
+      console.warn("[PORNIGO_TITLE_TRANSLATION] apply stage skipped", {
+        language, route_is_current: current(ctx), language_is_current: currentLanguage === language,
+        container_connected: Boolean(container?.isConnected)
+      });
+      return;
+    }
+    let appliedTitles = 0;
     for (const item of items || []) {
       const id = String(item?.id || "").replace(/^pvdb-/, "");
       const translated = translatedData.titles[id];
@@ -427,6 +453,7 @@
       const node = [...container.querySelectorAll("[data-scene-id]")].find(element => element.getAttribute("data-scene-id") === id);
       if (node && item.display_title) {
         node.textContent = item.display_title;
+        appliedTitles += 1;
         node.title = item.title || "";
         const link = node.closest("a.card");
         if (link) link.setAttribute("aria-label", "Open Pornigo details: " + item.display_title);
@@ -434,6 +461,11 @@
       const descriptionNode = [...container.querySelectorAll("[data-scene-description]")].find(element => element.getAttribute("data-scene-description") === id);
       if (descriptionNode && item.display_description) descriptionNode.textContent = item.display_description;
     }
+    translatedData.diagnostics.applied_titles = appliedTitles;
+    if (translatedData.diagnostics.returned_translations > 0 && appliedTitles === 0) {
+      translatedData.errors.push("TRANSLATIONS_NOT_APPLIED_TO_CARDS");
+    }
+    console.debug("[PORNIGO_TITLE_TRANSLATION] apply stage", translatedData.diagnostics);
     const showFailure = translatedData.errors.length > 0 || translatedData.failedTitles.length > 0;
     const existingStatus = container.querySelector(".translation-status");
     if (showFailure && !existingStatus) {
