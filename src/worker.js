@@ -593,7 +593,7 @@ async function translateOneSceneTitle(env, item, language) {
 async function handleTitleTranslations(request, env, url) {
   if (!sameOrigin(request, url)) return jsonResponse({ error: "Invalid origin" }, 403);
   let body;
-  try { body = await requestJson(request, 18000); }
+  try { body = await requestJson(request, 65536); }
   catch { return jsonResponse({ error: "Invalid title translation request" }, 400); }
   const language = String(body?.language || "").toLowerCase();
   if (!TITLE_TRANSLATION_LANGUAGES.has(language)) return jsonResponse({ error: "Unsupported language" }, 400);
