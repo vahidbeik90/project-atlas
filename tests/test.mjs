@@ -499,8 +499,10 @@ const titleLanguageNames = {
 const titleAI = {
   async run(model, input) {
     titleTranslationCalls++;
-    assert.equal(model, "@cf/meta/llama-3.1-8b-instruct");
+    assert.equal(model, "@cf/zai-org/glm-4.7-flash");
     assert.ok(Array.isArray(input.messages) && input.messages.length === 2, "translation must use chat messages");
+    assert.deepEqual(input.chat_template_kwargs, { enable_thinking:false, clear_thinking:true });
+    assert.equal(input.max_completion_tokens, 512);
     const instructions = input.messages[0].content;
     const sourceText = input.messages[1].content;
     assert.match(instructions, /automatically identify the source language/i);
@@ -564,7 +566,7 @@ assert.ok(translatedBody.translations["1611928"].includes("Sample Performer"));
 assert.ok(translatedBody.translations["1611928"].includes("trifft") && translatedBody.translations["1611928"].endsWith("in einer Szene"),
   "an ASCII title with misleading provider metadata must be auto-detected and translated to German");
 assert.ok(translatedBody.descriptions["1611928"].includes("Sample Performer"), "source-provided video descriptions should be translated and preserve performer names");
-assert.equal(translatedBody.model, "@cf/meta/llama-3.1-8b-instruct");
+assert.equal(translatedBody.model, "@cf/zai-org/glm-4.7-flash");
 assert.equal(titleTranslationCalls, 2, "title and description should each be translated once");
 const cachedTranslatedResponse = await translateRequest();
 assert.equal(cachedTranslatedResponse.status, 200);
