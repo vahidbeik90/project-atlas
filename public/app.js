@@ -49,7 +49,7 @@
   } catch {}
   const tr = key => TRANSLATIONS[currentLanguage]?.[key] || TRANSLATIONS.en[key] || key;
   const DETAIL_UI_TRANSLATIONS = {
-    en:{watchOn:"Available to watch on:",visitSource:"Visit original source ↗",studio:"Studio:",performers:"Performers",tags:"Tags",attribution:trDetail("attribution"),moreFrom:"More from",moreIn:"More in",similar:trDetail("similar")},
+    en:{watchOn:"Available to watch on:",visitSource:"Visit original source ↗",studio:"Studio:",performers:"Performers",tags:"Tags",attribution:"Metadata provided by Perverzija DB. The video is not hosted by Pornigo.",moreFrom:"More from",moreIn:"More in",similar:trDetail("similar")},
     de:{watchOn:"Verfügbar bei:",visitSource:"Zur Originalquelle ↗",studio:"Studio:",performers:"Darsteller",tags:"Tags",attribution:"Metadaten von Perverzija DB. Das Video wird nicht von Pornigo gehostet.",moreFrom:"Mehr von",moreIn:"Mehr aus",similar:"Ähnliche Videos"},
     es:{watchOn:"Disponible en:",visitSource:"Ver fuente original ↗",studio:"Estudio:",performers:"Intérpretes",tags:"Etiquetas",attribution:"Metadatos proporcionados por Perverzija DB. Pornigo no aloja el vídeo.",moreFrom:"Más de",moreIn:"Más en",similar:"Vídeos similares"},
     fr:{watchOn:"Disponible sur :",visitSource:"Voir la source originale ↗",studio:"Studio :",performers:"Interprètes",tags:"Tags",attribution:"Métadonnées fournies par Perverzija DB. La vidéo n’est pas hébergée par Pornigo.",moreFrom:"Autres vidéos de",moreIn:"Plus dans",similar:"Vidéos similaires"},
@@ -787,7 +787,7 @@
         requestAnimationFrame(() => { expand.hidden = tagList.scrollHeight <= tagList.clientHeight + 2; });
         return h("div", { class: "detail-block" }, h("b", {}, trDetail("tags")), tagList, expand);
       })() : null,
-      h("p", { class: "detail-attribution" }, "Metadata provided by Perverzija DB. The video is not hosted by Pornigo.")
+      h("p", { class: "detail-attribution" }, trDetail("attribution"))
     );
     ctx.view.append(h("div", { class: "video-detail" }, player, detailInfo));
     ctx.view.append(videoFeedbackPanel(id));
@@ -804,7 +804,7 @@
       ctx.view.append(relatedSection(ctx, trDetail("moreIn") + " " + categoryName, {}, scene.id, relatedSeen, "/category/" + categorySlug, "/catalogue/categories/" + categorySlug + "/videos"));
     } else {
       const primaryTag = tagSlugs[0];
-      if (primaryTag) ctx.view.append(relatedSection(ctx, "Similar videos", {}, scene.id, relatedSeen, "/tag/" + primaryTag, "/catalogue/tags/" + primaryTag + "/videos"));
+      if (primaryTag) ctx.view.append(relatedSection(ctx, trDetail("similar"), {}, scene.id, relatedSeen, "/tag/" + primaryTag, "/catalogue/tags/" + primaryTag + "/videos"));
     }
     ctx.restoreScroll?.();
     try {
