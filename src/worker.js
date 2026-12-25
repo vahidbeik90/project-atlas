@@ -593,31 +593,39 @@ async function translateOneSceneTitle(env, item, language) {
 async function handleTitleTranslations(request, env, url) {
   if (!sameOrigin(request, url)) return jsonResponse({ error: "Invalid origin" }, 403);
   let body;
-  try { body = await requestJson(request, 12000); }
+  try { body = await requestJson(request, 18000); }
   catch { return jsonResponse({ error: "Invalid title translation request" }, 400); }
   const language = String(body?.language || "").toLowerCase();
   if (!TITLE_TRANSLATION_LANGUAGES.has(language)) return jsonResponse({ error: "Unsupported language" }, 400);
   const items = Array.isArray(body?.items) ? body.items.slice(0,12) : [];
   const translations = {};
+  const descriptions = {};
   for (let i=0;i<items.length;i+=3) {
     const batch = items.slice(i,i+3);
     const results = await Promise.all(batch.map(async item => {
       const id = String(item?.id || "").replace(/^pvdb-/, "");
       if (!/^\d{1,12}$/.test(id)) return null;
-      const title = await translateOneSceneTitle(env, {
-        id,
-        title: item.title,
-        source_language: item.source_language,
-        preserve: item.preserve
-      }, language);
-      return title ? [id,title] : null;
+      const preserve = Array.isArray(item.preserve) ? item.preserve : [];
+      const [title, description] = await Promise.all([
+        translateOneSceneTitle(env, {
+          id, title: item.title, source_language: item.source_language, preserve
+        }, language),
+        item.description ? translateOneSceneTitle(env, {
+          id, title: item.description, source_language: item.source_language, preserve
+        }, language) : Promise.resolve(null)
+      ]);
+      return { id, title, description };
     }));
-    for (const result of results) if (result) translations[result[0]] = result[1];
+    for (const result of results) {
+      if (!result) continue;
+      if (result.title) translations[result.id] = result.title;
+      if (result.description) descriptions[result.id] = result.description;
+    }
   }
   if (items.length && Object.keys(translations).length === 0 && !env.AI) {
     return jsonResponse({ error: "Title translation is not enabled for this preview yet." }, 503);
   }
-  return jsonResponse({ language, translations });
+  return jsonResponse({ language, translations, descriptions });
 }
 
 async function publicApi(request, env, url) {
