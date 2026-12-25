@@ -500,24 +500,40 @@ async function videoOutboundAnalytics(db, days = 30) {
 const TITLE_TRANSLATION_LANGUAGES = new Set(["en","de","es","fr","pt","it","ru","nl","pl","tr","ja","zh","ar","hi","ko"]);
 function detectTitleSourceLanguage(title, hint) {
   const cleanHint = String(hint || "").toLowerCase().split("-")[0];
-  if (TITLE_TRANSLATION_LANGUAGES.has(cleanHint)) return cleanHint;
-  const text = String(title || "");
+  const text = String(title || "").trim();
   if (/[ぁ-ゟ゠-ヿ]/u.test(text)) return "ja";
   if (/[\u4e00-\u9fff]/u.test(text)) return "zh";
   if (/[\u0600-\u06ff]/u.test(text)) return "ar";
   if (/[\u0900-\u097f]/u.test(text)) return "hi";
   if (/[\uac00-\ud7af]/u.test(text)) return "ko";
   if (/[\u0400-\u04ff]/u.test(text)) return "ru";
-  const lower = text.toLowerCase();
-  const includesAny = words => words.some(word => lower.includes(word));
-  if (/[ğışİı]/u.test(text) || includesAny([" ve "," için "," değil "," çok "])) return "tr";
-  if (/[äöüß]/u.test(text) || includesAny([" der "," die "," das "," und "," mit "," für "," nicht "])) return "de";
-  if (/[ãõ]/u.test(text) || includesAny([" não "," uma "," você "," para "," com "," muito "])) return "pt";
-  if (/[ñ¿¡]/u.test(text) || includesAny([" el "," la "," los "," las "," una "," que "," para "," con "])) return "es";
-  if (/[àâçéèêëîïôùûüÿœ]/iu.test(text) || includesAny([" le "," les "," des "," une "," avec "," pour "," pas "])) return "fr";
-  if (/[àèìòù]/iu.test(text) || includesAny([" il "," lo "," gli "," una "," che "," con "," per "])) return "it";
-  if (includesAny([" het "," een "," van "," voor "," met "," niet "])) return "nl";
-  if (/[ąćęłńóśźż]/iu.test(text) || includesAny([" i "," oraz "," jest "," nie "," dla "])) return "pl";
+
+  // Provider language metadata can describe the scene rather than the title.
+  // Detect the actual title language first; use metadata only when text evidence is weak.
+  const tokens = text.toLocaleLowerCase().match(/[\p{L}]+/gu) || [];
+  const vocab = {
+    en: ["the","and","with","for","from","her","his","she","he","gets","then","after","before","while","when","who","what","how","this","that","their","your","my","loves","takes","makes","wants","girl","boy","couple","amateur","real"],
+    de: ["der","die","das","und","mit","für","nicht","ist","ein","eine","einen","den","dem","auf","aus","bei","nach","dann","erst","waschen","sie","sein","seine","ihre","wird","wie"],
+    es: ["el","la","los","las","una","uno","que","para","con","por","del","sus","ella","después"],
+    fr: ["le","la","les","des","une","un","et","avec","pour","dans","sur","elle","son","sa","après"],
+    pt: ["o","a","os","as","uma","um","que","para","com","por","ela","ele","depois"],
+    it: ["il","lo","la","gli","le","una","un","che","con","per","dopo","sua","suo"],
+    nl: ["het","een","van","voor","met","niet","zijn","haar","deze","daarna"],
+    pl: ["i","oraz","jest","nie","dla","się","jego","jej","potem"],
+    tr: ["ve","için","değil","çok","bir","ile","sonra","kadın","erkek"]
+  };
+  const scores = Object.fromEntries(Object.entries(vocab).map(([lang, words]) =>
+    [lang, tokens.filter(token => words.includes(token)).length]
+  ));
+  if (/[äöüß]/u.test(text)) scores.de += 2;
+  if (/[ğışİı]/u.test(text)) scores.tr += 2;
+  if (/[ãõ]/u.test(text)) scores.pt += 2;
+  if (/[ñ¿¡]/u.test(text)) scores.es += 2;
+  if (/[àâçéèêëîïôùûüÿœ]/iu.test(text)) scores.fr += 1;
+  if (/[ąćęłńóśźż]/iu.test(text)) scores.pl += 2;
+  const ranked = Object.entries(scores).sort((a,b) => b[1]-a[1]);
+  if (ranked[0][1] > 0 && ranked[0][1] > ranked[1][1]) return ranked[0][0];
+  if (TITLE_TRANSLATION_LANGUAGES.has(cleanHint)) return cleanHint;
   return "en";
 }
 async function hashTitle(text) {
