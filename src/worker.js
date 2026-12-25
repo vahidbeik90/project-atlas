@@ -572,7 +572,11 @@ ${protectedTitle.text}
         { role: "user", content: prompt }
       ],
       temperature: 0,
-      max_completion_tokens: Math.min(600, Math.max(120, Math.ceil(title.length * 1.4)))
+      // GLM-4.7-Flash enables reasoning by default. On short catalogue-title
+      // budgets that can consume the completion before a translated answer is emitted.
+      // Disable thinking so the response budget is used for the translation itself.
+      chat_template_kwargs: { enable_thinking: false, clear_thinking: true },
+      max_completion_tokens: Math.min(800, Math.max(256, Math.ceil(title.length * 2.2)))
     });
   } catch (error) {
     console.error("Pornigo Workers AI title translation failed:", error?.message || error);
