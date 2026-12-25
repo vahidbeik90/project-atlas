@@ -74,6 +74,28 @@
     ar:["عرض المزيد","عرض أقل"],hi:["और देखें","कम देखें"],ko:["더 보기","접기"]
   };
   const tagExpandLabel = expanded => (TAG_EXPAND_LABELS[currentLanguage] || TAG_EXPAND_LABELS.en)[expanded ? 1 : 0];
+  const LOCALIZED_UI = {
+    en: { loading:"Loading…", viewAll:"View all", viewMore:"View more", preview:"PREVIEW", cover:"COVER", emptyScenes:"No matching scenes were returned by the source. Try another search or filter.", loaded:n=>`${n} matching videos loaded` },
+    de: { loading:"Wird geladen…", viewAll:"Alle anzeigen", viewMore:"Mehr anzeigen", preview:"VORSCHAU", cover:"COVER", emptyScenes:"Die Quelle hat keine passenden Szenen zurückgegeben. Versuche eine andere Suche oder einen anderen Filter.", loaded:n=>`${n} passende Videos geladen` },
+    es: { loading:"Cargando…", viewAll:"Ver todo", viewMore:"Ver más", preview:"VISTA PREVIA", cover:"PORTADA", emptyScenes:"La fuente no devolvió escenas coincidentes. Prueba otra búsqueda o filtro.", loaded:n=>`${n} vídeos coincidentes cargados` },
+    fr: { loading:"Chargement…", viewAll:"Tout voir", viewMore:"Voir plus", preview:"APERÇU", cover:"COUVERTURE", emptyScenes:"La source n’a renvoyé aucune scène correspondante. Essayez une autre recherche ou un autre filtre.", loaded:n=>`${n} vidéos correspondantes chargées` },
+    pt: { loading:"Carregando…", viewAll:"Ver tudo", viewMore:"Ver mais", preview:"PRÉVIA", cover:"CAPA", emptyScenes:"A fonte não retornou cenas correspondentes. Tente outra busca ou filtro.", loaded:n=>`${n} vídeos correspondentes carregados` },
+    it: { loading:"Caricamento…", viewAll:"Vedi tutto", viewMore:"Mostra altro", preview:"ANTEPRIMA", cover:"COPERTINA", emptyScenes:"La fonte non ha restituito scene corrispondenti. Prova un'altra ricerca o un altro filtro.", loaded:n=>`${n} video corrispondenti caricati` },
+    ru: { loading:"Загрузка…", viewAll:"Показать все", viewMore:"Показать ещё", preview:"ПРЕДПРОСМОТР", cover:"ОБЛОЖКА", emptyScenes:"Источник не вернул подходящих сцен. Попробуйте другой запрос или фильтр.", loaded:n=>`Загружено подходящих видео: ${n}` },
+    nl: { loading:"Laden…", viewAll:"Alles bekijken", viewMore:"Meer bekijken", preview:"VOORBEELD", cover:"OMSLAG", emptyScenes:"De bron heeft geen overeenkomende scènes gevonden. Probeer een andere zoekopdracht of filter.", loaded:n=>`${n} overeenkomende video’s geladen` },
+    pl: { loading:"Ładowanie…", viewAll:"Zobacz wszystko", viewMore:"Pokaż więcej", preview:"PODGLĄD", cover:"OKŁADKA", emptyScenes:"Źródło nie zwróciło pasujących scen. Spróbuj innego wyszukiwania lub filtra.", loaded:n=>`Wczytano pasujące filmy: ${n}` },
+    tr: { loading:"Yükleniyor…", viewAll:"Tümünü gör", viewMore:"Daha fazlası", preview:"ÖNİZLEME", cover:"KAPAK", emptyScenes:"Kaynak eşleşen sahne döndürmedi. Başka bir arama veya filtre deneyin.", loaded:n=>`${n} eşleşen video yüklendi` },
+    ja: { loading:"読み込み中…", viewAll:"すべて見る", viewMore:"もっと見る", preview:"プレビュー", cover:"カバー", emptyScenes:"一致するシーンが見つかりません。別の検索語句またはフィルターをお試しください。", loaded:n=>`一致する動画を${n}件読み込みました` },
+    zh: { loading:"正在加载…", viewAll:"查看全部", viewMore:"查看更多", preview:"预览", cover:"封面", emptyScenes:"来源未返回匹配的场景。请尝试其他搜索或筛选条件。", loaded:n=>`已加载 ${n} 个匹配视频` },
+    ar: { loading:"جارٍ التحميل…", viewAll:"عرض الكل", viewMore:"عرض المزيد", preview:"معاينة", cover:"الغلاف", emptyScenes:"لم يُرجع المصدر مشاهد مطابقة. جرّب بحثاً أو تصفية أخرى.", loaded:n=>`تم تحميل ${n} فيديو مطابق` },
+    hi: { loading:"लोड हो रहा है…", viewAll:"सभी देखें", viewMore:"और देखें", preview:"पूर्वावलोकन", cover:"कवर", emptyScenes:"स्रोत से मेल खाने वाले दृश्य नहीं मिले। कोई दूसरा खोज शब्द या फ़िल्टर आज़माएँ।", loaded:n=>`${n} मिलते-जुलते वीडियो लोड हुए` },
+    ko: { loading:"불러오는 중…", viewAll:"모두 보기", viewMore:"더 보기", preview:"미리보기", cover:"커버", emptyScenes:"일치하는 장면이 없습니다. 다른 검색어나 필터를 시도해 보세요.", loaded:n=>`일치하는 동영상 ${n}개를 불러왔습니다` }
+  };
+  const ui = (key, value) => {
+    const dictionary = LOCALIZED_UI[currentLanguage] || LOCALIZED_UI.en;
+    const label = dictionary[key] ?? LOCALIZED_UI.en[key] ?? key;
+    return typeof label === "function" ? label(value) : label;
+  };
   async function detectVisitorLanguage() {
     if (languageWasChosen) return;
     try {
@@ -316,22 +338,22 @@
     const date = new Date(`${value}T00:00:00`);
     if (Number.isNaN(date.getTime())) return "";
     const days = Math.max(0, Math.floor((Date.now() - date.getTime()) / 86400000));
-    if (days === 0) return "Today";
-    if (days === 1) return "1 day ago";
-    if (days < 30) return `${days} days ago`;
+    const formatter = new Intl.RelativeTimeFormat(currentLanguage, { numeric: "auto" });
+    if (days < 30) return formatter.format(-days, "day");
     const months = Math.floor(days / 30);
-    if (months < 12) return months === 1 ? "1 month ago" : `${months} months ago`;
+    if (months < 12) return formatter.format(-months, "month");
     const years = Math.floor(days / 365);
-    return years === 1 ? "1 year ago" : `${years} years ago`;
+    return formatter.format(-years, "year");
   }
 
-  async function translateSceneTitles(items, ctx) {
+  async function translateSceneTitles(items, ctx, options = {}) {
     const language = currentLanguage;
     const eligible = (Array.isArray(items) ? items : []).filter(item =>
       item && item.id && item.title && /^\d{1,12}$/.test(String(item.id).replace(/^pvdb-/, ""))
     ).slice(0, 72);
     const translations = {};
     const descriptions = {};
+    const tags = {};
     for (let offset=0;offset<eligible.length;offset+=12) {
       if (ctx?.signal?.aborted || currentLanguage !== language) break;
       const batch = eligible.slice(offset,offset+12);
@@ -352,7 +374,8 @@
                 ...(Array.isArray(item.performers) ? item.performers.map(person => person?.name) : []),
                 item.studio?.name,
                 item.network?.name
-              ].filter(Boolean).slice(0, 12)
+              ].filter(Boolean).slice(0, 12),
+              ...(options.includeTags ? { tags: (Array.isArray(item.tags) ? item.tags : []).slice(0, 20) } : {})
             }))
           })
         });
@@ -361,11 +384,12 @@
         if (!data || data.language !== language) continue;
         Object.assign(translations, data.translations || {});
         Object.assign(descriptions, data.descriptions || {});
+        Object.assign(tags, data.tags || {});
       } catch (error) {
         if (error.name === "AbortError") break;
       }
     }
-    return { titles: translations, descriptions };
+    return { titles: translations, descriptions, tags };
   }
   async function applySceneTitleTranslations(items, container, ctx) {
     const language = currentLanguage;
@@ -375,8 +399,10 @@
       const id = String(item?.id || "").replace(/^pvdb-/, "");
       const translated = translatedData.titles[id];
       const translatedDescription = translatedData.descriptions[id];
+      const translatedTags = translatedData.tags[id];
       if (typeof translated === "string" && translated.trim()) item.display_title = translated.trim();
       if (typeof translatedDescription === "string" && translatedDescription.trim()) item.display_description = translatedDescription.trim();
+      if (Array.isArray(translatedTags)) item.display_tags = translatedTags;
       const node = [...container.querySelectorAll("[data-scene-id]")].find(element => element.getAttribute("data-scene-id") === id);
       if (node && item.display_title) {
         node.textContent = item.display_title;
@@ -398,7 +424,7 @@
     const media = h("div", { class: "th" }, image,
       preview ? h("video", { class: "card-preview", src: preview, muted: true, playsinline: true, preload: "metadata", loop: true }) : null,
       item.duration ? h("span", { class: "duration" }, item.duration) : null,
-      h("span", { class: "preview-label" }, preview ? "PREVIEW" : "COVER"));
+      h("span", { class: "preview-label" }, preview ? ui("preview") : ui("cover")));
     const categoryContext = activeCategoryContext();
     const destination = "/video/" + String(item.id).replace(/^pvdb-/, "") + "-" + slug(item.title) + (categoryContext ? "?from_category=" + encodeURIComponent(categoryContext) : "");
     const link = h("a", { class: "card", href: destination, "aria-label": "Open Pornigo details: " + (item.display_title || item.title || "scene") },
@@ -425,22 +451,22 @@
     const items = Array.isArray(data?.results) ? data.results : [];
     if (!items.length) {
       box.replaceChildren(h("p", { class: "mu" },
-        "No matching scenes were returned by the source. Try another search or filter."));
+        ui("emptyScenes")));
       return;
     }
     const cards = items.map(item => card(item));
-    const content = [h("p", { class: "mu" }, `${items.length} matching videos loaded`), ...cards];
+    const content = [h("p", { class: "mu" }, ui("loaded", items.length)), ...cards];
     if (items.length >= 8) content.splice(9, 0, adSlot("feed_inline", ctx));
     box.replaceChildren(...content);
     applySceneTitleTranslations(items, box, ctx);
   }
 
   function section(ctx, title, path, query = {}, onLoaded = null, viewAllHref = null) {
-    const box = h("div", { class: "grid" }, h("p", { class: "mu" }, "Loading…"));
+    const box = h("div", { class: "grid" }, h("p", { class: "mu" }, ui("loading")));
     const el = h("section", {}, h("h2", {}, title), box);
-    if (viewAllHref) el.append(h("a", { class: "section-more", href: viewAllHref }, "View all"));
+    if (viewAllHref) el.append(h("a", { class: "section-more", href: viewAllHref }, ui("viewAll")));
     const load = async () => {
-      box.replaceChildren(h("p", { class: "mu" }, "Loading…"));
+      box.replaceChildren(h("p", { class: "mu" }, ui("loading")));
       try {
         const data = await api(path, query, ctx.signal);
         if (!current(ctx)) return;
@@ -460,8 +486,8 @@
   }
 
   function relatedSection(ctx, title, query = {}, excludedId = null, sharedSeen = new Set(), viewAllHref = null, path = "/catalogue/videos") {
-    const box = h("div", { class: "grid" }, h("p", { class: "mu" }, "Loading…"));
-    const more = viewAllHref ? h("a", { class: "related-more", href: viewAllHref, hidden: true }, "View more") : null;
+    const box = h("div", { class: "grid" }, h("p", { class: "mu" }, ui("loading")));
+    const more = viewAllHref ? h("a", { class: "related-more", href: viewAllHref, hidden: true }, ui("viewMore")) : null;
     const el = h("section", { class: "related-section" }, h("h2", {}, title), box, more);
     let loading = false;
     const load = async () => {
@@ -702,10 +728,11 @@
     if (!/^\d{1,12}$/.test(id)) throw new Error("Invalid video.");
     const scene = await api(`/scene/${id}`, {}, ctx.signal);
     if (!current(ctx)) return;
-    const detailTranslations = await translateSceneTitles([scene], ctx);
+    const detailTranslations = await translateSceneTitles([scene], ctx, { includeTags: true });
     if (!current(ctx)) return;
     scene.display_title = detailTranslations.titles[id] || scene.title;
     scene.display_description = detailTranslations.descriptions[id] || scene.description || "";
+    scene.display_tags = detailTranslations.tags[id] || scene.tags || [];
     const displayTitle = scene.display_title || scene.title;
     const poster = safeMedia(scene.thumbnail);
     const source = safeSourceUrl(scene.source_url);
@@ -736,7 +763,7 @@
     }
     const player = h("section", { class: "detail-player" }, posterLink);
     const performers = Array.isArray(scene.performers) ? scene.performers : [];
-    const tags = Array.isArray(scene.tags) ? scene.tags : [];
+    const tags = Array.isArray(scene.display_tags) ? scene.display_tags : Array.isArray(scene.tags) ? scene.tags : [];
     const tagSlugs = Array.isArray(scene.tag_slugs) ? scene.tag_slugs : [];
     const tagLinks = tags.map((tag, i) => {
       const label = typeof tag === "string" ? tag : tag?.name;
