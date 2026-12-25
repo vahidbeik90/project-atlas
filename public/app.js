@@ -10,6 +10,8 @@
   let searchFocusGuardActive = false;
   let suppressSearchPopstate = false;
   let skipSearchGuardBlur = false;
+  let searchViewportBaseline = null;
+  let searchKeyboardWasOpen = false;
   try { history.scrollRestoration = "manual"; } catch {}
   addEventListener("scroll", () => {
     if (pendingScrollRestoreY != null || scrollSaveFrame) return;
@@ -1359,8 +1361,25 @@
     searchFocusGuardActive = true;
     history.pushState({ ...(history.state || {}), searchFocusGuard: true }, "", location.href);
   };
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", () => {
+      const input = document.querySelector("#sf input");
+      if (!input || !searchFocusGuardActive) return;
+      const height = window.visualViewport.height;
+      if (searchViewportBaseline == null) searchViewportBaseline = Math.max(height, window.innerHeight);
+      if (height < searchViewportBaseline * 0.78) {
+        searchKeyboardWasOpen = true;
+      } else if (searchKeyboardWasOpen && height > searchViewportBaseline * 0.9) {
+        searchKeyboardWasOpen = false;
+        searchViewportBaseline = null;
+        if (document.activeElement === input) input.blur();
+      }
+    });
+  }
   document.querySelector("#sf input").onblur = () => {
-    if (skipSearchGuardBlur) { skipSearchGuardBlur = false; return; }
+    if (skipSearchGuardBlur) { skipSearchGuardBlur = false; searchViewportBaseline = null; searchKeyboardWasOpen = false; return; }
+    searchViewportBaseline = null;
+    searchKeyboardWasOpen = false;
     clearTimeout(suggestionTimer);
     if (suggestionController) suggestionController.abort();
     suggestionController = null;
