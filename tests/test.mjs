@@ -669,7 +669,7 @@ assert.ok(appSource.includes("ctx.restoreScroll?.()"), "category results and det
 assert.ok(appSource.includes('"/catalogue/categories/" + arg + "/videos"') && appSource.includes('"/catalogue/tags/" + arg + "/videos"'), "category and tag pages must have dedicated endpoints");
 assert.ok(!appSource.includes("Watch on official site") && !appSource.includes("This listing stays on Pornigo"), "detail page must not show a separate watch button or placeholder player message");
 assert.ok(appSource.includes("history.pushState({ pornigoRoute: true, scrollY: 0 }, \"\", target.pathname + target.search + target.hash)"), "new SPA routes should start at the top while preserving prior history scroll");
-assert.ok(appSource.includes("history.replaceState({ ...(history.state || {}), scrollY: window.scrollY }, \"\", location.href)"), "SPA navigation must save the scroll position for browser Back");
+assert.ok(appSource.includes("history.replaceState({ ...state, scrollY: window.scrollY }, \"\", location.href)"), "SPA navigation must save the scroll position for browser Back after removing temporary search guards");
 assert.ok(appSource.includes('history.scrollRestoration = "manual"'), "the app must control restoration after the category grid is rebuilt");
 assert.ok(appSource.includes("pendingScrollRestoreY"), "scroll saving must not overwrite the destination history entry while restoration is pending");
 assert.ok(appSource.includes("await document.fonts?.ready"), "scroll restoration should wait for fonts before positioning");
