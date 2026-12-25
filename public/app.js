@@ -92,7 +92,7 @@
     ar:["عرض المزيد","عرض أقل"],hi:["और देखें","कम देखें"],ko:["더 보기","접기"]
   };
   const tagExpandLabel = expanded => (TAG_EXPAND_LABELS[currentLanguage] || TAG_EXPAND_LABELS.en)[expanded ? 1 : 0];
-  async async function detectVisitorLanguage() {
+  async function detectVisitorLanguage() {
     if (languageWasChosen) return;
     try {
       const response = await fetch("/api/locale", { headers: { accept: "application/json" }, cache: "no-store" });
