@@ -491,14 +491,14 @@ assert.equal(outboundDb.videoOutboundClickEvents.length, 2, "each source handoff
 // Multilingual video-title translation uses Cloudflare's dedicated many-to-many translation model.
 const titleDb = new FakeD1();
 let titleTranslationCalls = 0;
-const titleLanguageNames = {en:"english",de:"german",es:"spanish",fr:"french",pt:"portuguese",it:"italian",ru:"russian",nl:"dutch",pl:"polish",tr:"turkish",ja:"japanese",zh:"chinese",ar:"arabic",hi:"hindi",ko:"korean"};
+const titleLanguageCodes = new Set(["en","de","es","fr","pt","it","ru","nl","pl","tr","ja","zh","ar","hi","ko"]);
 const titleAI = {
   async run(model, input) {
     titleTranslationCalls++;
     assert.equal(model, "@cf/meta/m2m100-1.2b");
-    assert.equal(input.source_lang, "english", "Latin-script English titles must not trust a misleading provider language hint");
-    const targetCode = Object.keys(titleLanguageNames).find(code => titleLanguageNames[code] === input.target_lang);
-    assert.ok(targetCode, "M2M100 must receive its documented language names");
+    assert.equal(input.source_lang, "en", "M2M100 must receive the documented ISO source-language code");
+    const targetCode = input.target_lang;
+    assert.ok(titleLanguageCodes.has(targetCode), "M2M100 must receive a supported ISO target-language code");
     assert.equal(typeof input.text, "string", "the translation model must receive plain text");
     assert.ok(!("messages" in input), "the dedicated translation model must not receive chat-completion arguments");
     let generated = input.text;
