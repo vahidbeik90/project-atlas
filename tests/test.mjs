@@ -502,9 +502,9 @@ const titleAI = {
     let generated = input.text;
     if (input.target_lang === "de") {
       generated = generated
-        .replace(/\\bmeets\\b/gi, "trifft")
-        .replace(/\\bin a scene\\b/gi, "in einer Szene")
-        .replace(/\\bA source synopsis starring\\b/gi, "Eine Beschreibung mit");
+        .replace(/\bmeets\b/gi, "trifft")
+        .replace(/\bin a scene\b/gi, "in einer Szene")
+        .replace(/\bA source synopsis starring\b/gi, "Eine Beschreibung mit");
     } else {
       generated += " [" + input.target_lang + "]";
     }
