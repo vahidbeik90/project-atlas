@@ -90,6 +90,8 @@
     hi:"कुछ वीडियो शीर्षकों का अनुवाद नहीं हो सका। कृपया पेज फिर से लोड करें।",
     ko:"일부 동영상 제목을 번역하지 못했습니다. 페이지를 새로고침해 주세요."
   });
+  const RUNTIME_LABELS = Object.freeze({"en":{"matchingVideosLoaded":"{count} matching videos loaded"},"de":{"matchingVideosLoaded":"{count} passende Videos geladen"},"es":{"matchingVideosLoaded":"{count} vídeos coincidentes cargados"},"fr":{"matchingVideosLoaded":"{count} vidéos correspondantes chargées"},"pt":{"matchingVideosLoaded":"{count} vídeos correspondentes carregados"},"it":{"matchingVideosLoaded":"Caricati {count} video corrispondenti"},"ru":{"matchingVideosLoaded":"Загружено видео: {count}"},"nl":{"matchingVideosLoaded":"{count} overeenkomende video's geladen"},"pl":{"matchingVideosLoaded":"Wczytano pasujące filmy: {count}"},"tr":{"matchingVideosLoaded":"{count} eşleşen video yüklendi"},"ja":{"matchingVideosLoaded":"一致する動画を{count}件読み込みました"},"zh":{"matchingVideosLoaded":"已加载 {count} 个匹配视频"},"ar":{"matchingVideosLoaded":"تم تحميل {count} فيديو مطابق"},"hi":{"matchingVideosLoaded":"{count} मेल खाते वीडियो लोड हुए"},"ko":{"matchingVideosLoaded":"일치하는 동영상 {count}개를 불러왔습니다"}});
+  const runtimeLabel = key => RUNTIME_LABELS[currentLanguage]?.[key] || RUNTIME_LABELS.en[key] || key;
   const tagExpandLabel = expanded => (TAG_EXPAND_LABELS[currentLanguage] || TAG_EXPAND_LABELS.en)[expanded ? 1 : 0];
   async function detectVisitorLanguage() {
     if (languageWasChosen) return;
@@ -333,16 +335,15 @@
     const date = new Date(`${value}T00:00:00`);
     if (Number.isNaN(date.getTime())) return "";
     const days = Math.max(0, Math.floor((Date.now() - date.getTime()) / 86400000));
-    if (days === 0) return "Today";
-    if (days === 1) return "1 day ago";
-    if (days < 30) return `${days} days ago`;
+    const relative = new Intl.RelativeTimeFormat(currentLanguage, { numeric: "auto" });
+    if (days < 30) return relative.format(-days, "day");
     const months = Math.floor(days / 30);
-    if (months < 12) return months === 1 ? "1 month ago" : `${months} months ago`;
+    if (months < 12) return relative.format(-months, "month");
     const years = Math.floor(days / 365);
-    return years === 1 ? "1 year ago" : `${years} years ago`;
+    return relative.format(-years, "year");
   }
 
-  async function translateSceneTitles(items, ctx) {
+  async function translateSceneTitles(items, ctx, { includeDescriptions = false } = {}) {
     const language = currentLanguage;
     const eligible = (Array.isArray(items) ? items : []).filter(item =>
       item && item.id && item.title && /^\d{1,12}$/.test(String(item.id).replace(/^pvdb-/, ""))
@@ -365,7 +366,7 @@
             items: batch.map(item => ({
               id: String(item.id).replace(/^pvdb-/, ""),
               title: String(item.title).slice(0, 500),
-              description: String(item.description || "").slice(0, 1200),
+              description: includeDescriptions ? String(item.description || "").slice(0, 1200) : "",
               source_language: item.original_language || null,
               preserve: [
                 ...(Array.isArray(item.performers) ? item.performers.map(person => person?.name) : []),
@@ -465,7 +466,7 @@
       return;
     }
     const cards = items.map(item => card(item));
-    const content = [h("p", { class: "mu" }, `${items.length} matching videos loaded`), ...cards];
+    const content = [h("p", { class: "mu" }, runtimeLabel("matchingVideosLoaded").replace("{count}", new Intl.NumberFormat(currentLanguage).format(items.length))), ...cards];
     if (items.length >= 8) content.splice(9, 0, adSlot("feed_inline", ctx));
     box.replaceChildren(...content);
     applySceneTitleTranslations(items, box, ctx);
@@ -738,7 +739,7 @@
     if (!/^\d{1,12}$/.test(id)) throw new Error("Invalid video.");
     const scene = await api(`/scene/${id}`, {}, ctx.signal);
     if (!current(ctx)) return;
-    const detailTranslations = await translateSceneTitles([scene], ctx);
+    const detailTranslations = await translateSceneTitles([scene], ctx, { includeDescriptions: true });
     if (!current(ctx)) return;
     scene.display_title = detailTranslations.titles[id] || scene.title;
     scene.display_description = detailTranslations.descriptions[id] || scene.description || "";
