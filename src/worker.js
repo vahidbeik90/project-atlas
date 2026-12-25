@@ -504,9 +504,10 @@ const TITLE_TRANSLATION_LANGUAGE_NAMES = {
   ru:"Russian",nl:"Dutch",pl:"Polish",tr:"Turkish",ja:"Japanese",zh:"Chinese",
   ar:"Arabic",hi:"Hindi",ko:"Korean"
 };
-function translationFailure(code) {
+function translationFailure(code, diagnostic = "") {
   const error = new Error(code);
   error.code = code;
+  error.diagnostic = String(diagnostic || "").replace(/[\\r\\n\\t]+/g, " ").slice(0, 240);
   return error;
 }
 async function hashTitle(text) {
@@ -605,7 +606,7 @@ async function translateOneSceneTitle(env, item, language) {
     });
   } catch (error) {
     console.error("Pornigo Workers AI title translation failed:", error?.message || error);
-    throw translationFailure("AI_MODEL_ERROR");
+    throw translationFailure("AI_MODEL_ERROR", error?.message || error);
   }
   let translated = cleanOutboundText(extractGeneratedText(result), 1600)
     .replace(/^["'“”]+|["'“”]+$/g, "").trim();
@@ -654,7 +655,7 @@ async function handleTitleTranslations(request, env, url) {
       const preserve = Array.isArray(item.preserve) ? item.preserve : [];
       const [title, description] = await Promise.all([
         translateOneSceneTitle(env, { id, title: item.title, preserve, source_language: item.source_language }, language)
-          .then(value => ({ value }), error => ({ error: error?.code || "AI_MODEL_ERROR" })),
+          .then(value => ({ value }), error => ({ error: error?.code || "AI_MODEL_ERROR", diagnostic: error?.diagnostic || "" })),
         item.description
           ? translateOneSceneTitle(env, { id, title: item.description, preserve, source_language: item.source_language }, language)
               .then(value => ({ value }), error => ({ error: error?.code || "AI_MODEL_ERROR" }))
@@ -666,7 +667,7 @@ async function handleTitleTranslations(request, env, url) {
     for (const result of results) {
       if (!result) continue;
       if (result.title?.value) translations[result.id] = result.title.value;
-      else failedTitles.push({ id: result.id, code: result.title?.error || "AI_MODEL_ERROR" });
+      else failedTitles.push({ id: result.id, code: result.title?.error || "AI_MODEL_ERROR", diagnostic: result.title?.diagnostic || "" });
       if (result.description?.value) descriptions[result.id] = result.description.value;
       else if (result.description?.error) failedDescriptions.push({ id: result.id, code: result.description.error });
     }
