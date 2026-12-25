@@ -318,36 +318,44 @@
   async function translateSceneTitles(items, ctx) {
     const language = currentLanguage;
     const eligible = (Array.isArray(items) ? items : []).filter(item =>
-      item && item.id && item.title && /^\d{1,12}$/.test(String(item.id).replace(/^pvdb-/, ""))
-    ).slice(0, 12);
-    if (!eligible.length) return { titles: {}, descriptions: {} };
-    try {
-      const response = await fetch("/api/translate-titles", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "content-type": "application/json" },
-        signal: ctx?.signal,
-        body: JSON.stringify({
-          language,
-          items: eligible.map(item => ({
-            id: String(item.id).replace(/^pvdb-/, ""),
-            title: String(item.title).slice(0, 500),
-            description: String(item.description || "").slice(0, 1200),
-            source_language: item.original_language || null,
-            preserve: [
-              ...(Array.isArray(item.performers) ? item.performers.map(person => person?.name) : []),
-              item.studio?.name,
-              item.network?.name
-            ].filter(Boolean).slice(0, 12)
-          }))
-        })
-      });
-      if (!response.ok) return { titles: {}, descriptions: {} };
-      const data = await response.json();
-      return data && data.language === language
-        ? { titles: data.translations || {}, descriptions: data.descriptions || {} }
-        : { titles: {}, descriptions: {} };
-    } catch { return { titles: {}, descriptions: {} }; }
+      item && item.id && item.title && /^\\d{1,12}$/.test(String(item.id).replace(/^pvdb-/, ""))
+    ).slice(0, 72);
+    const translations = {};
+    const descriptions = {};
+    for (let offset=0;offset<eligible.length;offset+=12) {
+      if (ctx?.signal?.aborted || currentLanguage !== language) break;
+      const batch = eligible.slice(offset,offset+12);
+      try {
+        const response = await fetch("/api/translate-titles", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "content-type": "application/json" },
+          signal: ctx?.signal,
+          body: JSON.stringify({
+            language,
+            items: batch.map(item => ({
+              id: String(item.id).replace(/^pvdb-/, ""),
+              title: String(item.title).slice(0, 500),
+              description: String(item.description || "").slice(0, 1200),
+              source_language: item.original_language || null,
+              preserve: [
+                ...(Array.isArray(item.performers) ? item.performers.map(person => person?.name) : []),
+                item.studio?.name,
+                item.network?.name
+              ].filter(Boolean).slice(0, 12)
+            }))
+          })
+        });
+        if (!response.ok) continue;
+        const data = await response.json();
+        if (!data || data.language !== language) continue;
+        Object.assign(translations, data.translations || {});
+        Object.assign(descriptions, data.descriptions || {});
+      } catch (error) {
+        if (error.name === "AbortError") break;
+      }
+    }
+    return { titles: translations, descriptions };
   }
   async function applySceneTitleTranslations(items, container, ctx) {
     const language = currentLanguage;
