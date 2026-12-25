@@ -500,8 +500,9 @@ async function videoOutboundAnalytics(db, days = 30) {
 const TITLE_TRANSLATION_LANGUAGES = new Set(["en","de","es","fr","pt","it","ru","nl","pl","tr","ja","zh","ar","hi","ko"]);
 function detectTitleSourceLanguage(title, hint) {
   const cleanHint = String(hint || "").toLowerCase().split("-")[0];
-  if (TITLE_TRANSLATION_LANGUAGES.has(cleanHint)) return cleanHint;
   const text = String(title || "");
+  // Detect the language of the actual title before considering provider metadata.
+  // Provider "language" fields can describe the scene's spoken language, not its title.
   if (/[ぁ-ゟ゠-ヿ]/u.test(text)) return "ja";
   if (/[\u4e00-\u9fff]/u.test(text)) return "zh";
   if (/[\u0600-\u06ff]/u.test(text)) return "ar";
@@ -518,6 +519,11 @@ function detectTitleSourceLanguage(title, hint) {
   if (/[àèìòù]/iu.test(text) || includesAny([" il "," lo "," gli "," una "," che "," con "," per "])) return "it";
   if (includesAny([" het "," een "," van "," voor "," met "," niet "])) return "nl";
   if (/[ąćęłńóśźż]/iu.test(text) || includesAny([" i "," oraz "," jest "," nie "," dla "])) return "pl";
+  // A strong English signal overrides a conflicting provider hint such as "Japanese".
+  if (includesAny([" the "," and "," with "," from "," this "," that "," she "," he "," her "," his "," meets "," joins "," unexpected "," part "," episode "," blowjob"," cumshot"," fuck"," anal "," babes"," amateur "])) return "en";
+  // A Latin-script hint is only a fallback; a non-Latin hint must never cause
+  // an English/Latin-script title to be mistaken for already translated content.
+  if (/[A-Za-z]/u.test(text) && ["en","de","es","fr","pt","it","nl","pl","tr"].includes(cleanHint)) return cleanHint;
   return "en";
 }
 async function hashTitle(text) {
@@ -600,32 +606,43 @@ async function handleTitleTranslations(request, env, url) {
   const items = Array.isArray(body?.items) ? body.items.slice(0,12) : [];
   const translations = {};
   const descriptions = {};
+  const tags = {};
   for (let i=0;i<items.length;i+=3) {
     const batch = items.slice(i,i+3);
     const results = await Promise.all(batch.map(async item => {
       const id = String(item?.id || "").replace(/^pvdb-/, "");
       if (!/^\d{1,12}$/.test(id)) return null;
       const preserve = Array.isArray(item.preserve) ? item.preserve : [];
-      const [title, description] = await Promise.all([
+      const sourceTags = Array.isArray(item.tags) ? item.tags.slice(0, 20)
+        .map(value => cleanOutboundText(typeof value === "string" ? value : value?.name, 120))
+        .filter(Boolean) : [];
+      const [title, description, translatedTags] = await Promise.all([
         translateOneSceneTitle(env, {
           id, title: item.title, source_language: item.source_language, preserve
         }, language),
         item.description ? translateOneSceneTitle(env, {
           id, title: item.description, source_language: item.source_language, preserve
-        }, language) : Promise.resolve(null)
+        }, language) : Promise.resolve(null),
+        sourceTags.length ? Promise.all(sourceTags.map(tag => translateOneSceneTitle(env, {
+          id, title: tag, source_language: item.source_language, preserve: []
+        }, language))) : Promise.resolve([])
       ]);
-      return { id, title, description };
+      return {
+        id, title, description,
+        tags: sourceTags.length ? sourceTags.map((tag, index) => translatedTags[index] || tag) : null
+      };
     }));
     for (const result of results) {
       if (!result) continue;
       if (result.title) translations[result.id] = result.title;
       if (result.description) descriptions[result.id] = result.description;
+      if (result.tags) tags[result.id] = result.tags;
     }
   }
   if (items.length && Object.keys(translations).length === 0 && !env.AI) {
     return jsonResponse({ error: "Title translation is not enabled for this preview yet." }, 503);
   }
-  return jsonResponse({ language, translations, descriptions });
+  return jsonResponse({ language, translations, descriptions, tags });
 }
 
 async function publicApi(request, env, url) {
