@@ -509,12 +509,17 @@ const titleAI = {
     assert.ok(target, "translation prompt must name one of the supported target languages");
     let generated = sourceText;
     if (target === "de") {
+      if (sourceText.includes("ZXQPN1TOKEN")) {
+        generated = generated
+          .replace(/ZXQPN0TOKEN/g, "Sample Studio")
+          .replace(/ZXQPN1TOKEN/g, "Sample Performer");
+      } else {
+        generated = generated.replace(/ZXQPN0TOKEN/g, "Sample Performer");
+      }
       generated = generated
-        .replace(/ZXQPN0TOKEN/g, "Sample Studio")
-        .replace(/ZXQPN1TOKEN/g, "Sample Performer")
-        .replace(/\bmeets\b/gi, "trifft")
-        .replace(/\bin a scene\b/gi, "in einer Szene")
-        .replace(/\bA source synopsis starring\b/gi, "Eine Beschreibung mit")
+        .replace(/\\bmeets\\b/gi, "trifft")
+        .replace(/\\bin a scene\\b/gi, "in einer Szene")
+        .replace(/\\bA source synopsis starring\\b/gi, "Eine Beschreibung mit")
         .replace(/An English catalogue title/g, "Ein englischer Katalogtitel")
         .replace(/A Beautiful Summer Morning/g, "Ein schöner Sommermorgen");
     } else {
