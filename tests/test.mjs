@@ -495,7 +495,8 @@ const titleAI = {
   async run(model, input) {
     titleTranslationCalls++;
     assert.equal(model, "@cf/meta/m2m100-1.2b");
-    assert.equal(input.source_lang, "en", "Latin-script English titles must not trust a misleading provider language hint");
+    assert.equal(input.source_lang, "english", "Latin-script English titles must not trust a misleading provider language hint");
+    assert.equal(input.target_lang, ({en:"english",de:"german",es:"spanish",fr:"french",pt:"portuguese",it:"italian",ru:"russian",nl:"dutch",pl:"polish",tr:"turkish",ja:"japanese",zh:"chinese",ar:"arabic",hi:"hindi",ko:"korean"})[input.target_lang] || input.target_lang);
     assert.ok(["en","de","es","fr","pt","it","ru","nl","pl","tr","ja","zh","ar","hi","ko"].includes(input.target_lang));
     assert.equal(typeof input.text, "string", "the translation model must receive plain text");
     assert.ok(!("messages" in input), "the dedicated translation model must not receive chat-completion arguments");
