@@ -19,17 +19,17 @@ header form{grid-area:search}
 header form{display:flex;gap:8px;align-items:center;position:relative;min-width:0;width:100%;max-width:560px;direction:ltr;justify-self:center}header input{width:100%;min-width:0;flex:1;text-align:left;direction:ltr;font-size:14px}header form button{white-space:nowrap;min-width:88px;padding:11px 18px;font-size:14px}#sug{position:absolute;top:calc(100% + 8px);left:0;right:0;z-index:12;background:var(--surface2);border:1px solid var(--line);border-radius:14px;padding:8px;box-shadow:0 18px 50px #000b}
 header nav,nav,.chips{display:flex;gap:8px;flex-wrap:wrap;align-items:center}header nav a{font-size:12px;color:var(--muted);padding:8px 10px;border-radius:9px;white-space:nowrap}header nav a:hover{color:#fff;background:#ffffff0d}
 .home-nav[hidden]{display:none!important}
-.home-nav{max-width:1480px;margin:0 auto;padding:9px 26px 11px;display:flex;align-items:center;justify-content:space-between;gap:7px 20px;border-bottom:1px solid #ffffff0d;background:transparent}
-.home-nav a{display:inline-flex;align-items:center;justify-content:center;min-height:30px;padding:3px 1px;border:0;border-radius:0;background:transparent;color:#a8a6b5;font-size:13px;font-weight:650;white-space:nowrap;transition:color .18s ease}
-.home-nav a:hover,.home-nav a:focus-visible{color:#fff;text-decoration:underline;text-decoration-color:#c2184a;text-underline-offset:6px;outline:none}
+.home-nav{width:min(100%,760px);margin:0 auto;padding:8px 18px 10px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px 10px;border-bottom:1px solid #ffffff0d;background:transparent}
+.home-nav a{display:flex;align-items:center;justify-content:center;min-width:0;min-height:28px;padding:4px 5px;border:0;border-radius:7px;background:transparent;color:#a8a6b5;font-size:12px;font-weight:650;line-height:1.2;text-align:center;white-space:normal;transition:color .18s ease,background .18s ease}
+.home-nav a:hover,.home-nav a:focus-visible{color:#fff;background:#ffffff08;outline:none}
 #sug{max-height:44vh;overflow-y:auto;overscroll-behavior:contain}
 .detail-tag-list{display:flex;flex-wrap:wrap;gap:7px 8px;max-height:116px;overflow:hidden;position:relative}
 .detail-tag-list.is-expanded{max-height:none;overflow:visible}
 .tag-expand{margin-top:8px;padding:5px 10px;border:1px solid var(--line);border-radius:999px;background:#ffffff07;color:#d9a8ba;box-shadow:none;font-size:11px;font-weight:700}
 .card-description{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin:5px 2px 0;color:var(--muted);font-size:11px;line-height:1.4}
 .detail-description{margin:8px 0 14px;color:#c1bfcb;font-size:13px;line-height:1.6}
-@media(max-width:900px){.home-nav{justify-content:flex-start;gap:4px 18px}}
-@media(max-width:600px){.home-nav{padding:7px 14px 9px;display:flex;flex-wrap:nowrap;justify-content:flex-start;gap:0 20px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;-webkit-overflow-scrolling:touch}.home-nav::-webkit-scrollbar{display:none}.home-nav a{flex:0 0 auto;min-height:29px;font-size:12px}.detail-tag-list{max-height:116px;gap:6px 7px}.tag-expand{font-size:10px}}
+
+@media(max-width:600px){.home-nav{width:100%;padding:7px 14px 9px;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px 7px}.home-nav a{min-height:27px;font-size:11px;padding:4px 2px}.detail-tag-list{max-height:116px;gap:6px 7px}.tag-expand{font-size:10px}}
 
 input,select,button{font:inherit;color:var(--text);background:var(--surface2);border:1px solid var(--line);border-radius:11px;padding:11px 14px;min-width:0}input:focus,select:focus{outline:2px solid var(--accent);border-color:transparent}button{background:linear-gradient(110deg,var(--accent),#7041c8);border:0;font-weight:750;cursor:pointer;box-shadow:0 7px 24px var(--glow)}button:hover{filter:brightness(1.1)}
 main{padding-top:30px;padding-bottom:70px}h1,h2{letter-spacing:-.7px;line-height:1.15;margin:28px 0 16px}h1{font-size:clamp(28px,4vw,48px);font-weight:850}h2{font-size:23px;font-weight:800}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,245px),1fr));gap:26px 16px}.grid>p.mu{grid-column:1/-1}
