@@ -503,9 +503,9 @@ const titleTranslationPayload = {
   language: "de",
   items: [{
     id: "1611928",
-    title: "Sample Studio meets Sample Performer in a scene",
+    title: "The Sample Studio meets Sample Performer and gets a new scene",
     description: "A source synopsis starring Sample Performer.",
-    source_language: "en",
+    source_language: "de",
     preserve: ["Sample Studio", "Sample Performer"]
   }]
 };
@@ -565,7 +565,7 @@ assert.ok(appSource.includes("Popularity") && appSource.includes("Source-reporte
 assert.ok(appSource.includes('"/videos/trending"') && appSource.includes('"/videos/most-clicked"'), "Trending and Most Clicked pages should use their dedicated endpoints");
 assert.ok(publicHtmlSource.includes('id="language-select"') && !publicHtmlSource.includes('value="fa"'), "header language choices must exclude Persian");
 assert.ok(publicHtmlSource.includes('id="home-nav"') && publicHtmlSource.includes('href="/categories"'), "catalogue navigation must remain in its original homepage area");
-assert.ok(publicHtmlSource.includes('.home-nav{max-width:1480px') && publicHtmlSource.includes('flex-wrap:nowrap'), "homepage navigation must be compact and horizontally scrollable on mobile, not oversized grid cards");
+assert.ok(publicHtmlSource.includes('.home-nav{width:min(100%,760px)') && publicHtmlSource.includes('grid-template-columns:repeat(3,minmax(0,1fr))'), "homepage navigation must be a compact three-column grid with all nine links visible, not a horizontal strip");
 assert.ok(publicHtmlSource.includes('.detail-tag-list{max-height:116px'), "video tags should show no more than about three rows before expanding");
 
 assert.ok(!publicHtmlSource.slice(publicHtmlSource.indexOf("<footer>")).includes('aria-label="Explore the catalogue"'), "catalogue navigation must not be moved to the footer");
