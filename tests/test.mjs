@@ -573,8 +573,14 @@ assert.ok(appSource.includes('homeNav.hidden = Boolean(page)'), "the homepage ca
 assert.ok(appSource.includes("translateSceneTitles") && appSource.includes("data-scene-id") && appSource.includes("scene.display_title"), "translated video titles must be applied to cards and video detail pages");
 assert.ok(appSource.includes("display_description") && appSource.includes("data-scene-description"), "source descriptions should be translated on video cards and details when supplied");
 assert.ok(appSource.includes("searchFocusGuardActive") && appSource.includes('if (searchFocusGuardActive)'), "Android Back while search is focused should dismiss the search keyboard without navigating");
+assert.ok(appSource.includes("suppressSearchPopstate") && appSource.includes("history.back()"), "search focus history guard should clean up without consuming the next real navigation");
+
 assert.ok(appSource.includes("suggestionController.abort()") && appSource.includes('input.blur()'), "search submit should close the keyboard and autocomplete panel");
 assert.ok(appSource.includes("detail-tag-list") && appSource.includes("tag-expand") && appSource.includes("is-expanded"), "video detail tags should collapse to a few rows with a View more control");
+assert.ok(appSource.includes("TAG_EXPAND_LABELS") && appSource.includes("Pokaż więcej") && appSource.includes("もっと見る"), "tag expand controls should use the selected site language");
+assert.ok(appSource.includes('applySceneTitleTranslations(normalized, grid, ctx)'), "saved video cards should also receive translated titles and descriptions");
+assert.ok(appSource.includes("for (let offset=0;offset<eligible.length;offset+=12)"), "title translations should cover all visible result batches, not only the first twelve cards");
+
 
 
 assert.ok(!publicHtmlSource.includes('aria-label="Main navigation"') && !publicHtmlSource.includes('href="/random"'), "the large header navigation and Random control must be removed");
