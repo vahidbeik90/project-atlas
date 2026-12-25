@@ -710,9 +710,13 @@ async function publicApi(request, env, url) {
       listPerverzijaTaxonomy("performers", params),
       listPerverzijaTaxonomy("tags", params)
     ]);
+    const matches = values => (Array.isArray(values) ? values : []).filter(item =>
+      String(item?.name || "").toLocaleLowerCase().includes(q.toLocaleLowerCase()) ||
+      String(item?.slug || "").toLocaleLowerCase().includes(q.toLocaleLowerCase())
+    ).slice(0, 6);
     return jsonResponse({
-      performers: performers.status === 200 ? performers.body.results : [],
-      categories: tags.status === 200 ? tags.body.results : [],
+      performers: performers.status === 200 ? matches(performers.body.results) : [],
+      categories: tags.status === 200 ? matches(tags.body.results) : [],
       source: "perverzija"
     });
   }
