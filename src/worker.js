@@ -643,6 +643,17 @@ async function handleTitleTranslations(request, env, url) {
   const descriptions = {};
   const failedTitles = [];
   const failedDescriptions = [];
+  const diagnostics = {
+    stage: "worker",
+    items_received: items.length,
+    ai_binding_available: Boolean(env.AI && typeof env.AI.run === "function"),
+    model: TITLE_TRANSLATION_MODEL,
+    processed_titles: 0,
+    already_target_language: 0,
+    translated_titles: 0,
+    failed_titles: 0,
+    invalid_items: 0
+  };
   for (let i=0;i<items.length;i+=3) {
     const batch = items.slice(i,i+3);
     const results = [];
@@ -651,7 +662,9 @@ async function handleTitleTranslations(request, env, url) {
     for (const item of batch) {
       results.push(await (async () => {
       const id = String(item?.id || "").replace(/^pvdb-/, "");
-      if (!/^\d{1,12}$/.test(id)) return null;
+      if (!/^\d{1,12}$/.test(id)) { diagnostics.invalid_items += 1; return null; }
+      diagnostics.processed_titles += 1;
+      if (detectTitleSourceLanguage(cleanOutboundText(item.title, 1200)) === language) diagnostics.already_target_language += 1;
       const preserve = Array.isArray(item.preserve) ? item.preserve : [];
       const [title, description] = await Promise.all([
         translateOneSceneTitle(env, { id, title: item.title, preserve, source_language: item.source_language }, language)
@@ -672,12 +685,18 @@ async function handleTitleTranslations(request, env, url) {
       else if (result.description?.error) failedDescriptions.push({ id: result.id, code: result.description.error });
     }
   }
+  diagnostics.translated_titles = Object.keys(translations).length;
+  diagnostics.failed_titles = failedTitles.length;
   const responseBody = {
     language, translations, descriptions,
     failed_titles: failedTitles,
     failed_descriptions: failedDescriptions,
-    model: TITLE_TRANSLATION_MODEL
+    model: TITLE_TRANSLATION_MODEL,
+    diagnostics
   };
+  console.info("[PORNIGO_TITLE_TRANSLATION]", {
+    ...diagnostics, language, response_status: failedTitles.length === items.length && items.length ? 503 : 200
+  });
   if (items.length && failedTitles.length === items.length && Object.keys(translations).length === 0) {
     return jsonResponse({
       ...responseBody,
