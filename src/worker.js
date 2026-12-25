@@ -516,12 +516,12 @@ async function hashTitle(text) {
 function detectTitleSourceLanguage(value, languageHint) {
   const text = String(value || "");
   // Script-based detection is reliable for these writing systems.
-  if (/[\\u0600-\\u06ff]/u.test(text)) return "ar";
-  if (/[\\u0900-\\u097f]/u.test(text)) return "hi";
-  if (/[\\u3040-\\u30ff]/u.test(text)) return "ja";
-  if (/[\\uac00-\\ud7af]/u.test(text)) return "ko";
-  if (/[\\u4e00-\\u9fff]/u.test(text)) return "zh";
-  if (/[\\u0400-\\u052f]/u.test(text)) return "ru";
+  if (/[\u0600-\u06ff]/u.test(text)) return "ar";
+  if (/[\u0900-\u097f]/u.test(text)) return "hi";
+  if (/[\u3040-\u30ff]/u.test(text)) return "ja";
+  if (/[\uac00-\ud7af]/u.test(text)) return "ko";
+  if (/[\u4e00-\u9fff]/u.test(text)) return "zh";
+  if (/[\u0400-\u052f]/u.test(text)) return "ru";
   const lower = text.toLocaleLowerCase();
   if (/[äöüß]/u.test(lower)) return "de";
   if (/[ğış]/u.test(lower)) return "tr";
@@ -567,7 +567,7 @@ function extractGeneratedText(result) {
 }
 async function translateOneSceneTitle(env, item, language) {
   const id = String(item.id || "").replace(/^pvdb-/, "");
-  if (!/^\\d{1,12}$/.test(id)) throw translationFailure("INVALID_SCENE_ID");
+  if (!/^\d{1,12}$/.test(id)) throw translationFailure("INVALID_SCENE_ID");
   const title = cleanOutboundText(item.title, 1200);
   if (!title) throw translationFailure("EMPTY_SOURCE_TEXT");
   if (!env.AI || typeof env.AI.run !== "function") throw translationFailure("AI_BINDING_MISSING");
@@ -610,7 +610,7 @@ async function translateOneSceneTitle(env, item, language) {
   }
   let translated = cleanOutboundText(extractGeneratedText(result), 1600)
     .replace(/^["'“”]+|["'“”]+$/g, "").trim();
-  translated = translated.replace(/^(?:translation|translated text)\\s*:\\s*/i, "");
+  translated = translated.replace(/^(?:translation|translated text)\s*:\s*/i, "");
   if (!translated) throw translationFailure("AI_EMPTY_RESPONSE");
   for (const protectedName of protectedTitle.protectedNames) {
     const tokenPattern = new RegExp(protectedName.token, "i");
@@ -619,7 +619,7 @@ async function translateOneSceneTitle(env, item, language) {
   if (!translated || translated.length < 2) throw translationFailure("AI_INVALID_RESPONSE");
   const comparable = value => cleanOutboundText(value, 1600)
     .normalize("NFKC").toLocaleLowerCase()
-    .replace(/[\\p{P}\\p{S}\\s]/gu, "");
+    .replace(/[\p{P}\p{S}\s]/gu, "");
   if (comparable(translated) === comparable(title) && sourceLanguage && sourceLanguage !== language) {
     throw translationFailure("AI_UNTRANSLATED_RESPONSE");
   }
