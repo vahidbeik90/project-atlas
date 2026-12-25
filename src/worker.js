@@ -512,7 +512,7 @@ function detectTitleSourceLanguage(title, hint) {
   // Detect the actual title language first; use metadata only when text evidence is weak.
   const tokens = text.toLocaleLowerCase().match(/[\p{L}]+/gu) || [];
   const vocab = {
-    en: ["the","and","with","for","from","her","his","she","he","gets","then","after","before","while","when","who","what","how","this","that","their","your","my","loves","takes","makes","wants","girl","boy","couple","amateur","real"],
+    en: ["the","and","with","for","from","her","his","she","he","gets","then","after","before","while","when","who","what","how","this","that","their","your","my","loves","takes","makes","wants","girl","boy","couple","amateur","real","a","an","is","are","was","were","to","of","in","on","by","at","as","starring","featuring","scene","video"],
     de: ["der","die","das","und","mit","für","nicht","ist","ein","eine","einen","den","dem","auf","aus","bei","nach","dann","erst","waschen","sie","sein","seine","ihre","wird","wie"],
     es: ["el","la","los","las","una","uno","que","para","con","por","del","sus","ella","después"],
     fr: ["le","la","les","des","une","un","et","avec","pour","dans","sur","elle","son","sa","après"],
