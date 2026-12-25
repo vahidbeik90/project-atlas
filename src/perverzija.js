@@ -101,7 +101,7 @@ export function normalizeScene(raw) {
     external_id: String(Number(raw.id)),
     title: cleanText(raw.title || raw.scene_title, 500) || "Untitled scene",
     original_language: normalizeLanguageHint(raw.language || raw.lang || raw.locale || raw.language_code),
-    description: "",
+    description: cleanText(raw.description || raw.description_text || raw.synopsis, 1200),
     thumbnail,
     duration: durationLabel(durationSeconds),
     duration_seconds: durationSeconds,
