@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import worker from "../src/worker.js";
 import { adultembed, video, getApiBase } from "../src/adultembed.js";
 import { runCatalogueSync } from "../src/sync.js";
@@ -504,7 +505,16 @@ const titleAI = {
     assert.ok(target, "the requested locale must be explicit in the translation prompt");
     assert.ok(source, "the source text must be isolated from the prompt instructions");
     assert.ok(prompt.includes("Detect the source language yourself"), "translation must not trust provider scene-language metadata");
-    return { choices: [{ message: { content: source[1] + " [" + target[1] + "]" } }] };
+    let generated = source[1];
+    if (target[1] === "de") {
+      generated = generated
+        .replace(/\\bmeets\\b/gi, "trifft")
+        .replace(/\\bin a scene\\b/gi, "in einer Szene")
+        .replace(/\\bA source synopsis starring\\b/gi, "Eine Beschreibung mit");
+    } else {
+      generated += " [" + target[1] + "]";
+    }
+    return { choices: [{ message: { content: generated } }] };
   }
 };
 const titleTranslationPayload = {
@@ -521,12 +531,24 @@ const translateRequest = (payload = titleTranslationPayload, env = { ...assetEnv
   method: "POST", headers: { origin: "https://x.dev", "content-type": "application/json" },
   body: JSON.stringify(payload)
 }), env);
+// Seed the exact legacy cache key with the old bad behavior: the untranslated
+// English source was saved as a successful German translation. The versioned
+// key must bypass this stale entry and call Workers AI again.
+const legacyTitleHash = createHash("sha256")
+  .update(titleTranslationPayload.items[0].title)
+  .digest("hex");
+titleDb.sceneTitleTranslations.set(
+  ["1611928","de",legacyTitleHash].join("|"),
+  { scene_id:"1611928",language_code:"de",source_hash:legacyTitleHash,
+    translated_title:titleTranslationPayload.items[0].title,created_at:"2026-12-24T00:00:00.000Z" }
+);
 const translatedResponse = await translateRequest();
 assert.equal(translatedResponse.status, 200);
 const translatedBody = await translatedResponse.json();
 assert.ok(translatedBody.translations["1611928"].includes("Sample Studio"));
 assert.ok(translatedBody.translations["1611928"].includes("Sample Performer"));
-assert.ok(translatedBody.translations["1611928"].endsWith("[de]"), "an English title with a misleading Japanese scene-language hint must still be translated to German");
+assert.ok(translatedBody.translations["1611928"].includes("trifft") && translatedBody.translations["1611928"].endsWith("in einer Szene"),
+  "an English title with a misleading Japanese scene-language hint must be translated to German, not served from the stale English cache");
 assert.ok(translatedBody.descriptions["1611928"].includes("Sample Performer"), "source-provided video descriptions should be translated and preserve performer names");
 assert.equal(translatedBody.model, "@cf/zai-org/glm-4.7-flash");
 assert.equal(titleTranslationCalls, 2, "title and description should each be translated once");
@@ -561,6 +583,17 @@ assert.equal(failedAiResponse.status, 503, "a model outage must not be reported 
 const failedAiBody = await failedAiResponse.json();
 assert.equal(failedAiBody.code, "AI_MODEL_ERROR");
 assert.equal(failedAiBody.failed_titles[0].id, "1611928");
+
+const untranslatedResponse = await translateRequest(
+  { language:"de", items:[{ id:"1614000", title:"A Beautiful Summer Morning", preserve:[] }] },
+  { ...assetEnv, DB:new FakeD1(), AI:{ async run(_model,input) {
+    const prompt=input.messages?.find(message=>message.role==="user")?.content || "";
+    const source=prompt.match(/<SOURCE_TEXT>\\n([\\s\\S]*?)\\n<\\/SOURCE_TEXT>/);
+    return { choices:[{ message:{ content:source?.[1] || "" } }] };
+  } } }
+);
+assert.equal(untranslatedResponse.status,503,"an unchanged English response must be rejected instead of cached as German");
+assert.equal((await untranslatedResponse.json()).code,"AI_UNTRANSLATED_RESPONSE");
 
 const invalidTranslationLanguage = await worker.fetch(new Request("https://x.dev/api/translate-titles", {
   method: "POST", headers: { origin: "https://x.dev", "content-type": "application/json" },
