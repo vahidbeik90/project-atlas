@@ -90,7 +90,7 @@
     hi:"कुछ वीडियो शीर्षकों का अनुवाद नहीं हो सका। कृपया पेज फिर से लोड करें।",
     ko:"일부 동영상 제목을 번역하지 못했습니다. 페이지를 새로고침해 주세요."
   });
-  const RUNTIME_LABELS = Object.freeze({"en":{"matchingVideosLoaded":"{count} matching videos loaded"},"de":{"matchingVideosLoaded":"{count} passende Videos geladen"},"es":{"matchingVideosLoaded":"{count} vídeos coincidentes cargados"},"fr":{"matchingVideosLoaded":"{count} vidéos correspondantes chargées"},"pt":{"matchingVideosLoaded":"{count} vídeos correspondentes carregados"},"it":{"matchingVideosLoaded":"Caricati {count} video corrispondenti"},"ru":{"matchingVideosLoaded":"Загружено видео: {count}"},"nl":{"matchingVideosLoaded":"{count} overeenkomende video's geladen"},"pl":{"matchingVideosLoaded":"Wczytano pasujące filmy: {count}"},"tr":{"matchingVideosLoaded":"{count} eşleşen video yüklendi"},"ja":{"matchingVideosLoaded":"一致する動画を{count}件読み込みました"},"zh":{"matchingVideosLoaded":"已加载 {count} 个匹配视频"},"ar":{"matchingVideosLoaded":"تم تحميل {count} فيديو مطابق"},"hi":{"matchingVideosLoaded":"{count} मेल खाते वीडियो लोड हुए"},"ko":{"matchingVideosLoaded":"일치하는 동영상 {count}개를 불러왔습니다"}});
+  const RUNTIME_LABELS = Object.freeze({"en":{"matchingVideosLoaded":"{count} matching videos loaded","viewAll":"View all"},"de":{"matchingVideosLoaded":"{count} passende Videos geladen","viewAll":"Alle anzeigen"},"es":{"matchingVideosLoaded":"{count} vídeos coincidentes cargados","viewAll":"Ver todo"},"fr":{"matchingVideosLoaded":"{count} vidéos correspondantes chargées","viewAll":"Tout voir"},"pt":{"matchingVideosLoaded":"{count} vídeos correspondentes carregados","viewAll":"Ver tudo"},"it":{"matchingVideosLoaded":"Caricati {count} video corrispondenti","viewAll":"Vedi tutti"},"ru":{"matchingVideosLoaded":"Загружено видео: {count}","viewAll":"Показать все"},"nl":{"matchingVideosLoaded":"{count} overeenkomende video's geladen","viewAll":"Alles bekijken"},"pl":{"matchingVideosLoaded":"Wczytano pasujące filmy: {count}","viewAll":"Zobacz wszystkie"},"tr":{"matchingVideosLoaded":"{count} eşleşen video yüklendi","viewAll":"Tümünü gör"},"ja":{"matchingVideosLoaded":"一致する動画を{count}件読み込みました","viewAll":"すべて表示"},"zh":{"matchingVideosLoaded":"已加载 {count} 个匹配视频","viewAll":"查看全部"},"ar":{"matchingVideosLoaded":"تم تحميل {count} فيديو مطابق","viewAll":"عرض الكل"},"hi":{"matchingVideosLoaded":"{count} मेल खाते वीडियो लोड हुए","viewAll":"सभी देखें"},"ko":{"matchingVideosLoaded":"일치하는 동영상 {count}개를 불러왔습니다","viewAll":"모두 보기"}});
   const runtimeLabel = key => RUNTIME_LABELS[currentLanguage]?.[key] || RUNTIME_LABELS.en[key] || key;
   const tagExpandLabel = expanded => (TAG_EXPAND_LABELS[currentLanguage] || TAG_EXPAND_LABELS.en)[expanded ? 1 : 0];
   async function detectVisitorLanguage() {
@@ -475,7 +475,7 @@
   function section(ctx, title, path, query = {}, onLoaded = null, viewAllHref = null) {
     const box = h("div", { class: "grid" }, h("p", { class: "mu" }, "Loading…"));
     const el = h("section", {}, h("h2", {}, title), box);
-    if (viewAllHref) el.append(h("a", { class: "section-more", href: viewAllHref }, "View all"));
+    if (viewAllHref) el.append(h("a", { class: "section-more", href: viewAllHref }, runtimeLabel("viewAll")));
     const load = async () => {
       box.replaceChildren(h("p", { class: "mu" }, "Loading…"));
       try {
