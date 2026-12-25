@@ -27,7 +27,7 @@ assert.equal(getApiBase({ ADULT_EMBED_API_BASE_URL: "https://pornalizer.app/api/
 // Multi-source metadata adapter: Perverzija DB records must resolve to a safe source URL.
 const sourceScene = {
   id: 1611928, title: "Studio - Performer - Scene", scene_title: "Scene",
-  kind: "scene", release_date: "2026-10-26", added_date: "2026-10-27",
+  kind: "scene", description: "A source-provided scene synopsis.", release_date: "2026-10-26", added_date: "2026-10-27",
   duration: 1849, studio: { slug: "sample-studio", name: "Sample Studio" },
   performers: [{ slug: "sample-performer", name: "Sample Performer" }],
   tags: [{ slug: "romance", name: "Romance" }],
@@ -42,6 +42,11 @@ assert.equal(sourceNormalized.thumbnail, sourceScene.cover);
 assert.equal(normalizeScene({ ...sourceScene, cover: "https://delivery.kickass.com/covers/scene.jpg" }).thumbnail, "https://delivery.kickass.com/covers/scene.jpg", "documented studio CDN cover images must remain visible");
 assert.equal(sourceNormalized.duration, "30:49");
 assert.equal(sourceNormalized.tag_slugs[0], "romance");
+assert.equal(sourceNormalized.description, "A source-provided scene synopsis.", "source scene descriptions should be kept for localized display");
+assert.equal(sourceNormalized.views, null, "unknown source views must remain unreported");
+assert.equal(normalizeScene({ ...sourceScene, views: 24500 }).views, 24500, "a source-reported view count should be preserved when explicitly supplied");
+assert.equal(normalizeScene({ ...sourceScene, views: "not-a-number" }).views, null, "invalid source view values must be ignored");
+assert.equal(normalizeScene({ ...sourceScene, language: "German" }).original_language, "de", "source-language metadata should be preserved for title translation");
 assert.equal(normalizeScene({ ...sourceScene, duration: null }).duration_seconds, null, "null durations must remain unknown instead of becoming 0:00");
 assert.equal(normalizeScene({ ...sourceScene, duration: null }).duration, "", "unknown durations must not render as 0:00");
 assert.equal(normalizeScene({ ...sourceScene, urls: { watch: null, official: null, page: "https://db.perverzija.com/scene/1611928" } }), null,
@@ -236,6 +241,13 @@ const apiCases = [
 ];
 const get = path => worker.fetch(new Request(`https://x.dev${path}`), assetEnv);
 for (const [path, status] of apiCases) assert.equal((await get(path)).status, status, path);
+const suggestionsResponse = await get("/api/suggest?q=ass");
+assert.equal(suggestionsResponse.status, 200);
+const suggestionsData = await suggestionsResponse.json();
+assert.ok([...(suggestionsData.performers || []), ...(suggestionsData.categories || [])].every(item =>
+  String(item.name || "").toLowerCase().split(/[^a-z0-9]+/).some(token => token.startsWith("ass"))
+), "autocomplete should only return tags and performers whose words match the typed query");
+
 assert.ok(calls.some(value => value.includes("https://api.perverzija.com/v1/scenes?q=a")), "global discovery must query the permission-aware Perverzija metadata API");
 assert.ok(calls.some(value => value.includes("/v1/tags/anal/scenes")), "tag routes must use the dedicated exact-tag endpoint");
 assert.ok(!calls.some(value => value.includes("adultembed.com")), "public discovery must never contact the retired AdultEmbed provider");
@@ -245,8 +257,6 @@ assert.equal(localSearch.status, 200);
 assert.equal((await localSearch.json()).source, "perverzija", "public search must use the active global metadata source even when legacy D1 records exist");
 const localTrending = await worker.fetch(new Request("https://x.dev/api/videos/trending?per_page=8"), { ...assetEnv, DB: new FakeD1() });
 assert.equal((await localTrending.json()).source, "perverzija", "trending must use the active global metadata source");
-const localRandom = await worker.fetch(new Request("https://x.dev/api/videos/random?count=8"), { ...assetEnv, DB: new FakeD1() });
-assert.equal((await localRandom.json()).source, "perverzija", "long-form discovery must use the active global metadata source");
 assert.ok(calls.slice(callsBeforeLocal).every(value => value.startsWith("https://api.perverzija.com/")), "D1-backed discovery must query only the approved metadata source, never the legacy AdultEmbed search");
 const html = await (await get("/terms")).text();
 assert.ok(html.includes('rel="canonical" href="https://x.dev/terms"'));
@@ -460,27 +470,178 @@ assert.ok(providerCalls.some(url => url.searchParams.get("updated_since")), "inc
 assert.ok(db.runs.length >= 4);
 assert.ok([...db.videos.values()].every(row => row.metadata_json && row.embed_url?.startsWith("https://adultembed.com/player/embed/")));
 
+// Outbound referrals are counted separately from source-provided view baselines.
+const outboundDb = new FakeD1();
+const outboundPayload = {
+  video_id: "1611928", title: sourceNormalized.title, thumbnail_url: sourceNormalized.thumbnail,
+  duration: sourceNormalized.duration, source_site: sourceNormalized.source_site,
+  source_url: sourceNormalized.source_url, source_views: 24500
+};
+const outboundRequest = () => worker.fetch(new Request("https://x.dev/api/outbound-click", {
+  method: "POST", headers: { origin: "https://x.dev", "content-type": "application/json" },
+  body: JSON.stringify(outboundPayload)
+}), { ...assetEnv, DB: outboundDb });
+const firstOutbound = await outboundRequest();
+assert.equal(firstOutbound.status, 202);
+const secondOutbound = await outboundRequest();
+assert.equal(secondOutbound.status, 202);
+assert.equal(outboundDb.videoOutboundStats.get("1611928").clicks_total, 2, "outbound referrals should increment the aggregate counter");
+assert.equal(outboundDb.videoOutboundClickEvents.length, 2, "each source handoff should create one analytics event");
+// Multilingual video-title translation: provider/person names are protected and results are cached.
+const titleDb = new FakeD1();
+let titleTranslationCalls = 0;
+const titleAI = {
+  async run(model, input) {
+    titleTranslationCalls++;
+    assert.equal(model, "@cf/meta/m2m100-1.2b");
+    assert.equal(input.source_lang, "en");
+    assert.equal(input.target_lang, "de");
+    return { translated_text: input.text + " [de]" };
+  }
+};
+const titleTranslationPayload = {
+  language: "de",
+  items: [{
+    id: "1611928",
+    title: "Sample Studio meets Sample Performer in a scene",
+    description: "A source synopsis starring Sample Performer.",
+    source_language: "en",
+    preserve: ["Sample Studio", "Sample Performer"]
+  }]
+};
+const translateRequest = () => worker.fetch(new Request("https://x.dev/api/translate-titles", {
+  method: "POST", headers: { origin: "https://x.dev", "content-type": "application/json" },
+  body: JSON.stringify(titleTranslationPayload)
+}), { ...assetEnv, DB: titleDb, AI: titleAI });
+const translatedResponse = await translateRequest();
+assert.equal(translatedResponse.status, 200);
+const translatedBody = await translatedResponse.json();
+assert.ok(translatedBody.translations["1611928"].includes("Sample Studio"));
+assert.ok(translatedBody.translations["1611928"].includes("Sample Performer"));
+assert.ok(translatedBody.descriptions["1611928"].includes("Sample Performer"), "source-provided video descriptions should be translated and preserve performer names");
+assert.equal(titleTranslationCalls, 2, "title and description should each be translated once");
+const cachedTranslatedResponse = await translateRequest();
+assert.equal(cachedTranslatedResponse.status, 200);
+assert.equal(titleTranslationCalls, 2, "cached titles and descriptions must not invoke Workers AI again");
+
+// A provider language hint describes the scene, not necessarily its English title.
+// The English title must still be translated when the selected language is Japanese.
+let detectedSourceLanguage = null;
+const japaneseTitleAI = {
+  async run(model, input) {
+    detectedSourceLanguage = input.source_lang;
+    assert.equal(model, "@cf/meta/m2m100-1.2b");
+    assert.equal(input.target_lang, "ja");
+    return { translated_text: input.text + " [ja]" };
+  }
+};
+const englishTitleWithJapaneseHint = await worker.fetch(new Request("https://x.dev/api/translate-titles", {
+  method: "POST", headers: { origin: "https://x.dev", "content-type": "application/json" },
+  body: JSON.stringify({
+    language: "ja",
+    items: [{ id: "1611999", title: "Unexpected Anal Fuck - Face Sitting & Facial Cumshot", source_language: "ja" }]
+  })
+}), { ...assetEnv, DB: titleDb, AI: japaneseTitleAI });
+assert.equal(englishTitleWithJapaneseHint.status, 200);
+assert.equal(detectedSourceLanguage, "en", "Latin-script English titles must not be skipped because the provider labels the scene Japanese");
+const japaneseTitleBody = await englishTitleWithJapaneseHint.json();
+assert.ok(japaneseTitleBody.translations["1611999"].includes("[ja]"), "English titles must be returned translated for the selected Asian language");
+
+// Latin-script English scene titles must also override a conflicting German hint.
+let detectedGermanHintSourceLanguage = null;
+const germanHintAI = {
+  async run(model, input) {
+    detectedGermanHintSourceLanguage = input.source_lang;
+    assert.equal(model, "@cf/meta/m2m100-1.2b");
+    assert.equal(input.target_lang, "ja");
+    return { translated_text: input.text + " [ja]" };
+  }
+};
+const englishTitleWithGermanHint = await worker.fetch(new Request("https://x.dev/api/translate-titles", {
+  method: "POST", headers: { origin: "https://x.dev", "content-type": "application/json" },
+  body: JSON.stringify({
+    language: "ja",
+    items: [{ id: "1611998", title: "Girl on Girl", source_language: "de" }]
+  })
+}), { ...assetEnv, DB: titleDb, AI: germanHintAI });
+assert.equal(englishTitleWithGermanHint.status, 200);
+assert.equal(detectedGermanHintSourceLanguage, "en", "common English phrases must override an unrelated Latin-script provider hint");
+const girlOnGirlBody = await englishTitleWithGermanHint.json();
+assert.ok(girlOnGirlBody.translations["1611998"].includes("[ja]"), "English phrases must be translated even when source metadata says German");
+
+const invalidTranslationLanguage = await worker.fetch(new Request("https://x.dev/api/translate-titles", {
+  method: "POST", headers: { origin: "https://x.dev", "content-type": "application/json" },
+  body: JSON.stringify({ language: "fa", items: titleTranslationPayload.items })
+}), { ...assetEnv, DB: titleDb, AI: titleAI });
+assert.equal(invalidTranslationLanguage.status, 400, "unsupported and Persian languages must not be accepted by title translation");
+
+const outboundTop = await worker.fetch(new Request("https://x.dev/api/videos/most-clicked"), { ...assetEnv, DB: outboundDb });
+assert.equal(outboundTop.status, 200);
+const outboundTopData = await outboundTop.json();
+assert.equal(outboundTopData.results[0].outbound_clicks, 2);
+assert.equal(outboundTopData.results[0].source_views, 24500, "a verified source view baseline must remain available alongside Pornigo referrals");
+const blockedOutbound = await worker.fetch(new Request("https://x.dev/api/outbound-click", {
+  method: "POST", headers: { origin: "https://evil.dev", "content-type": "application/json" }, body: JSON.stringify(outboundPayload)
+}), { ...assetEnv, DB: outboundDb });
+assert.equal(blockedOutbound.status, 403, "cross-origin outbound tracking must be rejected");
+
 // Client regression guards: internal scene pages, hover previews and clean browser history.
 const { readFile } = await import("node:fs/promises");
 const appSource = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
+const publicHtmlSource = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
 assert.ok(appSource.includes("routeController.abort()"));
-assert.ok(appSource.includes('section(ctx, "Recently indexed", "/catalogue/videos"'));
-assert.ok(!appSource.includes("Trending this week") && !appSource.includes('section(ctx, "Most popular"'));
+assert.ok(appSource.includes('section(ctx, tr("recentTitle"), "/catalogue/videos"'));
+assert.ok(appSource.includes('section(ctx, tr("trendingTitle"), "/videos/trending"') && appSource.includes('section(ctx, tr("mostClickedTitle"), "/videos/most-clicked"'));
 assert.ok(appSource.includes("suggestionController.abort()"));
 assert.ok(appSource.includes("routeVersion"));
 assert.ok(appSource.includes("if (!current(ctx)) return"));
 assert.ok(!["Back to Home", "Play video", "Press Play to request the official player", "safePlayerUrl", "adultembed.com"].some(value => appSource.includes(value)), "public client must not expose legacy player or navigation controls");
 assert.ok(appSource.includes("pointerenter"), "source-provided video previews should play on hover where available");
 assert.ok(appSource.includes("setTimeout(stopPreview, 8000)"), "available preview clips should stop after eight seconds");
-assert.ok(appSource.includes('if (image) image.addEventListener("error", () => link.remove(), { once: true })'), "cards with broken source covers must be removed");
+assert.ok(appSource.includes('if (image) image.addEventListener("error", () => shell.remove(), { once: true })'), "cards with broken source covers must be removed together with their save control");
 assert.ok(appSource.includes("pager-pages"), "search and taxonomy pages should render numbered pagination");
 assert.ok(appSource.includes('if (!/^\\d{1,12}$/.test(id))'), "numeric scene IDs must pass detail-page validation");
 assert.ok(appSource.includes('control.addEventListener("change", () => applyFilters())'), "catalogue filters must auto-apply when a selection changes");
 assert.ok(appSource.includes("section-more"), "homepage catalogue sections should link to their full listings");
-assert.ok(appSource.includes('const destination = `/video/'), "discovery cards must open the Pornigo scene detail page first");
+assert.ok(appSource.includes("function saveVideoButton") && appSource.includes("function renderSavedPage"), "saved videos should be stored locally and have a dedicated page");
+assert.ok(appSource.includes("pornigo-saved-videos-v1") && appSource.includes("pornigo-language"), "saved videos and language preferences must stay in browser storage");
+assert.ok(appSource.includes("Outbound source referral analytics") && appSource.includes("source hostname"), "the privacy page must disclose outbound referral event data and purpose");
+assert.ok(appSource.includes("function recordOutboundClick") || appSource.includes("function trackOutboundClick"), "source handoffs must trigger outbound click tracking");
+assert.ok(appSource.includes("Popularity") && appSource.includes("Source-reported views plus Pornigo referrals"), "public popularity must disclose its combined source/referral basis");
+assert.ok(appSource.includes('"/videos/trending"') && appSource.includes('"/videos/most-clicked"'), "Trending and Most Clicked pages should use their dedicated endpoints");
+assert.ok(publicHtmlSource.includes('id="language-select"') && !publicHtmlSource.includes('value="fa"'), "header language choices must exclude Persian");
+assert.ok(publicHtmlSource.includes('id="home-nav"') && publicHtmlSource.includes('href="/categories"'), "catalogue navigation must remain in its original homepage area");
+assert.ok(publicHtmlSource.includes('.home-nav{max-width:1480px') && publicHtmlSource.includes('flex-wrap:nowrap'), "homepage navigation must be compact and horizontally scrollable on mobile, not oversized grid cards");
+assert.ok(publicHtmlSource.includes('.detail-tag-list{max-height:116px'), "video tags should show no more than about three rows before expanding");
+
+assert.ok(!publicHtmlSource.slice(publicHtmlSource.indexOf("<footer>")).includes('aria-label="Explore the catalogue"'), "catalogue navigation must not be moved to the footer");
+assert.ok(appSource.includes('homeNav.hidden = Boolean(page)'), "the homepage catalogue navigation must be hidden on video and other internal pages");
+assert.ok(appSource.includes("translateSceneTitles") && appSource.includes("data-scene-id") && appSource.includes("scene.display_title"), "translated video titles must be applied to cards and video detail pages");
+assert.ok(appSource.includes("display_description") && appSource.includes("data-scene-description"), "source descriptions should be translated on video cards and details when supplied");
+assert.ok(appSource.includes("searchFocusGuardActive") && appSource.includes('if (searchFocusGuardActive)'), "Android Back while search is focused should dismiss the search keyboard without navigating");
+assert.ok(appSource.includes("suppressSearchPopstate") && appSource.includes("history.back()"), "search focus history guard should clean up without consuming the next real navigation");
+
+assert.ok(appSource.includes("suggestionController.abort()") && appSource.includes('input.blur()'), "search submit should close the keyboard and autocomplete panel");
+assert.ok(appSource.includes("detail-tag-list") && appSource.includes("tag-expand") && appSource.includes("is-expanded"), "video detail tags should collapse to a few rows with a View more control");
+assert.ok(appSource.includes("TAG_EXPAND_LABELS") && appSource.includes("Pokaż więcej") && appSource.includes("もっと見る"), "tag expand controls should use the selected site language");
+assert.ok(appSource.includes('applySceneTitleTranslations(normalized, grid, ctx)'), "saved video cards should also receive translated titles and descriptions");
+assert.ok(appSource.includes("for (let offset=0;offset<eligible.length;offset+=12)"), "title translations should cover all visible result batches, not only the first twelve cards");
+
+
+
+assert.ok(!publicHtmlSource.includes('aria-label="Main navigation"') && !publicHtmlSource.includes('href="/random"'), "the large header navigation and Random control must be removed");
+assert.ok(!appSource.includes('page === "random"'), "the removed Random control must not leave a public random page route");
+assert.ok(publicHtmlSource.includes('grid-template-areas:"brand tools" "search search"'), "mobile header should keep language and Saved opposite the logo in the top row");
+assert.ok(publicHtmlSource.includes('position:relative;top:auto;z-index:5'), "the public header must scroll normally and must not remain sticky");
+assert.ok(publicHtmlSource.includes('aria-label="Explore the catalogue"'), "catalogue navigation should remain reachable in the footer");
+assert.ok(appSource.includes('ctx.view.append(adSlot("home_top", ctx));'), "the top banner slot must be injected globally, including video details");
+assert.ok(appSource.includes('ad-slot ad-slot-top ad-slot-empty'), "the global banner position must remain reserved when no campaign is active");
+
+assert.ok(publicHtmlSource.includes('class="gate-card"') && publicHtmlSource.includes("I am under 18"), "the age gate should use the redesigned two-choice layout");
+assert.ok(appSource.includes('const destination = "/video/" + String(item.id)'), "discovery cards must open the Pornigo scene detail page first");
 assert.ok(!appSource.includes("location.replace(source)"), "opening the original source must preserve the Pornigo detail page in browser history");
 assert.ok(appSource.includes("href: source"), "the video poster must retain the original same-tab source destination");
-assert.ok(appSource.includes("showPreRoll(source)"), "the source poster must pass through the optional pre-roll gate");
+assert.ok(appSource.includes("showPreRoll(source, scene)"), "the source poster must pass scene metadata through the optional pre-roll gate and referral tracker");
 assert.ok(appSource.includes('adSlot("feed_inline", ctx)'), "video result lists must support between-card banner placements");
 assert.ok(appSource.includes('adSlot("detail_sidebar", ctx)') && appSource.includes('adSlot("detail_related", ctx)'), "video detail pages must expose managed banner placements");
 assert.ok(appSource.includes('recordAdEvent(ad, "preroll", "impression")'), "pre-roll impressions must be tracked");
@@ -488,7 +649,7 @@ assert.ok(appSource.includes("ad.skip_after_seconds"), "pre-roll skip timing mus
 assert.ok(appSource.includes("location.assign(source)"), "the original source must open in the same tab after the pre-roll gate");
 const { readFile: readAdminFile } = await import("node:fs/promises");
 const adminHtmlSource = await readAdminFile(new URL("../public/admin.html", import.meta.url), "utf8");
-const publicHtmlSource = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+assert.ok(adminHtmlSource.includes("Site-wide top banner under header"), "admin campaign placement must describe the global top banner accurately");
 assert.ok(publicHtmlSource.includes('href="/advertise">Advertise with Us'));
 assert.ok(publicHtmlSource.includes('href="/impressum">Impressum'));
 assert.ok(appSource.includes("function videoFeedbackPanel(videoId)"), "video detail pages must expose private accuracy feedback");
@@ -513,6 +674,24 @@ assert.equal(approvedIconBytes.toString("hex", 0, 8), "89504e470d0a1a0a", "appro
 assert.ok(publicHtmlSource.includes('--accent:#C2184A') && publicHtmlSource.includes('--accent2:#7041C8'), "site accents must use the approved crimson and violet palette");
 assert.ok(!publicHtmlSource.includes("#d42d9a"), "legacy bright pink accents must not override the approved brand palette");
 const workerSource = await readFile(new URL("../src/worker.js", import.meta.url), "utf8");
+assert.ok(!workerSource.includes("/videos/random"), "the unused Random API route must be fully removed");
+assert.ok(workerSource.includes('path === "/outbound-click"'), "outbound referral tracking endpoint must exist");
+assert.ok(workerSource.includes('path === "/locale"'), "country-aware locale endpoint must exist");
+assert.ok(workerSource.includes('AT:"de"') && workerSource.includes('FR:"fr"'), "locale endpoint must map visitor countries to supported languages");
+assert.ok(workerSource.includes('listPerverzijaScenes(new URLSearchParams({ sort: "newest"'), "trending must fall back to latest catalogue entries if referral stats are unavailable");
+assert.ok(appSource.includes("detectVisitorLanguage"), "visitor language must be detected automatically unless manually selected");
+assert.ok(appSource.includes("pornigo-interest-history-v1") && appSource.includes("30 * 24 * 60 * 60 * 1000"), "category interests must be stored locally with a 30-day expiry");
+
+assert.ok(workerSource.includes('path === "/api/admin/video-analytics"'), "admin video referral analytics endpoint must exist");
+assert.ok(workerSource.includes("video_outbound_click_events"), "outbound click events must be stored separately from advertising events");
+const wranglerConfig = await readFile(new URL("../wrangler.jsonc", import.meta.url), "utf8");
+assert.ok(wranglerConfig.includes('"ai"') && wranglerConfig.includes('"binding": "AI"'), "Cloudflare Workers AI must be bound for title translations");
+const titleTranslationMigration = await readFile(new URL("../migrations/0005_scene_title_translations.sql", import.meta.url), "utf8");
+assert.ok(titleTranslationMigration.includes("CREATE TABLE IF NOT EXISTS scene_title_translations"));
+assert.ok(workerSource.includes('path === "/translate-titles"'), "video title translation endpoint must exist");
+const outboundMigration = await readFile(new URL("../migrations/0004_outbound_clicks.sql", import.meta.url), "utf8");
+assert.ok(outboundMigration.includes("CREATE TABLE IF NOT EXISTS video_outbound_stats"));
+assert.ok(outboundMigration.includes("CREATE TABLE IF NOT EXISTS video_outbound_click_events"));
 assert.ok(workerSource.includes("const robotsMeta = noIndex ?"), "route-specific robots metadata must be applied consistently");
 assert.ok(workerSource.includes("async scheduled(_controller, env)"), "privacy data-retention cleanup must run on schedule");
 assert.ok(workerSource.includes("DELETE FROM ad_events WHERE created_at < ?"), "advertising events must have a finite retention period");
@@ -530,6 +709,8 @@ assert.ok(appSource.includes("Good-faith statement: I believe in good faith"), "
 const adminJsSource = await readAdminFile(new URL("../public/admin.js", import.meta.url), "utf8");
 assert.ok(adminHtmlSource.includes('id="feedback"') && adminJsSource.includes("/api/admin/feedback"), "the admin dashboard must manage private feedback and reports");
 assert.ok(adminHtmlSource.includes("Ad operations") && adminJsSource.includes("/api/admin/ads"), "admin dashboard must expose campaign management");
+assert.ok(adminHtmlSource.includes('id="video-analytics"') && adminJsSource.includes("/api/admin/video-analytics"), "admin dashboard must show outbound video referral analytics only");
+assert.ok(adminHtmlSource.includes("Only real outbound clicks") && adminJsSource.includes("Outbound clicks · all time"), "admin video analytics must exclude source view baselines");
 assert.ok(appSource.includes("per_page: 9"), "each compact related-video section should request no more than nine cards");
 assert.ok(appSource.includes('class: "related-section"') && appSource.includes('"View more"'), "related videos should use compact sections with a separate full-list link");
 assert.ok(!appSource.includes('class: "load-more"'), "video details must not expand into an unlimited related-video feed");
@@ -540,7 +721,7 @@ assert.ok(appSource.includes("ctx.restoreScroll?.()"), "category results and det
 assert.ok(appSource.includes('"/catalogue/categories/" + arg + "/videos"') && appSource.includes('"/catalogue/tags/" + arg + "/videos"'), "category and tag pages must have dedicated endpoints");
 assert.ok(!appSource.includes("Watch on official site") && !appSource.includes("This listing stays on Pornigo"), "detail page must not show a separate watch button or placeholder player message");
 assert.ok(appSource.includes("history.pushState({ pornigoRoute: true, scrollY: 0 }, \"\", target.pathname + target.search + target.hash)"), "new SPA routes should start at the top while preserving prior history scroll");
-assert.ok(appSource.includes("history.replaceState({ ...(history.state || {}), scrollY: window.scrollY }, \"\", location.href)"), "SPA navigation must save the scroll position for browser Back");
+assert.ok(appSource.includes("history.replaceState({ ...state, scrollY: window.scrollY }, \"\", location.href)"), "SPA navigation must save the scroll position for browser Back after removing temporary search guards");
 assert.ok(appSource.includes('history.scrollRestoration = "manual"'), "the app must control restoration after the category grid is rebuilt");
 assert.ok(appSource.includes("pendingScrollRestoreY"), "scroll saving must not overwrite the destination history entry while restoration is pending");
 assert.ok(appSource.includes("await document.fonts?.ready"), "scroll restoration should wait for fonts before positioning");
