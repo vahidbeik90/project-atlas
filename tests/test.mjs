@@ -495,6 +495,9 @@ const titleAI = {
     titleTranslationCalls++;
     assert.equal(model, "@cf/zai-org/glm-4.7-flash");
     assert.equal(input.temperature, 0);
+    assert.deepEqual(input.chat_template_kwargs, { enable_thinking: false, clear_thinking: true },
+      "GLM reasoning must be disabled so short title translation budgets produce visible translated text");
+    assert.ok(input.max_completion_tokens >= 256, "title translation must have enough output budget");
     const prompt = input.messages?.find(message => message.role === "user")?.content || "";
     const target = prompt.match(/Target language: [^(]+\(([a-z]{2})\)/);
     const source = prompt.match(/<SOURCE_TEXT>\n([\s\S]*?)\n<\/SOURCE_TEXT>/);
