@@ -73,6 +73,23 @@
     tr:["Daha fazla","Daha az"],ja:["もっと見る","閉じる"],zh:["查看更多","收起"],
     ar:["عرض المزيد","عرض أقل"],hi:["और देखें","कम देखें"],ko:["더 보기","접기"]
   };
+  const TRANSLATION_STATUS_LABELS = Object.freeze({
+    en:"Some video titles could not be translated. Please reload the page.",
+    de:"Einige Videotitel konnten nicht übersetzt werden. Bitte lade die Seite neu.",
+    es:"No se pudieron traducir algunos títulos de vídeo. Vuelve a cargar la página.",
+    fr:"Certains titres vidéo n’ont pas pu être traduits. Rechargez la page.",
+    pt:"Alguns títulos de vídeo não puderam ser traduzidos. Recarregue a página.",
+    it:"Alcuni titoli dei video non sono stati tradotti. Ricarica la pagina.",
+    ru:"Некоторые названия видео не удалось перевести. Перезагрузите страницу.",
+    nl:"Sommige videotitels konden niet worden vertaald. Laad de pagina opnieuw.",
+    pl:"Nie udało się przetłumaczyć niektórych tytułów filmów. Odśwież stronę.",
+    tr:"Bazı video başlıkları çevrilemedi. Lütfen sayfayı yenileyin.",
+    ja:"一部の動画タイトルを翻訳できませんでした。ページを再読み込みしてください。",
+    zh:"部分视频标题无法翻译。请重新加载页面。",
+    ar:"تعذرت ترجمة بعض عناوين الفيديو. يرجى إعادة تحميل الصفحة.",
+    hi:"कुछ वीडियो शीर्षकों का अनुवाद नहीं हो सका। कृपया पेज फिर से लोड करें।",
+    ko:"일부 동영상 제목을 번역하지 못했습니다. 페이지를 새로고침해 주세요."
+  });
   const tagExpandLabel = expanded => (TAG_EXPAND_LABELS[currentLanguage] || TAG_EXPAND_LABELS.en)[expanded ? 1 : 0];
   async function detectVisitorLanguage() {
     if (languageWasChosen) return;
@@ -332,6 +349,8 @@
     ).slice(0, 72);
     const translations = {};
     const descriptions = {};
+    const errors = [];
+    const failedTitles = new Set();
     for (let offset=0;offset<eligible.length;offset+=12) {
       if (ctx?.signal?.aborted || currentLanguage !== language) break;
       const batch = eligible.slice(offset,offset+12);
@@ -356,16 +375,26 @@
             }))
           })
         });
-        if (!response.ok) continue;
-        const data = await response.json();
-        if (!data || data.language !== language) continue;
+        const data = await response.json().catch(() => null);
+        if (!response.ok) {
+          errors.push(data?.code || `HTTP_${response.status}`);
+          for (const failure of data?.failed_titles || []) if (failure?.id) failedTitles.add(String(failure.id));
+          continue;
+        }
+        if (!data || data.language !== language || typeof data.translations !== "object") {
+          errors.push("INVALID_TRANSLATION_RESPONSE");
+          continue;
+        }
         Object.assign(translations, data.translations || {});
         Object.assign(descriptions, data.descriptions || {});
+        for (const failure of data.failed_titles || []) if (failure?.id) failedTitles.add(String(failure.id));
+        if (Array.isArray(data.failed_titles) && data.failed_titles.length) errors.push("PARTIAL_TRANSLATION_FAILURE");
       } catch (error) {
         if (error.name === "AbortError") break;
+        errors.push("NETWORK_ERROR");
       }
     }
-    return { titles: translations, descriptions };
+    return { titles: translations, descriptions, errors, failedTitles: [...failedTitles] };
   }
   async function applySceneTitleTranslations(items, container, ctx) {
     const language = currentLanguage;
@@ -387,8 +416,15 @@
       const descriptionNode = [...container.querySelectorAll("[data-scene-description]")].find(element => element.getAttribute("data-scene-description") === id);
       if (descriptionNode && item.display_description) descriptionNode.textContent = item.display_description;
     }
+    const showFailure = translatedData.errors.length > 0 || translatedData.failedTitles.length > 0;
+    const existingStatus = container.querySelector(".translation-status");
+    if (showFailure && !existingStatus) {
+      const label = TRANSLATION_STATUS_LABELS[language] || TRANSLATION_STATUS_LABELS.en;
+      container.prepend(h("p", { class:"mu translation-status", role:"status", style:"grid-column:1 / -1" }, label));
+    } else if (!showFailure && existingStatus) {
+      existingStatus.remove();
+    }
   }
-
   const card = item => {
     const preview = safeMedia(item.preview_url);
     const poster = safeMedia(item.thumbnail);
