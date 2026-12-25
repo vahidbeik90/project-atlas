@@ -64,6 +64,14 @@
     ko: { retry:"다시 시도", trendingFallback:"인기 목록을 준비 중입니다. 최신 추가 항목을 확인하세요.", interests:"관심사 기반 추천" }
   };
   const trExtra = key => EXTRA_TRANSLATIONS[currentLanguage]?.[key] || EXTRA_TRANSLATIONS.en[key] || key;
+  const TAG_EXPAND_LABELS = {
+    en:["View more","View less"],de:["Mehr anzeigen","Weniger anzeigen"],es:["Ver más","Ver menos"],
+    fr:["Voir plus","Voir moins"],pt:["Ver mais","Ver menos"],it:["Mostra altro","Mostra meno"],
+    ru:["Показать ещё","Скрыть"],nl:["Meer weergeven","Minder weergeven"],pl:["Pokaż więcej","Pokaż mniej"],
+    tr:["Daha fazla","Daha az"],ja:["もっと見る","閉じる"],zh:["查看更多","收起"],
+    ar:["عرض المزيد","عرض أقل"],hi:["और देखें","कम देखें"],ko:["더 보기","접기"]
+  };
+  const tagExpandLabel = expanded => (TAG_EXPAND_LABELS[currentLanguage] || TAG_EXPAND_LABELS.en)[expanded ? 1 : 0];
   async function detectVisitorLanguage() {
     if (languageWasChosen) return;
     try {
@@ -751,10 +759,10 @@
       performerLinks.length ? h("div", { class: "detail-block" }, h("b", {}, "Performers"), h("div", { class: "chips" }, performerLinks)) : null,
       tagLinks.length ? (() => {
         const tagList = h("div", { class: "chips detail-tag-list" }, tagLinks);
-        const expand = h("button", { type: "button", class: "tag-expand", hidden: true }, "View more");
+        const expand = h("button", { type: "button", class: "tag-expand", hidden: true }, tagExpandLabel(false));
         expand.addEventListener("click", () => {
           const expanded = tagList.classList.toggle("is-expanded");
-          expand.textContent = expanded ? "View less" : "View more";
+          expand.textContent = tagExpandLabel(expanded);
         });
         requestAnimationFrame(() => { expand.hidden = tagList.scrollHeight <= tagList.clientHeight + 2; });
         return h("div", { class: "detail-block" }, h("b", {}, "Tags"), tagList, expand);
