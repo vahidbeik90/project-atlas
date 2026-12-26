@@ -664,7 +664,7 @@ assert.ok(!publicHtmlSource.slice(publicHtmlSource.indexOf("<footer>")).includes
 assert.ok(appSource.includes('homeNav.hidden = Boolean(page)'), "the homepage catalogue navigation must be hidden on video and other internal pages");
 assert.ok(appSource.includes("translateSceneTitles") && appSource.includes("data-scene-id") && appSource.includes("scene.display_title"), "translated video titles must be applied to cards and video detail pages");
 assert.ok(appSource.includes("pendingSceneTitleTranslations") && appSource.includes("inFlightSceneTitleTranslations") && appSource.includes("sceneTitleTranslationCache"), "homepage title translations should coalesce, deduplicate in-flight scenes and cache completed scenes");
-assert.ok(appSource.includes("SCENE_TITLE_TRANSLATION_BATCH_SIZE = 12") && appSource.includes("SCENE_TITLE_TRANSLATION_DEBOUNCE_MS = 80"), "concurrent section results should be gathered into bounded translation batches");
+assert.ok(appSource.includes("SCENE_TITLE_TRANSLATION_BATCH_SIZE = 8") && appSource.includes("SCENE_TITLE_TRANSLATION_DEBOUNCE_MS = 80"), "concurrent section results should be gathered into bounded translation batches");
 assert.ok(!appSource.includes("let sceneTitleTranslationQueue = Promise.resolve()"), "homepage sections must not wait behind the old one-request-per-section serial queue");
 assert.ok(appSource.includes("item.__includeDescription"), "coalescing must preserve description translation for video detail pages");
 assert.ok(appSource.includes("display_description") && appSource.includes("data-scene-description"), "source descriptions should be translated on video cards and details when supplied");
