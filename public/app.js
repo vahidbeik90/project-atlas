@@ -118,12 +118,12 @@
     return button;
   }
   function sourceViewsElement(item, detail = false) {
-    const rawViews = item?.views;
+    const rawViews = item?.views ?? item?.source_views;
     if (rawViews === null || rawViews === undefined || rawViews === "") return null;
     const views = Number(rawViews);
     if (!Number.isSafeInteger(views) || views < 0) return null;
     const source = String(item?.source_site || "the original source");
-    return h("span", { class:detail ? "detail-popularity" : "card-popularity", title:`Views reported by ${source}`, "aria-label":`${views.toLocaleString()} source views` }, h("span", { "aria-hidden":"true" }, "◉"), h("strong", {}, views.toLocaleString()), h("span", { class:"pop-label" }, "Views"));
+    return h("span", { class:detail ? "detail-popularity" : "card-popularity", title:`Source-reported views from ${source}`, "aria-label":`${views.toLocaleString()} source views` }, h("span", { "aria-hidden":"true" }, "◉"), h("strong", {}, views.toLocaleString()), h("span", { class:"pop-label" }, "Views"));
   }
   function trackOutboundClick(scene) {
     const body = { video_id:scene?.id, title:scene?.title, thumbnail_url:scene?.thumbnail, duration:scene?.duration, source_site:scene?.source_site, source_url:scene?.source_url, source_views:scene?.views }; const payload = JSON.stringify(body);
