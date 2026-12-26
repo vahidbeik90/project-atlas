@@ -348,7 +348,7 @@
   const pendingSceneTitleTranslations = new Map();
   const inFlightSceneTitleTranslations = new Map();
   const sceneTitleTranslationCache = new Map();
-  const SCENE_TITLE_TRANSLATION_STORAGE_KEY = "pornigo-title-translations-v1";
+  const SCENE_TITLE_TRANSLATION_STORAGE_KEY = "pornigo-title-translations-v2";
   const SCENE_TITLE_TRANSLATION_CACHE_TTL_MS = 90 * 24 * 60 * 60 * 1000;
   let sceneTitleTranslationFlushTimer = null;
   let sceneTitleTranslationPersistTimer = null;
