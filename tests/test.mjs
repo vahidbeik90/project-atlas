@@ -589,7 +589,7 @@ for (let index=0;index<supportedTranslationLanguages.length;index++) {
     assert.equal(body.translations[String(1613000 + index)], "Ein englischer Katalogtitel");
   } else {
     assert.ok(body.translations[String(1613000 + index)].startsWith(titleLanguageNames[language] + " translation:"),
-      \`the \${language} target should be passed as a valid M2M100 language code\`);
+      `the \${language} target should be passed as a valid M2M100 language code`);
   }
 }
 
