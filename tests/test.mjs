@@ -499,39 +499,24 @@ const titleLanguageNames = {
 const titleAI = {
   async run(model, input) {
     titleTranslationCalls++;
-    assert.equal(model, "@cf/zai-org/glm-4.7-flash");
-    assert.ok(Array.isArray(input.messages) && input.messages.length === 2, "translation must use chat messages");
-    assert.deepEqual(input.chat_template_kwargs, { enable_thinking:false, clear_thinking:true });
-    assert.equal(input.max_completion_tokens, 512);
-    const instructions = input.messages[0].content;
-    const sourceText = input.messages[1].content;
-    assert.match(instructions, /automatically identify the source language/i);
-    assert.match(instructions, /do not assume it is English/i);
-    const target = Object.entries(titleLanguageNames).find(([,name]) => instructions.includes("into " + name))?.[0];
-    assert.ok(target, "translation prompt must name one of the supported target languages");
-    let generated = sourceText;
+    assert.equal(model, "@cf/meta/m2m100-1.2b");
+    assert.equal(input.source_lang, "en", "ASCII English source titles should not trust misleading provider language metadata");
+    assert.ok(titleLanguageNames[input.target_lang], "M2M100 must receive a supported target language code");
+    const target = input.target_lang;
+    let generated = input.text;
     if (target === "de") {
-      if (!sourceText.includes("ZXQPN")) {
-        generated = "German translation: " + generated;
-      } else {
-        if (sourceText.includes("ZXQPN1TOKEN")) {
-          generated = generated
-            .replace(/ZXQPN0TOKEN/g, "Sample Studio")
-            .replace(/ZXQPN1TOKEN/g, "Sample Performer");
-        } else {
-          generated = generated.replace(/ZXQPN0TOKEN/g, "Sample Performer");
-        }
-        generated = generated
-          .replace(/\bmeets\b/gi, "trifft")
-          .replace(/\bin a scene\b/gi, "in einer Szene")
-          .replace(/\bA source synopsis starring\b/gi, "Eine Beschreibung mit")
-          .replace(/An English catalogue title/g, "Ein englischer Katalogtitel")
-          .replace(/A Beautiful Summer Morning/g, "Ein schöner Sommermorgen");
-      }
+      generated = generated
+        .replace(/ZXQPN0TOKEN/g, "Sample Studio")
+        .replace(/ZXQPN1TOKEN/g, "Sample Performer")
+        .replace(/\\bmeets\\b/gi, "trifft")
+        .replace(/\\bin a scene\\b/gi, "in einer Szene")
+        .replace(/\\bA source synopsis starring\\b/gi, "Eine Beschreibung mit")
+        .replace(/An English catalogue title/g, "Ein englischer Katalogtitel")
+        .replace(/A Beautiful Summer Morning/g, "Ein schöner Sommermorgen");
     } else {
       generated = titleLanguageNames[target] + " translation: " + generated;
     }
-    return { choices: [{ message: { content: generated } }] };
+    return { translated_text: generated };
   }
 };
 const titleTranslationPayload = {
@@ -566,7 +551,7 @@ assert.ok(translatedBody.translations["1611928"].includes("Sample Performer"));
 assert.ok(translatedBody.translations["1611928"].includes("trifft") && translatedBody.translations["1611928"].endsWith("in einer Szene"),
   "an ASCII title with misleading provider metadata must be auto-detected and translated to German");
 assert.ok(translatedBody.descriptions["1611928"].includes("Sample Performer"), "source-provided video descriptions should be translated and preserve performer names");
-assert.equal(translatedBody.model, "@cf/zai-org/glm-4.7-flash");
+assert.equal(translatedBody.model, "@cf/meta/m2m100-1.2b");
 assert.equal(titleTranslationCalls, 2, "title and description should each be translated once");
 const cachedTranslatedResponse = await translateRequest();
 assert.equal(cachedTranslatedResponse.status, 200);
@@ -581,8 +566,13 @@ for (let index=0;index<supportedTranslationLanguages.length;index++) {
   }, { ...assetEnv, DB: new FakeD1(), AI: titleAI });
   assert.equal(response.status, 200, `title translation should accept the supported locale ${language}`);
   const body = await response.json();
-  assert.ok(body.translations[String(1613000 + index)].startsWith(titleLanguageNames[language] + " translation:"),
-    `the ${language} target should be passed as a real language name to the translator`);
+  if (language === "en") {
+    assert.equal(body.translations[String(1613000 + index)], "Una notte speciale",
+      "English target should return the source unchanged when detected as English");
+  } else {
+    assert.ok(body.translations[String(1613000 + index)].startsWith(titleLanguageNames[language] + " translation:"),
+      `the ${language} target should be passed as a valid M2M100 language code`);
+  }
 }
 
 const sameLanguageResponse = await translateRequest(
@@ -610,7 +600,7 @@ assert.equal(failedAiBody.failed_titles[0].id, "1611928");
 
 const untranslatedResponse = await translateRequest(
   { language:"de", items:[{ id:"1614000", title:"Une très belle journée", source_language:"en", preserve:[] }] },
-  { ...assetEnv, DB:new FakeD1(), AI:{ async run(_model,input) { return { choices:[{message:{content:input.messages[1].content}}] }; } } }
+  { ...assetEnv, DB:new FakeD1(), AI:{ async run(_model,input) { return { translated_text: input.text }; } } }
 );
 assert.equal(untranslatedResponse.status,503,"an unchanged French response must be rejected rather than cached as German");
 assert.equal((await untranslatedResponse.json()).code,"AI_UNTRANSLATED_RESPONSE");
