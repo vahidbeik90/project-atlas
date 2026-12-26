@@ -516,7 +516,6 @@ async function hashTitle(text) {
 }
 function detectTitleSourceLanguage(title, hint) {
   const cleanHint = String(hint || "").toLowerCase().split("-")[0];
-  if (TITLE_TRANSLATION_LANGUAGES.has(cleanHint)) return cleanHint;
   const text = String(title || "");
   if (/[ぁ-ゟ゠-ヿ]/u.test(text)) return "ja";
   if (/[\u4e00-\u9fff]/u.test(text)) return "zh";
@@ -534,6 +533,7 @@ function detectTitleSourceLanguage(title, hint) {
   if (/[àèìòù]/iu.test(text) || includesAny([" il "," lo "," gli "," una "," che "," con "," per "])) return "it";
   if (includesAny([" het "," een "," van "," voor "," met "," niet "])) return "nl";
   if (/[ąćęłńóśźż]/iu.test(text) || includesAny([" i "," oraz "," jest "," nie "," dla "])) return "pl";
+  if (TITLE_TRANSLATION_LANGUAGES.has(cleanHint) && cleanHint !== "de") return cleanHint;
   return "en";
 }
 function protectTitleNames(title, names) {
