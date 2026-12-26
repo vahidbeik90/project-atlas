@@ -537,7 +537,7 @@
   async function translateSceneTitles(items, ctx, options = {}) {
     const language = currentLanguage;
     const eligible = (Array.isArray(items) ? items : []).filter(item =>
-      item && item.id && item.title && /^\\d{1,12}$/.test(String(item.id).replace(/^pvdb-/, ""))
+      item && item.id && item.title && /^\d{1,12}$/.test(String(item.id).replace(/^pvdb-/, ""))
     );
     const results = await Promise.all(eligible.map(item =>
       requestSceneTitleTranslation(item, language, Boolean(options.includeDescriptions))
