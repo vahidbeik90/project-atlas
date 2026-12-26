@@ -537,7 +537,7 @@ function detectTitleSourceLanguage(title, hint, targetLanguage) {
   if (includesAny([" het "," een "," van "," voor "," met "," niet "," zijn "," mooie "])) return "nl";
   if (/[ąćęłńóśźż]/iu.test(text) || includesAny([" oraz "," jest "," nie "," dla "," się "," kobieta "," dziewczyna "])) return "pl";
   if (includesAny([" the "," and "," with "," for "," from "," about "," she "," he "," her "," his "," my "," your "," me "," is "," are "," was "," were "," in "," on "," to "," of "," a "," an "])) return "en";
-  if (TITLE_TRANSLATION_LANGUAGES.has(cleanHint) && cleanHint !== targetLanguage) return cleanHint;
+  if (TITLE_TRANSLATION_LANGUAGES.has(cleanHint)) return cleanHint;
   return "en";
 }
 function protectTitleNames(title, names) {
@@ -602,10 +602,7 @@ async function translateOneSceneTitle(env, item, language) {
       } catch (error) {
         throw translationFailure("AI_MODEL_ERROR", error?.message || error);
       }
-      translated = cleanOutboundText(
-        typeof result === "string" ? result : result?.translated_text || result?.translation || "",
-        1600
-      );
+      translated = cleanOutboundText(extractGeneratedText(result), 1600);
       if (!translated) throw translationFailure("AI_EMPTY_RESPONSE");
       for (const protectedName of protectedTitle.protectedNames) {
         const tokenPattern = new RegExp(protectedName.token, "i");
