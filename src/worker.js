@@ -412,7 +412,7 @@ function keepSourceMetadataOnly(result) {
 }
 async function getMostClickedVideos(db, limit = 24) {
   const size = Math.min(100, Math.max(1, Number(limit) || 24));
-  const result = await db.prepare(`SELECT video_id,title,thumbnail_url AS thumbnail,duration,source_site
+  const result = await db.prepare(`SELECT video_id,title,thumbnail_url AS thumbnail,duration,source_site,source_views
     FROM video_outbound_stats WHERE clicks_total>0
     ORDER BY clicks_total DESC,last_clicked_at DESC LIMIT ?`).bind(size).all();
   return (result.results || []).map(item => ({ ...item, id: "pvdb-" + item.video_id, source_link_type: "watch" }));
@@ -422,7 +422,7 @@ async function getTrendingVideos(db, limit = 24) {
   const cutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
   let popular = [];
   if (db) {
-    const rows = await db.prepare(`SELECT s.video_id,s.title,s.thumbnail_url AS thumbnail,s.duration,s.source_site
+    const rows = await db.prepare(`SELECT s.video_id,s.title,s.thumbnail_url AS thumbnail,s.duration,s.source_site,s.source_views
       FROM video_outbound_click_events e JOIN video_outbound_stats s ON s.video_id=e.video_id
       WHERE e.created_at>=? GROUP BY s.video_id
       ORDER BY COUNT(e.id) DESC,MAX(e.created_at) DESC LIMIT ?`).bind(cutoff,size).all();
