@@ -343,7 +343,7 @@
     return relative.format(-years, "year");
   }
 
-  const SCENE_TITLE_TRANSLATION_BATCH_SIZE = 12;
+  const SCENE_TITLE_TRANSLATION_BATCH_SIZE = 8;
   const SCENE_TITLE_TRANSLATION_DEBOUNCE_MS = 80;
   const pendingSceneTitleTranslations = new Map();
   const inFlightSceneTitleTranslations = new Map();
