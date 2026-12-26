@@ -1594,9 +1594,17 @@
   }, true);
   addEventListener("click", event => {
     const link = event.target.closest("a");
+    if (link?.closest(".site-menu")) {
+      const menu = link.closest(".site-menu");
+      if (menu) menu.open = false;
+    }
     if (link && !link.target && link.origin === location.origin && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
       event.preventDefault(); go(link.href);
     }
+  });
+  document.addEventListener("pointerdown", event => {
+    const menu = document.querySelector(".site-menu");
+    if (menu?.open && !menu.contains(event.target)) menu.open = false;
   });
   document.getElementById("sf").onsubmit = event => {
     event.preventDefault();
