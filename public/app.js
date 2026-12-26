@@ -343,22 +343,7 @@
     return relative.format(-years, "year");
   }
 
-  let activeSceneTitleTranslations = 0;
-  const queuedSceneTitleTranslations = [];
-  function withSceneTitleTranslationSlot(task) {
-    return new Promise((resolve, reject) => {
-      const start = () => {
-        activeSceneTitleTranslations += 1;
-        Promise.resolve().then(task).then(resolve, reject).finally(() => {
-          activeSceneTitleTranslations -= 1;
-          const next = queuedSceneTitleTranslations.shift();
-          if (next) next();
-        });
-      };
-      if (activeSceneTitleTranslations < 2) start();
-      else queuedSceneTitleTranslations.push(start);
-    });
-  }
+  let sceneTitleTranslationQueue = Promise.resolve();
   async function performSceneTitleTranslations(items, ctx, { includeDescriptions = false } = {}) {
     const language = currentLanguage;
     const eligible = (Array.isArray(items) ? items : []).filter(item =>
@@ -441,7 +426,12 @@
     return { titles: translations, descriptions, errors, failedTitles: [...failedTitles], diagnostics };
   }
   function translateSceneTitles(items, ctx, options = {}) {
-    return withSceneTitleTranslationSlot(() => performSceneTitleTranslations(items, ctx, options));
+    const task = sceneTitleTranslationQueue.then(
+      () => performSceneTitleTranslations(items, ctx, options),
+      () => performSceneTitleTranslations(items, ctx, options)
+    );
+    sceneTitleTranslationQueue = task.then(() => undefined, () => undefined);
+    return task;
   }
   async function applySceneTitleTranslations(items, container, ctx) {
     const language = currentLanguage;
