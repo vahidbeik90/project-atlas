@@ -511,7 +511,10 @@ function translationFailure(code, diagnostic = "") {
   return error;
 }
 async function hashTitle(text) {
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
+  // Version the cache namespace so legacy rows that stored untranslated source
+  // titles as successful translations are never returned as valid translations.
+  const cacheInput = `pornigo-title-translation-v2\\0${TITLE_TRANSLATION_MODEL}\\0${text}`;
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(cacheInput)));
   return [...digest].map(byte => byte.toString(16).padStart(2,"0")).join("");
 }
 function detectTitleSourceLanguage(title, hint) {
