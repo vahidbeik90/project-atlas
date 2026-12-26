@@ -346,6 +346,7 @@
   const SCENE_TITLE_TRANSLATION_BATCH_SIZE = 12;
   const SCENE_TITLE_TRANSLATION_DEBOUNCE_MS = 80;
   const pendingSceneTitleTranslations = new Map();
+  const inFlightSceneTitleTranslations = new Map();
   const sceneTitleTranslationCache = new Map();
   let sceneTitleTranslationFlushTimer = null;
   let sceneTitleTranslationFlushActive = false;
@@ -478,6 +479,7 @@
         for (const [key, request] of pendingSceneTitleTranslations) {
           if (request.language !== language || batch.length >= SCENE_TITLE_TRANSLATION_BATCH_SIZE) continue;
           pendingSceneTitleTranslations.delete(key);
+          inFlightSceneTitleTranslations.set(key, request);
           batch.push(request);
         }
         if (!batch.length) continue;
@@ -509,6 +511,7 @@
             failed: (translatedData.failedTitles || []).includes(id),
             diagnostics: translatedData.diagnostics || { language }
           };
+          inFlightSceneTitleTranslations.delete(request.key);
           cacheSceneTitleTranslation(request.key, value);
           request.resolve(value);
         }
@@ -523,6 +526,8 @@
     const key = sceneTitleTranslationKey(item, language, includeDescriptions);
     const cached = sceneTitleTranslationCache.get(key);
     if (cached) return Promise.resolve(cached);
+    const inFlight = inFlightSceneTitleTranslations.get(key);
+    if (inFlight) return inFlight.promise;
     const pending = pendingSceneTitleTranslations.get(key);
     if (pending) return pending.promise;
     let resolve;
