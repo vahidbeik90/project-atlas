@@ -526,7 +526,7 @@ function detectTitleSourceLanguage(title, hint, targetLanguage) {
   if (/[\u0900-\u097f]/u.test(text)) return "hi";
   if (/[\uac00-\ud7af]/u.test(text)) return "ko";
   if (/[\u0400-\u04ff]/u.test(text)) return "ru";
-  const lower = \` \${text.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ")} \`;
+  const lower = " " + text.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ") + " ";
   const includesAny = words => words.some(word => lower.includes(word));
   if (/[ğışİı]/u.test(text) || includesAny([" ve "," için "," değil "," çok "])) return "tr";
   if (/[äöüß]/u.test(text) || includesAny([" der "," die "," das "," und "," mit "," für "," nicht "," ein "," eine "," ist "])) return "de";
