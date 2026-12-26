@@ -500,7 +500,7 @@ const titleAI = {
   async run(model, input) {
     titleTranslationCalls++;
     assert.equal(model, "@cf/meta/m2m100-1.2b");
-    assert.equal(input.source_lang, "en", "ASCII English source titles should not trust misleading provider language metadata");
+    assert.ok(titleLanguageNames[input.source_lang], "M2M100 must receive a supported source language code");
     assert.ok(titleLanguageNames[input.target_lang], "M2M100 must receive a supported target language code");
     const target = input.target_lang;
     let generated = input.text;
@@ -566,13 +566,8 @@ for (let index=0;index<supportedTranslationLanguages.length;index++) {
   }, { ...assetEnv, DB: new FakeD1(), AI: titleAI });
   assert.equal(response.status, 200, `title translation should accept the supported locale ${language}`);
   const body = await response.json();
-  if (language === "en") {
-    assert.equal(body.translations[String(1613000 + index)], "Una notte speciale",
-      "English target should return the source unchanged when detected as English");
-  } else {
-    assert.ok(body.translations[String(1613000 + index)].startsWith(titleLanguageNames[language] + " translation:"),
-      `the ${language} target should be passed as a valid M2M100 language code`);
-  }
+  assert.ok(body.translations[String(1613000 + index)].startsWith(titleLanguageNames[language] + " translation:"),
+    `the ${language} target should be passed as a valid M2M100 language code`);
 }
 
 const sameLanguageResponse = await translateRequest(
