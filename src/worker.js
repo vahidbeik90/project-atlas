@@ -576,7 +576,7 @@ async function translateOneSceneTitle(env, item, language) {
   if (!env.AI || typeof env.AI.run !== "function") throw translationFailure("AI_BINDING_MISSING");
   const sourceLanguage = detectTitleSourceLanguage(title, item.source_language, language);
   if (sourceLanguage === language) return title;
-  // Reuse the original M2M100 cache key so previously successful translations remain available.
+  // Use the versioned cache namespace: legacy rows may contain untranslated source text.
   const sourceHash = await hashTitle(title);
   try {
     const cached = await env.DB?.prepare("SELECT translated_title FROM scene_title_translations WHERE scene_id=? AND language_code=? AND source_hash=?").bind(id,language,sourceHash).first();
