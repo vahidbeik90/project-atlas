@@ -118,7 +118,7 @@
     return button;
   }
   function sourceViewsElement(item, detail = false) {
-    const rawViews = item?.views ?? item?.source_views;
+    const rawViews = item?.views;
     if (rawViews === null || rawViews === undefined || rawViews === "") return null;
     const views = Number(rawViews);
     if (!Number.isSafeInteger(views) || views < 0) return null;
