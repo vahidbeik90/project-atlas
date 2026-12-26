@@ -519,11 +519,11 @@ function detectTitleSourceLanguage(title, hint) {
   if (TITLE_TRANSLATION_LANGUAGES.has(cleanHint)) return cleanHint;
   const text = String(title || "");
   if (/[ぁ-ゟ゠-ヿ]/u.test(text)) return "ja";
-  if (/[\\u4e00-\\u9fff]/u.test(text)) return "zh";
-  if (/[\\u0600-\\u06ff]/u.test(text)) return "ar";
-  if (/[\\u0900-\\u097f]/u.test(text)) return "hi";
-  if (/[\\uac00-\\ud7af]/u.test(text)) return "ko";
-  if (/[\\u0400-\\u04ff]/u.test(text)) return "ru";
+  if (/[\u4e00-\u9fff]/u.test(text)) return "zh";
+  if (/[\u0600-\u06ff]/u.test(text)) return "ar";
+  if (/[\u0900-\u097f]/u.test(text)) return "hi";
+  if (/[\uac00-\ud7af]/u.test(text)) return "ko";
+  if (/[\u0400-\u04ff]/u.test(text)) return "ru";
   const lower = text.toLowerCase();
   const includesAny = words => words.some(word => lower.includes(word));
   if (/[ğışİı]/u.test(text) || includesAny([" ve "," için "," değil "," çok "])) return "tr";
@@ -566,7 +566,7 @@ function extractGeneratedText(result) {
 }
 async function translateOneSceneTitle(env, item, language) {
   const id = String(item.id || "").replace(/^pvdb-/, "");
-  if (!/^\\d{1,12}$/.test(id)) throw translationFailure("INVALID_SCENE_ID");
+  if (!/^\d{1,12}$/.test(id)) throw translationFailure("INVALID_SCENE_ID");
   const title = cleanOutboundText(item.title, 1200);
   if (!title) throw translationFailure("EMPTY_SOURCE_TEXT");
   if (!env.AI || typeof env.AI.run !== "function") throw translationFailure("AI_BINDING_MISSING");
@@ -605,7 +605,7 @@ async function translateOneSceneTitle(env, item, language) {
   }
   const comparable = value => cleanOutboundText(value, 1600)
     .normalize("NFKC").toLocaleLowerCase()
-    .replace(/[\\p{P}\\p{S}\\s]/gu, "");
+    .replace(/[\p{P}\p{S}\\s]/gu, "");
   if (comparable(translated) === comparable(title) && sourceLanguage !== language) {
     throw translationFailure("AI_UNTRANSLATED_RESPONSE");
   }
