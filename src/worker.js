@@ -593,7 +593,8 @@ async function translateOneSceneTitle(env, item, language) {
             `Translate the supplied video title or synopsis into ${targetLanguage}.`,
             "Automatically identify the source language from the text itself; do not assume it is English and do not rely on upstream language metadata.",
             "Translate faithfully without summarizing, censoring, adding explanations, or changing the meaning.",
-            "Keep names, performer names, studio names, brands, numbers, and model placeholders exactly as written.",
+            "Keep names, performer names, studio names, brands, and numbers exactly as written.",
+            "Never expose or reproduce internal placeholder tokens such as ZXQPN0TOKEN; restore every protected name exactly.",
             "If the supplied text is already in the target language, return it unchanged.",
             "Return only the translated text, without a label, quotation marks, markdown, or commentary."
           ].join(" ")
@@ -617,6 +618,7 @@ async function translateOneSceneTitle(env, item, language) {
     if (tokenPattern.test(translated)) translated = translated.replace(tokenPattern, protectedName.name);
   }
   if (!translated || translated.length < 2) throw translationFailure("AI_INVALID_RESPONSE");
+  if (/ZXQPN/i.test(translated)) throw translationFailure("AI_PROTECTED_TOKEN_LEAK");
   const comparable = value => cleanOutboundText(value, 1600)
     .normalize("NFKC").toLocaleLowerCase()
     .replace(/[\p{P}\p{S}\s]/gu, "");
