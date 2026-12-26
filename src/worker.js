@@ -520,24 +520,28 @@ async function hashTitle(text) {
 function detectTitleSourceLanguage(title, hint, targetLanguage) {
   const cleanHint = String(hint || "").toLowerCase().split("-")[0];
   const text = String(title || "");
+  // Non-Latin scripts are strong evidence and take precedence over metadata hints.
   if (/[ぁ-ゟ゠-ヿ]/u.test(text)) return "ja";
   if (/[\u4e00-\u9fff]/u.test(text)) return "zh";
   if (/[\u0600-\u06ff]/u.test(text)) return "ar";
   if (/[\u0900-\u097f]/u.test(text)) return "hi";
   if (/[\uac00-\ud7af]/u.test(text)) return "ko";
   if (/[\u0400-\u04ff]/u.test(text)) return "ru";
+  // For Latin-script titles, trust a supported source-language hint before
+  // guessing from isolated words. Provider hints prevent names/adjectives such
+  // as "petite" or "grande" in English titles from being mistaken for French.
+  if (TITLE_TRANSLATION_LANGUAGES.has(cleanHint)) return cleanHint;
   const lower = " " + text.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ") + " ";
   const includesAny = words => words.some(word => lower.includes(word));
   if (/[ğışİı]/u.test(text) || includesAny([" ve "," için "," değil "," çok "])) return "tr";
   if (/[äöüß]/u.test(text) || includesAny([" der "," die "," das "," und "," mit "," für "," nicht "," ein "," eine "," ist "])) return "de";
   if (/[ãõ]/u.test(text) || includesAny([" não "," você "," muito "," dos "," das "," está "," noite "," mulher "," homem "])) return "pt";
   if (/[ñ¿¡]/u.test(text) || includesAny([" los "," las "," que "," para "," con "," del "," por "," está "," muy "," noche "," mujer "," chica "," hombre "])) return "es";
-  if (/[àâçéèêëîïôùûüÿœ]/iu.test(text) || includesAny([" le "," les "," des "," une "," avec "," pour "," pas "," dans "," belle "," femme "," journée "," petite "," petit "," grande "," grand "," chez "])) return "fr";
+  if (/[àâçéèêëîïôùûüÿœ]/iu.test(text) || includesAny([" le "," les "," des "," une "," avec "," pour "," pas "," dans "," belle "," femme "," journée "," chez "])) return "fr";
   if (/[àèìòù]/iu.test(text) || includesAny([" il "," lo "," gli "," che "," per "," notte "," speciale "," della "," nel "," sono "," donna "," uomo "," ragazza "])) return "it";
   if (includesAny([" het "," een "," van "," voor "," met "," niet "," zijn "," mooie "])) return "nl";
   if (/[ąćęłńóśźż]/iu.test(text) || includesAny([" oraz "," jest "," nie "," dla "," się "," kobieta "," dziewczyna "])) return "pl";
   if (includesAny([" the "," and "," with "," for "," from "," about "," she "," he "," her "," his "," my "," your "," me "," is "," are "," was "," were "," in "," on "," to "," of "," a "," an "])) return "en";
-  if (TITLE_TRANSLATION_LANGUAGES.has(cleanHint)) return cleanHint;
   return "en";
 }
 function protectTitleNames(title, names) {
