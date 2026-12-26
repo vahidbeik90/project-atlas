@@ -528,9 +528,9 @@ function detectTitleSourceLanguage(title, hint) {
   if (/[ğışİı]/u.test(text) || includesAny([" ve "," için "," değil "," çok "])) return "tr";
   if (/[äöüß]/u.test(text) || includesAny([" der "," die "," das "," und "," mit "," für "," nicht "])) return "de";
   if (/[ãõ]/u.test(text) || includesAny([" não "," uma "," você "," para "," com "," muito "])) return "pt";
-  if (/[ñ¿¡]/u.test(text) || includesAny([" el "," la "," los "," las "," una "," que "," para "," con "])) return "es";
+  if (/[ñ¿¡]/u.test(text) || includesAny([" el "," la "," los "," las "," que "," para "," con "])) return "es";
   if (/[àâçéèêëîïôùûüÿœ]/iu.test(text) || includesAny([" le "," les "," des "," une "," avec "," pour "," pas "])) return "fr";
-  if (/[àèìòù]/iu.test(text) || includesAny([" il "," lo "," gli "," una "," che "," con "," per "])) return "it";
+  if (/[àèìòù]/iu.test(text) || includesAny([" il "," lo "," gli "," una "," che "," con "," per "," notte "," speciale "])) return "it";
   if (includesAny([" het "," een "," van "," voor "," met "," niet "])) return "nl";
   if (/[ąćęłńóśźż]/iu.test(text) || includesAny([" i "," oraz "," jest "," nie "," dla "])) return "pl";
   if (TITLE_TRANSLATION_LANGUAGES.has(cleanHint) && cleanHint !== "de") return cleanHint;
