@@ -348,8 +348,12 @@
   const pendingSceneTitleTranslations = new Map();
   const inFlightSceneTitleTranslations = new Map();
   const sceneTitleTranslationCache = new Map();
+  const SCENE_TITLE_TRANSLATION_STORAGE_KEY = "pornigo-title-translations-v1";
+  const SCENE_TITLE_TRANSLATION_CACHE_TTL_MS = 90 * 24 * 60 * 60 * 1000;
   let sceneTitleTranslationFlushTimer = null;
+  let sceneTitleTranslationPersistTimer = null;
   let sceneTitleTranslationFlushActive = false;
+  restoreSceneTitleTranslationCache();
 
   async function performSceneTitleTranslations(items, ctx, { includeDescriptions = false, language: requestedLanguage = currentLanguage } = {}) {
     const language = requestedLanguage;
@@ -432,21 +436,67 @@
     console.debug("[PORNIGO_TITLE_TRANSLATION]", { ...diagnostics, errors: [...errors] });
     return { titles: translations, descriptions, errors, failedTitles: [...failedTitles], diagnostics };
   }
-  function sceneTitleTranslationKey(item, language, includeDescriptions) {
+  function sceneTitleTranslationKey(item, language) {
     const id = String(item?.id || "").replace(/^pvdb-/, "");
-    return JSON.stringify([
-      language, id, String(item?.title || ""),
-      includeDescriptions ? String(item?.description || "") : ""
-    ]);
+    // Cards and detail pages share one key; descriptions are added to the same entry.
+    return JSON.stringify([language, id, String(item?.title || "")]);
+  }
+
+  function restoreSceneTitleTranslationCache() {
+    try {
+      const raw = localStorage.getItem(SCENE_TITLE_TRANSLATION_STORAGE_KEY);
+      const entries = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(entries)) return;
+      const cutoff = Date.now() - SCENE_TITLE_TRANSLATION_CACHE_TTL_MS;
+      for (const entry of entries.slice(-300)) {
+        if (!Array.isArray(entry) || entry.length < 3) continue;
+        const [key, cached, savedAt] = entry;
+        if (typeof key !== "string" || !cached || !Number.isFinite(Number(savedAt)) || Number(savedAt) < cutoff) continue;
+        const title = typeof cached.title === "string" ? cached.title : "";
+        const description = typeof cached.description === "string" ? cached.description : "";
+        if (!title && !description) continue;
+        sceneTitleTranslationCache.set(key, {
+          title, description, errors: [], failed: !title,
+          diagnostics: { local_cache: true, returned_translations: title ? 1 : 0 }
+        });
+      }
+    } catch {}
+  }
+
+  function persistSceneTitleTranslationCache() {
+    try {
+      const savedAt = Date.now();
+      const entries = [...sceneTitleTranslationCache.entries()].map(([key, value]) => [
+        key, { title: value.title || "", description: value.description || "" }, savedAt
+      ]);
+      localStorage.setItem(SCENE_TITLE_TRANSLATION_STORAGE_KEY, JSON.stringify(entries.slice(-300)));
+    } catch {}
+  }
+
+  function scheduleSceneTitleTranslationPersistence() {
+    if (sceneTitleTranslationPersistTimer !== null) return;
+    sceneTitleTranslationPersistTimer = setTimeout(() => {
+      sceneTitleTranslationPersistTimer = null;
+      persistSceneTitleTranslationCache();
+    }, 250);
   }
 
   function cacheSceneTitleTranslation(key, value) {
-    if (!value.title && !value.description) return;
+    const previous = sceneTitleTranslationCache.get(key) || {};
+    const merged = {
+      ...previous,
+      ...value,
+      title: value.title || previous.title || "",
+      description: value.description || previous.description || ""
+    };
+    if (!merged.title && !merged.description) return;
+    merged.failed = !merged.title;
     sceneTitleTranslationCache.delete(key);
-    sceneTitleTranslationCache.set(key, value);
+    sceneTitleTranslationCache.set(key, merged);
     while (sceneTitleTranslationCache.size > 300) {
       sceneTitleTranslationCache.delete(sceneTitleTranslationCache.keys().next().value);
     }
+    scheduleSceneTitleTranslationPersistence();
   }
 
   function scheduleSceneTitleTranslationFlush() {
@@ -504,11 +554,14 @@
 
         for (const request of batch) {
           const id = String(request.item?.id || "").replace(/^pvdb-/, "");
+          const previous = sceneTitleTranslationCache.get(request.key) || {};
+          const freshTitle = translatedData.titles?.[id] || "";
+          const freshDescription = translatedData.descriptions?.[id] || "";
           const value = {
-            title: translatedData.titles?.[id] || "",
-            description: translatedData.descriptions?.[id] || "",
+            title: freshTitle || previous.title || "",
+            description: freshDescription || previous.description || "",
             errors: translatedData.errors || [],
-            failed: (translatedData.failedTitles || []).includes(id),
+            failed: !freshTitle && !previous.title && (translatedData.failedTitles || []).includes(id),
             diagnostics: translatedData.diagnostics || { language }
           };
           inFlightSceneTitleTranslations.delete(request.key);
@@ -523,17 +576,30 @@
   }
 
   function requestSceneTitleTranslation(item, language, includeDescriptions) {
-    const key = sceneTitleTranslationKey(item, language, includeDescriptions);
+    const key = sceneTitleTranslationKey(item, language);
     const cached = sceneTitleTranslationCache.get(key);
-    if (cached) return Promise.resolve(cached);
+    if (cached?.title && (!includeDescriptions || !item.description || cached.description)) {
+      return Promise.resolve(cached);
+    }
     const inFlight = inFlightSceneTitleTranslations.get(key);
-    if (inFlight) return inFlight.promise;
+    if (inFlight) {
+      return inFlight.promise.then(result => {
+        if (!includeDescriptions || !item.description || result.description || !result.title) return result;
+        return requestSceneTitleTranslation(item, language, true);
+      });
+    }
     const pending = pendingSceneTitleTranslations.get(key);
-    if (pending) return pending.promise;
+    if (pending) {
+      if (includeDescriptions && item.description) {
+        pending.includeDescriptions = true;
+        pending.item = { ...pending.item, ...item };
+      }
+      return pending.promise;
+    }
     let resolve;
     const promise = new Promise(done => { resolve = done; });
     pendingSceneTitleTranslations.set(key, {
-      key, item, language, includeDescriptions, promise, resolve
+      key, item, language, includeDescriptions: Boolean(includeDescriptions), promise, resolve
     });
     scheduleSceneTitleTranslationFlush();
     return promise;

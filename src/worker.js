@@ -573,7 +573,6 @@ async function translateOneSceneTitle(env, item, language) {
   if (!/^\d{1,12}$/.test(id)) throw translationFailure("INVALID_SCENE_ID");
   const title = cleanOutboundText(item.title, 1200);
   if (!title) throw translationFailure("EMPTY_SOURCE_TEXT");
-  if (!env.AI || typeof env.AI.run !== "function") throw translationFailure("AI_BINDING_MISSING");
   const sourceLanguage = detectTitleSourceLanguage(title, item.source_language, language);
   if (sourceLanguage === language) return title;
   // Use the versioned cache namespace: legacy rows may contain untranslated source text.
@@ -582,36 +581,58 @@ async function translateOneSceneTitle(env, item, language) {
     const cached = await env.DB?.prepare("SELECT translated_title FROM scene_title_translations WHERE scene_id=? AND language_code=? AND source_hash=?").bind(id,language,sourceHash).first();
     if (cached?.translated_title) return cached.translated_title;
   } catch {}
+  if (!env.AI || typeof env.AI.run !== "function") throw translationFailure("AI_BINDING_MISSING");
+
   const protectedTitle = protectTitleNames(title, item.preserve);
-  let result;
-  try {
-    result = await env.AI.run(TITLE_TRANSLATION_MODEL, {
-      text: protectedTitle.text,
-      source_lang: sourceLanguage,
-      target_lang: language
-    });
-  } catch (error) {
-    console.error("Pornigo Workers AI M2M100 title translation failed:", error?.message || error);
-    throw translationFailure("AI_MODEL_ERROR", error?.message || error);
-  }
-  let translated = cleanOutboundText(
-    typeof result === "string" ? result : result?.translated_text || result?.translation || "",
-    1600
-  );
-  if (!translated) throw translationFailure("AI_EMPTY_RESPONSE");
-  for (const protectedName of protectedTitle.protectedNames) {
-    const tokenPattern = new RegExp(protectedName.token, "i");
-    if (!tokenPattern.test(translated)) throw translationFailure("AI_PROTECTED_NAME_MISSING");
-    translated = translated.replace(tokenPattern, protectedName.name);
-  }
-  if (!translated || translated.length < 2 || /ZXQPN/i.test(translated)) {
-    throw translationFailure("AI_INVALID_RESPONSE");
-  }
   const comparable = value => cleanOutboundText(value, 1600)
     .normalize("NFKC").toLocaleLowerCase()
     .replace(/[\p{P}\p{S}\s]/gu, "");
-  if (comparable(translated) === comparable(title) && sourceLanguage !== language) {
-    throw translationFailure("AI_UNTRANSLATED_RESPONSE");
+  let translated = "";
+  let lastFailure = null;
+  // Retry one model/format failure. Failed results are never written to D1.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      let result;
+      try {
+        result = await env.AI.run(TITLE_TRANSLATION_MODEL, {
+          text: protectedTitle.text,
+          source_lang: sourceLanguage,
+          target_lang: language
+        });
+      } catch (error) {
+        throw translationFailure("AI_MODEL_ERROR", error?.message || error);
+      }
+      translated = cleanOutboundText(
+        typeof result === "string" ? result : result?.translated_text || result?.translation || "",
+        1600
+      );
+      if (!translated) throw translationFailure("AI_EMPTY_RESPONSE");
+      for (const protectedName of protectedTitle.protectedNames) {
+        const tokenPattern = new RegExp(protectedName.token, "i");
+        if (!tokenPattern.test(translated)) throw translationFailure("AI_PROTECTED_NAME_MISSING");
+        translated = translated.replace(tokenPattern, protectedName.name);
+      }
+      if (!translated || translated.length < 2 || /ZXQPN/i.test(translated)) {
+        throw translationFailure("AI_INVALID_RESPONSE");
+      }
+      if (comparable(translated) === comparable(title)) {
+        throw translationFailure("AI_UNTRANSLATED_RESPONSE");
+      }
+      lastFailure = null;
+      break;
+    } catch (error) {
+      lastFailure = error?.code ? error : translationFailure("AI_MODEL_ERROR", error?.message || error);
+      if (attempt === 0) {
+        await new Promise(resolve => setTimeout(resolve, 120));
+        continue;
+      }
+    }
+  }
+  if (lastFailure) {
+    if (lastFailure.code === "AI_MODEL_ERROR") {
+      console.error("Pornigo Workers AI M2M100 title translation failed after retry:", lastFailure.diagnostic || lastFailure.message);
+    }
+    throw lastFailure;
   }
   try {
     await env.DB?.prepare("INSERT OR REPLACE INTO scene_title_translations (scene_id,language_code,source_hash,translated_title,created_at) VALUES (?,?,?,?,?)").bind(id,language,sourceHash,translated,new Date().toISOString()).run();
@@ -627,9 +648,6 @@ async function handleTitleTranslations(request, env, url) {
   const language = String(body?.language || "").toLowerCase();
   if (!TITLE_TRANSLATION_LANGUAGES.has(language)) return jsonResponse({ error: "Unsupported language", code: "UNSUPPORTED_LANGUAGE" }, 400);
   const items = Array.isArray(body?.items) ? body.items.slice(0,12) : [];
-  if (items.length && (!env.AI || typeof env.AI.run !== "function")) {
-    return jsonResponse({ error: "Video title translation is not enabled for this deployment.", code: "AI_BINDING_MISSING" }, 503);
-  }
   const translations = {};
   const descriptions = {};
   const failedTitles = [];
@@ -646,13 +664,12 @@ async function handleTitleTranslations(request, env, url) {
     failed_titles: 0,
     invalid_items: 0
   };
-  for (let i=0;i<items.length;i+=3) {
-    const batch = items.slice(i,i+3);
-    const results = [];
-    // Run inference sequentially: homepage sections can request translations
-    // at the same time, and parallel calls can trigger model throttling.
-    for (const item of batch) {
-      results.push(await (async () => {
+  const TITLE_TRANSLATION_ITEM_CONCURRENCY = 4;
+  for (let i=0;i<items.length;i+=TITLE_TRANSLATION_ITEM_CONCURRENCY) {
+    const batch = items.slice(i,i+TITLE_TRANSLATION_ITEM_CONCURRENCY);
+    // Four scenes can run at once (up to eight model calls when descriptions are included).
+    // This removes the old one-scene-at-a-time wait without creating an unbounded AI fan-out.
+    const results = await Promise.all(batch.map(async item => {
       const id = String(item?.id || "").replace(/^pvdb-/, "");
       if (!/^\d{1,12}$/.test(id)) { diagnostics.invalid_items += 1; return null; }
       diagnostics.processed_titles += 1;
@@ -669,8 +686,7 @@ async function handleTitleTranslations(request, env, url) {
           : Promise.resolve({ value: null })
       ]);
       return { id, title, description };
-      })());
-    }
+    }));
     for (const result of results) {
       if (!result) continue;
       if (result.title?.value) translations[result.id] = result.title.value;

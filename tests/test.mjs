@@ -557,6 +557,54 @@ const cachedTranslatedResponse = await translateRequest();
 assert.equal(cachedTranslatedResponse.status, 200);
 assert.equal(titleTranslationCalls, 2, "cached titles and descriptions must not invoke Workers AI again");
 
+// A batch is processed with bounded concurrency instead of waiting for each title in sequence.
+const parallelDb = new FakeD1();
+let activeTitleCalls = 0;
+let peakTitleCalls = 0;
+const parallelAI = {
+  async run(_model, input) {
+    activeTitleCalls++;
+    peakTitleCalls = Math.max(peakTitleCalls, activeTitleCalls);
+    await new Promise(resolve => setTimeout(resolve, 8));
+    activeTitleCalls--;
+    return { translated_text: input.text.replace("An English catalogue title", "Ein englischer Katalogtitel") };
+  }
+};
+const parallelPayload = {
+  language: "de",
+  items: Array.from({ length: 7 }, (_, index) => ({
+    id: String(1614000 + index),
+    title: "An English catalogue title number " + index,
+    source_language: "en",
+    preserve: []
+  }))
+};
+const parallelResponse = await translateRequest(parallelPayload, { ...assetEnv, DB: parallelDb, AI: parallelAI });
+assert.equal(parallelResponse.status, 200);
+const parallelBody = await parallelResponse.json();
+assert.equal(Object.keys(parallelBody.translations).length, 7);
+assert.equal(peakTitleCalls, 4, "up to four independent video titles should translate concurrently");
+const cachedWithoutAi = await translateRequest(parallelPayload, { ...assetEnv, DB: parallelDb, AI: undefined });
+assert.equal(cachedWithoutAi.status, 200, "D1 cache hits should still work when the AI binding is temporarily unavailable");
+assert.equal((await cachedWithoutAi.json()).diagnostics.translated_titles, 7);
+
+// A transient AI exception receives one bounded retry and only the successful result is cached.
+const retryDb = new FakeD1();
+let retryCalls = 0;
+const retryAI = {
+  async run(_model, input) {
+    retryCalls++;
+    if (retryCalls === 1) throw new Error("temporary inference interruption");
+    return { translated_text: input.text.replace("An English catalogue title", "Ein englischer Katalogtitel") };
+  }
+};
+const retryResponse = await translateRequest({
+  language: "de",
+  items: [{ id: "1614100", title: "An English catalogue title for retry", source_language: "en", preserve: [] }]
+}, { ...assetEnv, DB: retryDb, AI: retryAI });
+assert.equal(retryResponse.status, 200);
+assert.equal(retryCalls, 2, "a transient model error should be retried exactly once");
+
 const misleadingFrenchHintResponse = await translateRequest({
   language: "fr",
   items: [{ id: "1612200", title: "But What About Me! the Stepbro Did It with Her", source_language: "fr", preserve: [] }]
@@ -673,6 +721,10 @@ assert.ok(appSource.includes('homeNav.hidden = Boolean(page)'), "the homepage ca
 assert.ok(appSource.includes("translateSceneTitles") && appSource.includes("data-scene-id") && appSource.includes("scene.display_title"), "translated video titles must be applied to cards and video detail pages");
 assert.ok(appSource.includes("pendingSceneTitleTranslations") && appSource.includes("inFlightSceneTitleTranslations") && appSource.includes("sceneTitleTranslationCache"), "homepage title translations should coalesce, deduplicate in-flight scenes and cache completed scenes");
 assert.ok(appSource.includes("SCENE_TITLE_TRANSLATION_BATCH_SIZE = 8") && appSource.includes("SCENE_TITLE_TRANSLATION_DEBOUNCE_MS = 80"), "concurrent section results should be gathered into bounded translation batches");
+assert.ok(appSource.includes("pornigo-title-translations-v1") && appSource.includes("restoreSceneTitleTranslationCache") && appSource.includes("persistSceneTitleTranslationCache"), "successful video translations should persist in a bounded browser cache for instant repeat visits");
+assert.ok(appSource.includes("Cards and detail pages share one key") && appSource.includes("cached.description"), "video cards and detail pages should reuse title translations and fill in descriptions only when needed");
+assert.ok(workerSource.includes("TITLE_TRANSLATION_ITEM_CONCURRENCY = 4") && workerSource.includes("Promise.all(batch.map(async item =>"), "the Worker should translate up to four scenes concurrently");
+assert.ok(workerSource.includes("for (let attempt = 0; attempt < 2; attempt++)"), "transient and invalid AI outputs should receive one bounded retry");
 assert.ok(!appSource.includes("let sceneTitleTranslationQueue = Promise.resolve()"), "homepage sections must not wait behind the old one-request-per-section serial queue");
 assert.ok(appSource.includes("item.__includeDescription"), "coalescing must preserve description translation for video detail pages");
 assert.ok(appSource.includes("display_description") && appSource.includes("data-scene-description"), "source descriptions should be translated on video cards and details when supplied");
