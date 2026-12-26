@@ -406,38 +406,13 @@ async function recordOutboundClick(db, body, countryCode = "XX") {
   ]);
   return { recorded: true };
 }
-async function attachOutboundCounts(result, db) {
-  if (!result || result.status !== 200 || !result.body || !db) return result;
-  const rows = Array.isArray(result.body.results) ? result.body.results
-    : result.body.id ? [result.body] : [];
-  if (!rows.length) return result;
-  const ids = [...new Set(rows.map(item => sceneNumericId(item.id)).filter(Boolean))].slice(0, 100);
-  if (!ids.length) return result;
-  try {
-    const placeholders = ids.map(() => "?").join(",");
-    const resultRows = await db.prepare(
-      `SELECT video_id,clicks_total,source_views FROM video_outbound_stats WHERE video_id IN (${placeholders})`
-    ).bind(...ids).all();
-    const counts = new Map((resultRows.results || []).map(item => [String(item.video_id), { clicks: Number(item.clicks_total || 0), sourceViews: cleanSourceViews(item.source_views) }]));
-    const attach = item => {
-      const stored = counts.get(sceneNumericId(item.id));
-      return { ...item, outbound_clicks: stored?.clicks || 0, source_views: item.views ?? stored?.sourceViews ?? null };
-    };
-    return {
-      ...result,
-      body: Array.isArray(result.body.results)
-        ? { ...result.body, results: result.body.results.map(attach) }
-        : attach(result.body)
-    };
-  } catch {
-    // Public discovery remains available while the preview database is awaiting migration 0004.
-    return result;
-  }
+function keepSourceMetadataOnly(result) {
+  // Public catalogue responses retain provider metadata, never internal referral counters.
+  return result;
 }
 async function getMostClickedVideos(db, limit = 24) {
   const size = Math.min(100, Math.max(1, Number(limit) || 24));
-  const result = await db.prepare(`SELECT video_id,title,thumbnail_url AS thumbnail,duration,source_site,
-      source_views,clicks_total AS outbound_clicks,last_clicked_at
+  const result = await db.prepare(`SELECT video_id,title,thumbnail_url AS thumbnail,duration,source_site
     FROM video_outbound_stats WHERE clicks_total>0
     ORDER BY clicks_total DESC,last_clicked_at DESC LIMIT ?`).bind(size).all();
   return (result.results || []).map(item => ({ ...item, id: "pvdb-" + item.video_id, source_link_type: "watch" }));
@@ -447,11 +422,10 @@ async function getTrendingVideos(db, limit = 24) {
   const cutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
   let popular = [];
   if (db) {
-    const rows = await db.prepare(`SELECT s.video_id,s.title,s.thumbnail_url AS thumbnail,s.duration,s.source_site,
-        s.source_views,COUNT(e.id) AS outbound_clicks,MAX(e.created_at) AS last_clicked_at
+    const rows = await db.prepare(`SELECT s.video_id,s.title,s.thumbnail_url AS thumbnail,s.duration,s.source_site
       FROM video_outbound_click_events e JOIN video_outbound_stats s ON s.video_id=e.video_id
       WHERE e.created_at>=? GROUP BY s.video_id
-      ORDER BY outbound_clicks DESC,last_clicked_at DESC LIMIT ?`).bind(cutoff,size).all();
+      ORDER BY COUNT(e.id) DESC,MAX(e.created_at) DESC LIMIT ?`).bind(cutoff,size).all();
     popular = (rows.results || []).map(item => ({ ...item, id: "pvdb-" + item.video_id, source_link_type: "watch" }));
   }
   if (popular.length >= size) return { status: 200, body: { page: 1, per_page: size, total: popular.length, pages: 1, next_page: null, results: popular, ranking_basis: "Pornigo referrals in the last 7 days" } };
@@ -765,11 +739,11 @@ async function publicApi(request, env, url) {
   // Records carry their own watch URL; playback stays on that source instead of
   // embedding an unverified third-party player.
   const sceneMatch = path.match(/^\/scene\/(\d{1,12})$/);
-  if (sceneMatch) return proxyResponse(await attachOutboundCounts(await getPerverzijaScene(sceneMatch[1]), env.DB));
+  if (sceneMatch) return proxyResponse(await keepSourceMetadataOnly(await getPerverzijaScene(sceneMatch[1]), env.DB));
   const categoryScenesMatch = path.match(/^\/catalogue\/categories\/([a-z0-9-]{1,100})\/videos$/i);
-  if (categoryScenesMatch) return proxyResponse(await attachOutboundCounts(await listPerverzijaTagScenes(categoryScenesMatch[1], new URLSearchParams(url.searchParams), { category: true }), env.DB));
+  if (categoryScenesMatch) return proxyResponse(await keepSourceMetadataOnly(await listPerverzijaTagScenes(categoryScenesMatch[1], new URLSearchParams(url.searchParams), { category: true }), env.DB));
   const tagScenesMatch = path.match(/^\/catalogue\/tags\/([a-z0-9-]{1,100})\/videos$/i);
-  if (tagScenesMatch) return proxyResponse(await attachOutboundCounts(await listPerverzijaTagScenes(tagScenesMatch[1], new URLSearchParams(url.searchParams)), env.DB));
+  if (tagScenesMatch) return proxyResponse(await keepSourceMetadataOnly(await listPerverzijaTagScenes(tagScenesMatch[1], new URLSearchParams(url.searchParams)), env.DB));
   if (path === "/videos/most-clicked") {
     try {
       const results = await getMostClickedVideos(env.DB, url.searchParams.get("per_page") || 24);
@@ -782,7 +756,7 @@ async function publicApi(request, env, url) {
   if (path === "/videos/trending") {
     try {
       const result = await getTrendingVideos(env.DB, url.searchParams.get("per_page") || 24);
-      return proxyResponse(await attachOutboundCounts(result, env.DB));
+      return proxyResponse(await keepSourceMetadataOnly(result, env.DB));
     } catch {
       // Graceful fallback while the referral tables are not installed or temporarily unavailable.
       return proxyResponse(await listPerverzijaScenes(new URLSearchParams({ sort: "newest", per_page: url.searchParams.get("per_page") || "24" })));
@@ -791,7 +765,7 @@ async function publicApi(request, env, url) {
   if (path === "/catalogue/videos" || path === "/search") {
     const params = new URLSearchParams(url.searchParams);
     if (!params.has("per_page")) params.set("per_page", "24");
-    return proxyResponse(await attachOutboundCounts(await listPerverzijaScenes(params), env.DB));
+    return proxyResponse(await keepSourceMetadataOnly(await listPerverzijaScenes(params), env.DB));
   }
   if (path === "/catalogue/taxonomy") {
     const type = url.searchParams.get("type");
