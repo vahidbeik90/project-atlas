@@ -68,7 +68,7 @@ export class FakeD1 {
       return { results: [...this.videoOutboundStats.values()].filter(row=>row.clicks_total>0)
         .sort((a,b)=>b.clicks_total-a.clicks_total || b.last_clicked_at.localeCompare(a.last_clicked_at))
         .slice(0,Number(values[0]||24)).map(row=>({
-          video_id:row.video_id,title:row.title,thumbnail:row.thumbnail_url,duration:row.duration,source_site:row.source_site,source_views:row.source_views
+          video_id:row.video_id,title:row.title,thumbnail:row.thumbnail_url,duration:row.duration,source_site:row.source_site
         })) };
     }
     if (/SELECT s.video_id,s.title,s.thumbnail_url AS thumbnail,s.duration,s.source_site/i.test(q) && /FROM video_outbound_click_events e JOIN video_outbound_stats/i.test(q)) {
@@ -77,7 +77,7 @@ export class FakeD1 {
       return { results:[...counts].map(([video_id,outbound_clicks])=>({
         row:this.videoOutboundStats.get(video_id),outbound_clicks
       })).sort((a,b)=>b.outbound_clicks-a.outbound_clicks).slice(0,limit).map(({row})=>({
-        video_id:row.video_id,title:row.title,thumbnail:row.thumbnail_url,duration:row.duration,source_site:row.source_site,source_views:row.source_views
+        video_id:row.video_id,title:row.title,thumbnail:row.thumbnail_url,duration:row.duration,source_site:row.source_site
       })) };
     }
     if (/SELECT COUNT\(\*\) AS clicks,COUNT\(DISTINCT video_id\) AS videos/i.test(q)) {
