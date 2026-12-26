@@ -343,7 +343,22 @@
     return relative.format(-years, "year");
   }
 
-  let sceneTitleTranslationQueue = Promise.resolve();
+  let activeSceneTitleTranslations = 0;
+  const queuedSceneTitleTranslations = [];
+  function withSceneTitleTranslationSlot(task) {
+    return new Promise((resolve, reject) => {
+      const start = () => {
+        activeSceneTitleTranslations += 1;
+        Promise.resolve().then(task).then(resolve, reject).finally(() => {
+          activeSceneTitleTranslations -= 1;
+          const next = queuedSceneTitleTranslations.shift();
+          if (next) next();
+        });
+      };
+      if (activeSceneTitleTranslations < 2) start();
+      else queuedSceneTitleTranslations.push(start);
+    });
+  }
   async function performSceneTitleTranslations(items, ctx, { includeDescriptions = false } = {}) {
     const language = currentLanguage;
     const eligible = (Array.isArray(items) ? items : []).filter(item =>
@@ -426,12 +441,7 @@
     return { titles: translations, descriptions, errors, failedTitles: [...failedTitles], diagnostics };
   }
   function translateSceneTitles(items, ctx, options = {}) {
-    const task = sceneTitleTranslationQueue.then(
-      () => performSceneTitleTranslations(items, ctx, options),
-      () => performSceneTitleTranslations(items, ctx, options)
-    );
-    sceneTitleTranslationQueue = task.then(() => undefined, () => undefined);
-    return task;
+    return withSceneTitleTranslationSlot(() => performSceneTitleTranslations(items, ctx, options));
   }
   async function applySceneTitleTranslations(items, container, ctx) {
     const language = currentLanguage;
@@ -789,10 +799,8 @@
     if (!/^\d{1,12}$/.test(id)) throw new Error("Invalid video.");
     const scene = await api(`/scene/${id}`, {}, ctx.signal);
     if (!current(ctx)) return;
-    const detailTranslations = await translateSceneTitles([scene], ctx, { includeDescriptions: true });
-    if (!current(ctx)) return;
-    scene.display_title = detailTranslations.titles[id] || scene.title;
-    scene.display_description = detailTranslations.descriptions[id] || scene.description || "";
+    scene.display_title = scene.title || "";
+    scene.display_description = scene.description || "";
     const displayTitle = scene.display_title || scene.title;
     const poster = safeMedia(scene.thumbnail);
     const source = safeSourceUrl(scene.source_url);
@@ -834,9 +842,13 @@
       ? h("a", { href: `/performer/${person.slug}` }, person.name) : null).filter(Boolean);
     const studio = scene.studio?.name && scene.studio?.slug
       ? h("a", { href: `/studio/${scene.studio.slug}` }, scene.studio.name) : null;
+    const detailTitleNode = h("h1", {}, displayTitle || "Untitled video");
+    const detailDescriptionNode = scene.display_description
+      ? h("p", { class: "detail-description" }, scene.display_description)
+      : null;
     const detailInfo = h("section", { class: "detail-info" },
-      h("h1", {}, displayTitle || "Untitled video"),
-      scene.display_description ? h("p", { class: "detail-description" }, scene.display_description) : null,
+      detailTitleNode,
+      detailDescriptionNode,
       saveVideoButton(scene, "detail-save"),
       popularityElement(scene, true),
       h("div", { class: "detail-source" },
@@ -859,6 +871,30 @@
       h("p", { class: "detail-attribution" }, "Metadata provided by Perverzija DB. The video is not hosted by Pornigo.")
     );
     ctx.view.append(h("div", { class: "video-detail" }, player, detailInfo));
+    translateSceneTitles([scene], ctx, { includeDescriptions: true }).then(result => {
+      if (!current(ctx) || currentLanguage !== result.diagnostics.language) return;
+      const translatedTitle = result.titles[id];
+      const translatedDescription = result.descriptions[id];
+      if (translatedTitle) {
+        scene.display_title = translatedTitle;
+        detailTitleNode.textContent = translatedTitle;
+        if (posterContent instanceof HTMLImageElement) posterContent.alt = translatedTitle;
+        if (posterLink instanceof HTMLAnchorElement) posterLink.setAttribute("aria-label", `Watch ${translatedTitle} at ${sourceLabel}`);
+      }
+      if (translatedDescription) {
+        scene.display_description = translatedDescription;
+        if (detailDescriptionNode) detailDescriptionNode.textContent = translatedDescription;
+        else {
+          const descriptionNode = h("p", { class: "detail-description" }, translatedDescription);
+          detailTitleNode.after(descriptionNode);
+        }
+      }
+      console.debug("[PORNIGO_TITLE_TRANSLATION] detail apply", {
+        language: result.diagnostics.language,
+        title_applied: Boolean(translatedTitle),
+        description_applied: Boolean(translatedDescription)
+      });
+    }).catch(error => console.warn("[PORNIGO_TITLE_TRANSLATION] detail apply failed", error));
     ctx.view.append(videoFeedbackPanel(id));
     ctx.view.append(adSlot("detail_related", ctx));
     const relatedSeen = new Set([String(scene.id)]);
