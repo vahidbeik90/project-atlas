@@ -723,8 +723,6 @@ assert.ok(appSource.includes("pendingSceneTitleTranslations") && appSource.inclu
 assert.ok(appSource.includes("SCENE_TITLE_TRANSLATION_BATCH_SIZE = 8") && appSource.includes("SCENE_TITLE_TRANSLATION_DEBOUNCE_MS = 80"), "concurrent section results should be gathered into bounded translation batches");
 assert.ok(appSource.includes("pornigo-title-translations-v1") && appSource.includes("restoreSceneTitleTranslationCache") && appSource.includes("persistSceneTitleTranslationCache"), "successful video translations should persist in a bounded browser cache for instant repeat visits");
 assert.ok(appSource.includes("Cards and detail pages share one key") && appSource.includes("cached.description"), "video cards and detail pages should reuse title translations and fill in descriptions only when needed");
-assert.ok(workerSource.includes("TITLE_TRANSLATION_ITEM_CONCURRENCY = 4") && workerSource.includes("Promise.all(batch.map(async item =>"), "the Worker should translate up to four scenes concurrently");
-assert.ok(workerSource.includes("for (let attempt = 0; attempt < 2; attempt++)"), "transient and invalid AI outputs should receive one bounded retry");
 assert.ok(!appSource.includes("let sceneTitleTranslationQueue = Promise.resolve()"), "homepage sections must not wait behind the old one-request-per-section serial queue");
 assert.ok(appSource.includes("item.__includeDescription"), "coalescing must preserve description translation for video detail pages");
 assert.ok(appSource.includes("display_description") && appSource.includes("data-scene-description"), "source descriptions should be translated on video cards and details when supplied");
@@ -784,6 +782,8 @@ assert.equal(approvedIconBytes.toString("hex", 0, 8), "89504e470d0a1a0a", "appro
 assert.ok(publicHtmlSource.includes('--accent:#C2184A') && publicHtmlSource.includes('--accent2:#7041C8'), "site accents must use the approved crimson and violet palette");
 assert.ok(!publicHtmlSource.includes("#d42d9a"), "legacy bright pink accents must not override the approved brand palette");
 const workerSource = await readFile(new URL("../src/worker.js", import.meta.url), "utf8");
+assert.ok(workerSource.includes("TITLE_TRANSLATION_ITEM_CONCURRENCY = 4") && workerSource.includes("Promise.all(batch.map(async item =>"), "the Worker should translate up to four scenes concurrently");
+assert.ok(workerSource.includes("for (let attempt = 0; attempt < 2; attempt++)"), "transient and invalid AI outputs should receive one bounded retry");
 assert.ok(!workerSource.includes("/videos/random"), "the unused Random API route must be fully removed");
 assert.ok(workerSource.includes('path === "/outbound-click"'), "outbound referral tracking endpoint must exist");
 assert.ok(workerSource.includes('path === "/locale"'), "country-aware locale endpoint must exist");
