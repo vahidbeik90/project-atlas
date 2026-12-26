@@ -534,7 +534,7 @@ const translateRequest = (payload = titleTranslationPayload, env = { ...assetEnv
   body: JSON.stringify(payload)
 }), env);
 // Seed the exact legacy cache key with the old bad behavior: the untranslated
-// English source was saved as a successful German translation. The v4 key must bypass it.
+// English source was saved as a successful German translation. The v2 cache namespace must bypass it.
 const legacyTitleHash = createHash("sha256")
   .update(titleTranslationPayload.items[0].title)
   .digest("hex");
