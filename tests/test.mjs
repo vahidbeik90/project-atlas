@@ -697,7 +697,7 @@ const outboundTop = await worker.fetch(new Request("https://x.dev/api/videos/mos
 assert.equal(outboundTop.status, 200);
 const outboundTopData = await outboundTop.json();
 assert.equal(outboundTopData.results[0].outbound_clicks, undefined, "public Most Clicked listings must not expose referral totals");
-assert.equal(outboundTopData.results[0].source_views, 24500, "a source view count supplied by the provider remains separately available");
+assert.equal(outboundTopData.results[0].source_views, undefined, "visitor-submitted referral snapshots must not be exposed as source views");
 const outboundAdminStats = await worker.fetch(new Request("https://x.dev/api/admin/video-analytics?days=30", {
   headers: { cookie: sessionCookie.split(";")[0] }
 }), { ...assetEnv, DB: outboundDb, ADMIN_SESSION_SECRET: "x".repeat(40) });
@@ -709,7 +709,7 @@ const publicTrending = await worker.fetch(new Request("https://x.dev/api/videos/
 assert.equal(publicTrending.status, 200);
 const publicTrendingData = await publicTrending.json();
 assert.equal(publicTrendingData.results[0].outbound_clicks, undefined, "public Trending results must not expose referral totals");
-assert.equal(publicTrendingData.results[0].source_views, 24500, "provider views may be displayed separately in Trending");
+assert.equal(publicTrendingData.results[0].source_views, undefined, "Trending must not expose visitor-submitted view snapshots");
 const blockedOutbound = await worker.fetch(new Request("https://x.dev/api/outbound-click", {
   method: "POST", headers: { origin: "https://evil.dev", "content-type": "application/json" }, body: JSON.stringify(outboundPayload)
 }), { ...assetEnv, DB: outboundDb });
