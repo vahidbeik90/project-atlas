@@ -491,6 +491,7 @@ assert.equal(outboundDb.videoOutboundClickEvents.length, 2, "each source handoff
 // Multilingual video-title translation auto-detects source language and targets all 15 site locales.
 const titleDb = new FakeD1();
 let titleTranslationCalls = 0;
+const titleSourceLanguages = [];
 const titleLanguageNames = {
   en:"English",de:"German",es:"Spanish",fr:"French",pt:"Portuguese",it:"Italian",
   ru:"Russian",nl:"Dutch",pl:"Polish",tr:"Turkish",ja:"Japanese",zh:"Chinese",
@@ -499,6 +500,7 @@ const titleLanguageNames = {
 const titleAI = {
   async run(model, input) {
     titleTranslationCalls++;
+    titleSourceLanguages.push(input.source_lang);
     assert.equal(model, "@cf/meta/m2m100-1.2b");
     assert.ok(titleLanguageNames[input.source_lang], "M2M100 must receive a supported source language code");
     assert.ok(titleLanguageNames[input.target_lang], "M2M100 must receive a supported target language code");
@@ -506,8 +508,6 @@ const titleAI = {
     let generated = input.text;
     if (target === "de") {
       generated = generated
-        .replace(/ZXQPN0TOKEN/g, input.text.includes("A source synopsis") ? "Sample Performer" : "Sample Studio")
-        .replace(/ZXQPN1TOKEN/g, "Sample Performer")
         .replace(/\bmeets\b/gi, "trifft")
         .replace(/\bin a scene\b/gi, "in einer Szene")
         .replace(/\bA source synopsis starring\b/gi, "Eine Beschreibung mit")
@@ -557,17 +557,40 @@ const cachedTranslatedResponse = await translateRequest();
 assert.equal(cachedTranslatedResponse.status, 200);
 assert.equal(titleTranslationCalls, 2, "cached titles and descriptions must not invoke Workers AI again");
 
+const misleadingFrenchHintResponse = await translateRequest({
+  language: "fr",
+  items: [{ id: "1612200", title: "But What About Me! the Stepbro Did It with Her", source_language: "fr", preserve: [] }]
+}, { ...assetEnv, DB: new FakeD1(), AI: titleAI });
+assert.equal(misleadingFrenchHintResponse.status, 200);
+const misleadingFrenchHintBody = await misleadingFrenchHintResponse.json();
+assert.ok(misleadingFrenchHintBody.translations["1612200"].startsWith("French translation:"));
+assert.equal(titleSourceLanguages.at(-1), "en",
+  "an English title must not be skipped just because provider metadata matches the selected French language");
+
+const alreadyFrenchResponse = await translateRequest({
+  language: "fr",
+  items: [{ id: "1612201", title: "La belle femme avec une jolie robe", source_language: "fr", preserve: [] }]
+}, { ...assetEnv, DB: new FakeD1(), AI: { async run() { throw new Error("already-French title should not call Workers AI"); } } });
+assert.equal(alreadyFrenchResponse.status, 200);
+assert.equal((await alreadyFrenchResponse.json()).translations["1612201"], "La belle femme avec une jolie robe");
+
 const supportedTranslationLanguages = ["en","de","es","fr","pt","it","ru","nl","pl","tr","ja","zh","ar","hi","ko"];
 for (let index=0;index<supportedTranslationLanguages.length;index++) {
   const language = supportedTranslationLanguages[index];
   const response = await translateRequest({
     language,
-    items: [{ id: String(1613000 + index), title: "Una notte speciale", source_language: null, preserve: [] }]
+    items: [{ id: String(1613000 + index), title: "An English catalogue title", source_language: null, preserve: [] }]
   }, { ...assetEnv, DB: new FakeD1(), AI: titleAI });
   assert.equal(response.status, 200, `title translation should accept the supported locale ${language}`);
   const body = await response.json();
-  assert.ok(body.translations[String(1613000 + index)].startsWith(titleLanguageNames[language] + " translation:"),
-    `the ${language} target should be passed as a valid M2M100 language code`);
+  if (language === "en") {
+    assert.equal(body.translations[String(1613000 + index)], "An English catalogue title");
+  } else if (language === "de") {
+    assert.equal(body.translations[String(1613000 + index)], "Ein englischer Katalogtitel");
+  } else {
+    assert.ok(body.translations[String(1613000 + index)].startsWith(titleLanguageNames[language] + " translation:"),
+      \`the \${language} target should be passed as a valid M2M100 language code\`);
+  }
 }
 
 const sameLanguageResponse = await translateRequest(
