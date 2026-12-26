@@ -517,7 +517,7 @@ async function hashTitle(text) {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(cacheInput)));
   return [...digest].map(byte => byte.toString(16).padStart(2,"0")).join("");
 }
-function detectTitleSourceLanguage(title, hint) {
+function detectTitleSourceLanguage(title, hint, targetLanguage) {
   const cleanHint = String(hint || "").toLowerCase().split("-")[0];
   const text = String(title || "");
   if (/[ぁ-ゟ゠-ヿ]/u.test(text)) return "ja";
@@ -526,17 +526,18 @@ function detectTitleSourceLanguage(title, hint) {
   if (/[\u0900-\u097f]/u.test(text)) return "hi";
   if (/[\uac00-\ud7af]/u.test(text)) return "ko";
   if (/[\u0400-\u04ff]/u.test(text)) return "ru";
-  const lower = text.toLowerCase();
+  const lower = \` \${text.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ")} \`;
   const includesAny = words => words.some(word => lower.includes(word));
   if (/[ğışİı]/u.test(text) || includesAny([" ve "," için "," değil "," çok "])) return "tr";
-  if (/[äöüß]/u.test(text) || includesAny([" der "," die "," das "," und "," mit "," für "," nicht "])) return "de";
-  if (/[ãõ]/u.test(text) || includesAny([" não "," uma "," você "," para "," com "," muito "])) return "pt";
-  if (/[ñ¿¡]/u.test(text) || includesAny([" el "," la "," los "," las "," que "," para "," con "])) return "es";
-  if (/[àâçéèêëîïôùûüÿœ]/iu.test(text) || includesAny([" le "," les "," des "," une "," avec "," pour "," pas "])) return "fr";
-  if (/[àèìòù]/iu.test(text) || includesAny([" il "," lo "," gli "," una "," che "," con "," per "," notte "," speciale "])) return "it";
-  if (includesAny([" het "," een "," van "," voor "," met "," niet "])) return "nl";
-  if (/[ąćęłńóśźż]/iu.test(text) || includesAny([" i "," oraz "," jest "," nie "," dla "])) return "pl";
-  if (TITLE_TRANSLATION_LANGUAGES.has(cleanHint) && cleanHint !== "de") return cleanHint;
+  if (/[äöüß]/u.test(text) || includesAny([" der "," die "," das "," und "," mit "," für "," nicht "," ein "," eine "," ist "])) return "de";
+  if (/[ãõ]/u.test(text) || includesAny([" não "," você "," muito "," dos "," das "," está "," noite "," mulher "," homem "])) return "pt";
+  if (/[ñ¿¡]/u.test(text) || includesAny([" los "," las "," que "," para "," con "," del "," por "," está "," muy "," noche "," mujer "," chica "," hombre "])) return "es";
+  if (/[àâçéèêëîïôùûüÿœ]/iu.test(text) || includesAny([" le "," les "," des "," une "," avec "," pour "," pas "," dans "," belle "," femme "," journée "," petite "," petit "," grande "," grand "," chez "])) return "fr";
+  if (/[àèìòù]/iu.test(text) || includesAny([" il "," lo "," gli "," che "," per "," notte "," speciale "," della "," nel "," sono "," donna "," uomo "," ragazza "])) return "it";
+  if (includesAny([" het "," een "," van "," voor "," met "," niet "," zijn "," mooie "])) return "nl";
+  if (/[ąćęłńóśźż]/iu.test(text) || includesAny([" oraz "," jest "," nie "," dla "," się "," kobieta "," dziewczyna "])) return "pl";
+  if (includesAny([" the "," and "," with "," for "," from "," about "," she "," he "," her "," his "," my "," your "," me "," is "," are "," was "," were "," in "," on "," to "," of "," a "," an "])) return "en";
+  if (TITLE_TRANSLATION_LANGUAGES.has(cleanHint) && cleanHint !== targetLanguage) return cleanHint;
   return "en";
 }
 function protectTitleNames(title, names) {
@@ -573,7 +574,7 @@ async function translateOneSceneTitle(env, item, language) {
   const title = cleanOutboundText(item.title, 1200);
   if (!title) throw translationFailure("EMPTY_SOURCE_TEXT");
   if (!env.AI || typeof env.AI.run !== "function") throw translationFailure("AI_BINDING_MISSING");
-  const sourceLanguage = detectTitleSourceLanguage(title, item.source_language);
+  const sourceLanguage = detectTitleSourceLanguage(title, item.source_language, language);
   if (sourceLanguage === language) return title;
   // Reuse the original M2M100 cache key so previously successful translations remain available.
   const sourceHash = await hashTitle(title);
@@ -640,6 +641,7 @@ async function handleTitleTranslations(request, env, url) {
     model: TITLE_TRANSLATION_MODEL,
     processed_titles: 0,
     already_target_language: 0,
+    source_languages: {},
     translated_titles: 0,
     failed_titles: 0,
     invalid_items: 0
@@ -654,7 +656,9 @@ async function handleTitleTranslations(request, env, url) {
       const id = String(item?.id || "").replace(/^pvdb-/, "");
       if (!/^\d{1,12}$/.test(id)) { diagnostics.invalid_items += 1; return null; }
       diagnostics.processed_titles += 1;
-      if (detectTitleSourceLanguage(cleanOutboundText(item.title, 1200)) === language) diagnostics.already_target_language += 1;
+      const detectedSourceLanguage = detectTitleSourceLanguage(cleanOutboundText(item.title, 1200), item.source_language, language);
+      diagnostics.source_languages[detectedSourceLanguage] = (diagnostics.source_languages[detectedSourceLanguage] || 0) + 1;
+      if (detectedSourceLanguage === language) diagnostics.already_target_language += 1;
       const preserve = Array.isArray(item.preserve) ? item.preserve : [];
       const [title, description] = await Promise.all([
         translateOneSceneTitle(env, { id, title: item.title, preserve, source_language: item.source_language }, language)
