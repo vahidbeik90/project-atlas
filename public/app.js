@@ -343,9 +343,15 @@
     return relative.format(-years, "year");
   }
 
-  let sceneTitleTranslationQueue = Promise.resolve();
-  async function performSceneTitleTranslations(items, ctx, { includeDescriptions = false } = {}) {
-    const language = currentLanguage;
+  const SCENE_TITLE_TRANSLATION_BATCH_SIZE = 12;
+  const SCENE_TITLE_TRANSLATION_DEBOUNCE_MS = 80;
+  const pendingSceneTitleTranslations = new Map();
+  const sceneTitleTranslationCache = new Map();
+  let sceneTitleTranslationFlushTimer = null;
+  let sceneTitleTranslationFlushActive = false;
+
+  async function performSceneTitleTranslations(items, ctx, { includeDescriptions = false, language: requestedLanguage = currentLanguage } = {}) {
+    const language = requestedLanguage;
     const eligible = (Array.isArray(items) ? items : []).filter(item =>
       item && item.id && item.title && /^\d{1,12}$/.test(String(item.id).replace(/^pvdb-/, ""))
     ).slice(0, 72);
@@ -376,7 +382,7 @@
             items: batch.map(item => ({
               id: String(item.id).replace(/^pvdb-/, ""),
               title: String(item.title).slice(0, 500),
-              description: includeDescriptions ? String(item.description || "").slice(0, 1200) : "",
+              description: (includeDescriptions || item.__includeDescription) ? String(item.description || "").slice(0, 1200) : "",
               source_language: item.original_language || null,
               preserve: [
                 ...(Array.isArray(item.performers) ? item.performers.map(person => person?.name) : []),
@@ -425,13 +431,152 @@
     console.debug("[PORNIGO_TITLE_TRANSLATION]", { ...diagnostics, errors: [...errors] });
     return { titles: translations, descriptions, errors, failedTitles: [...failedTitles], diagnostics };
   }
-  function translateSceneTitles(items, ctx, options = {}) {
-    const task = sceneTitleTranslationQueue.then(
-      () => performSceneTitleTranslations(items, ctx, options),
-      () => performSceneTitleTranslations(items, ctx, options)
+  function sceneTitleTranslationKey(item, language, includeDescriptions) {
+    const id = String(item?.id || "").replace(/^pvdb-/, "");
+    return JSON.stringify([
+      language, id, String(item?.title || ""),
+      includeDescriptions ? String(item?.description || "") : ""
+    ]);
+  }
+
+  function cacheSceneTitleTranslation(key, value) {
+    if (!value.title && !value.description) return;
+    sceneTitleTranslationCache.delete(key);
+    sceneTitleTranslationCache.set(key, value);
+    while (sceneTitleTranslationCache.size > 300) {
+      sceneTitleTranslationCache.delete(sceneTitleTranslationCache.keys().next().value);
+    }
+  }
+
+  function scheduleSceneTitleTranslationFlush() {
+    if (sceneTitleTranslationFlushTimer !== null || sceneTitleTranslationFlushActive) return;
+    sceneTitleTranslationFlushTimer = setTimeout(() => {
+      sceneTitleTranslationFlushTimer = null;
+      flushSceneTitleTranslations();
+    }, SCENE_TITLE_TRANSLATION_DEBOUNCE_MS);
+  }
+
+  async function flushSceneTitleTranslations() {
+    if (sceneTitleTranslationFlushActive) return;
+    sceneTitleTranslationFlushActive = true;
+    try {
+      while (pendingSceneTitleTranslations.size) {
+        // Requests for a language the visitor has since left are resolved without
+        // spending another Workers AI call.
+        for (const [key, request] of pendingSceneTitleTranslations) {
+          if (request.language === currentLanguage) continue;
+          pendingSceneTitleTranslations.delete(key);
+          request.resolve({
+            errors: ["LANGUAGE_CHANGED"], failed: false,
+            diagnostics: { language: request.language, returned_translations: 0 }
+          });
+        }
+        const first = pendingSceneTitleTranslations.values().next().value;
+        if (!first) break;
+        const language = first.language;
+        const batch = [];
+        for (const [key, request] of pendingSceneTitleTranslations) {
+          if (request.language !== language || batch.length >= SCENE_TITLE_TRANSLATION_BATCH_SIZE) continue;
+          pendingSceneTitleTranslations.delete(key);
+          batch.push(request);
+        }
+        if (!batch.length) continue;
+
+        let translatedData;
+        try {
+          // Keep one active AI request at a time for Workers AI stability, but
+          // coalesce section requests and remove duplicate scene IDs first.
+          translatedData = await performSceneTitleTranslations(
+            batch.map(request => ({ ...request.item, __includeDescription: request.includeDescriptions })),
+            null,
+            { language }
+          );
+        } catch (error) {
+          translatedData = {
+            titles: {}, descriptions: {},
+            errors: [error?.name === "AbortError" ? "REQUEST_ABORTED" : "NETWORK_ERROR"],
+            failedTitles: [],
+            diagnostics: { language, returned_translations: 0 }
+          };
+        }
+
+        for (const request of batch) {
+          const id = String(request.item?.id || "").replace(/^pvdb-/, "");
+          const value = {
+            title: translatedData.titles?.[id] || "",
+            description: translatedData.descriptions?.[id] || "",
+            errors: translatedData.errors || [],
+            failed: (translatedData.failedTitles || []).includes(id),
+            diagnostics: translatedData.diagnostics || { language }
+          };
+          cacheSceneTitleTranslation(request.key, value);
+          request.resolve(value);
+        }
+      }
+    } finally {
+      sceneTitleTranslationFlushActive = false;
+      if (pendingSceneTitleTranslations.size) scheduleSceneTitleTranslationFlush();
+    }
+  }
+
+  function requestSceneTitleTranslation(item, language, includeDescriptions) {
+    const key = sceneTitleTranslationKey(item, language, includeDescriptions);
+    const cached = sceneTitleTranslationCache.get(key);
+    if (cached) return Promise.resolve(cached);
+    const pending = pendingSceneTitleTranslations.get(key);
+    if (pending) return pending.promise;
+    let resolve;
+    const promise = new Promise(done => { resolve = done; });
+    pendingSceneTitleTranslations.set(key, {
+      key, item, language, includeDescriptions, promise, resolve
+    });
+    scheduleSceneTitleTranslationFlush();
+    return promise;
+  }
+
+  async function translateSceneTitles(items, ctx, options = {}) {
+    const language = currentLanguage;
+    const eligible = (Array.isArray(items) ? items : []).filter(item =>
+      item && item.id && item.title && /^\\d{1,12}$/.test(String(item.id).replace(/^pvdb-/, ""))
     );
-    sceneTitleTranslationQueue = task.then(() => undefined, () => undefined);
-    return task;
+    const results = await Promise.all(eligible.map(item =>
+      requestSceneTitleTranslation(item, language, Boolean(options.includeDescriptions))
+    ));
+    const translations = {};
+    const descriptions = {};
+    const errors = [];
+    const failedTitles = new Set();
+    const batches = new Set();
+    for (let index = 0; index < eligible.length; index++) {
+      const id = String(eligible[index].id).replace(/^pvdb-/, "");
+      const result = results[index] || {};
+      if (result.title) translations[id] = result.title;
+      if (result.description) descriptions[id] = result.description;
+      for (const error of result.errors || []) if (!errors.includes(error)) errors.push(error);
+      if (result.failed) failedTitles.add(id);
+      if (result.diagnostics) batches.add(result.diagnostics);
+    }
+    const batchDiagnostics = [...batches];
+    const diagnostics = {
+      language,
+      received_items: Array.isArray(items) ? items.length : 0,
+      eligible_items: eligible.length,
+      batches: batchDiagnostics.length,
+      requests_started: batchDiagnostics.length,
+      responses_received: batchDiagnostics.length,
+      response_statuses: [...new Set(batchDiagnostics.flatMap(value => value.response_statuses || []))],
+      response_language: batchDiagnostics.some(value => value.response_language === language) ? language : null,
+      returned_translations: Object.keys(translations).length,
+      failed_titles: failedTitles.size,
+      applied_titles: 0,
+      skipped_reason: eligible.length ? null : "NO_ELIGIBLE_ITEMS"
+    };
+    if (eligible.length && diagnostics.returned_translations === 0 && failedTitles.size === 0 && errors.length === 0) {
+      errors.push("NO_TRANSLATIONS_RETURNED");
+      diagnostics.skipped_reason = "SERVER_RETURNED_ZERO_TRANSLATIONS";
+    }
+    console.debug("[PORNIGO_TITLE_TRANSLATION] coalesced request", { ...diagnostics, errors: [...errors] });
+    return { titles: translations, descriptions, errors, failedTitles: [...failedTitles], diagnostics };
   }
   async function applySceneTitleTranslations(items, container, ctx) {
     const language = currentLanguage;
