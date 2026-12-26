@@ -696,8 +696,15 @@ assert.equal(invalidTranslationLanguage.status, 400, "unsupported and Persian la
 const outboundTop = await worker.fetch(new Request("https://x.dev/api/videos/most-clicked"), { ...assetEnv, DB: outboundDb });
 assert.equal(outboundTop.status, 200);
 const outboundTopData = await outboundTop.json();
-assert.equal(outboundTopData.results[0].outbound_clicks, 2);
-assert.equal(outboundTopData.results[0].source_views, 24500, "a verified source view baseline must remain available alongside Pornigo referrals");
+assert.equal(outboundTopData.results[0].outbound_clicks, undefined, "public Most Clicked listings must not expose referral totals");
+assert.equal(outboundTopData.results[0].source_views, undefined, "stored source-view snapshots must not be presented as current provider statistics");
+const outboundAdminStats = await worker.fetch(new Request("https://x.dev/api/admin/video-analytics?days=30", {
+  headers: { cookie: sessionCookie.split(";")[0] }
+}), { ...assetEnv, DB: outboundDb, ADMIN_SESSION_SECRET: "x".repeat(40) });
+assert.equal(outboundAdminStats.status, 200, "only authenticated administrators should access referral analytics");
+const outboundAdminData = await outboundAdminStats.json();
+assert.equal(outboundAdminData.summary.clicks_all_time, 2, "admin analytics must retain the real all-time outbound click count");
+assert.equal(outboundAdminData.top[0].clicks_period, 2, "admin top-video statistics must count actual source handoffs");
 const blockedOutbound = await worker.fetch(new Request("https://x.dev/api/outbound-click", {
   method: "POST", headers: { origin: "https://evil.dev", "content-type": "application/json" }, body: JSON.stringify(outboundPayload)
 }), { ...assetEnv, DB: outboundDb });
@@ -725,7 +732,9 @@ assert.ok(appSource.includes("function saveVideoButton") && appSource.includes("
 assert.ok(appSource.includes("pornigo-saved-videos-v1") && appSource.includes("pornigo-language"), "saved videos and language preferences must stay in browser storage");
 assert.ok(appSource.includes("Outbound source referral analytics") && appSource.includes("source hostname"), "the privacy page must disclose outbound referral event data and purpose");
 assert.ok(appSource.includes("function recordOutboundClick") || appSource.includes("function trackOutboundClick"), "source handoffs must trigger outbound click tracking");
-assert.ok(appSource.includes("Popularity") && appSource.includes("Source-reported views plus Pornigo referrals"), "public popularity must disclose its combined source/referral basis");
+assert.ok(appSource.includes("function sourceViewsElement") && appSource.includes("Views reported by"), "public cards and details must show only provider-reported view counts");
+assert.ok(!appSource.includes("Source-reported views plus Pornigo referrals") && !appSource.includes("item?.outbound_clicks"), "public pages must not combine or display Pornigo referral totals");
+assert.ok(appSource.includes("not added to public view totals or displayed as public counters"), "the privacy notice must explain that referral totals remain private");
 assert.ok(appSource.includes('"/videos/trending"') && appSource.includes('"/videos/most-clicked"'), "Trending and Most Clicked pages should use their dedicated endpoints");
 assert.ok(publicHtmlSource.includes('id="language-select"') && !publicHtmlSource.includes('value="fa"'), "header language choices must exclude Persian");
 assert.ok(publicHtmlSource.includes('id="home-nav"') && publicHtmlSource.includes('href="/categories"'), "catalogue navigation must remain in its original homepage area");
