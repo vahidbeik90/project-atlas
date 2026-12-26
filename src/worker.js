@@ -605,7 +605,7 @@ async function translateOneSceneTitle(env, item, language) {
   }
   const comparable = value => cleanOutboundText(value, 1600)
     .normalize("NFKC").toLocaleLowerCase()
-    .replace(/[\p{P}\p{S}\\s]/gu, "");
+    .replace(/[\p{P}\p{S}\s]/gu, "");
   if (comparable(translated) === comparable(title) && sourceLanguage !== language) {
     throw translationFailure("AI_UNTRANSLATED_RESPONSE");
   }
