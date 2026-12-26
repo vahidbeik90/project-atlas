@@ -648,6 +648,22 @@ const sameLanguageResponse = await translateRequest(
 assert.equal(sameLanguageResponse.status, 200, "titles already written in the selected script should be returned without unnecessary model calls");
 assert.equal((await sameLanguageResponse.json()).translations["1613500"], "عنوان فيديو عربي");
 
+const hintedGermanSameLanguage = await translateRequest(
+  { language:"de", items:[{ id:"1613501", title:"Junge Frau sucht Abenteuer", source_language:"de", preserve:[] }] },
+  { ...assetEnv, DB:new FakeD1(), AI:{ async run(){ throw new Error("German source text must not be sent for German translation"); } } }
+);
+assert.equal(hintedGermanSameLanguage.status, 200, "a valid source-language hint matching the selected locale must be honored when heuristics are inconclusive");
+const hintedGermanBody = await hintedGermanSameLanguage.json();
+assert.equal(hintedGermanBody.translations["1613501"], "Junge Frau sucht Abenteuer");
+assert.equal(hintedGermanBody.diagnostics.already_target_language, 1);
+
+const alternateModelShapeResponse = await translateRequest(
+  { language:"de", items:[{ id:"1613502", title:"An English catalogue title", source_language:"en", preserve:[] }] },
+  { ...assetEnv, DB:new FakeD1(), AI:{ async run(){ return { choices:[{ message:{ content:"Ein englischer Katalogtitel" } }] }; } } }
+);
+assert.equal(alternateModelShapeResponse.status, 200, "the shared output extractor must accept supported text-generation response shapes");
+assert.equal((await alternateModelShapeResponse.json()).translations["1613502"], "Ein englischer Katalogtitel");
+
 const missingAiResponse = await translateRequest(
   titleTranslationPayload,
   { ...assetEnv, DB: new FakeD1() }
@@ -762,7 +778,9 @@ assert.ok(publicHtmlSource.includes('href="/advertise">Advertise with Us'));
 assert.ok(publicHtmlSource.includes('href="/impressum">Impressum'));
 assert.ok(appSource.includes("function videoFeedbackPanel(videoId)"), "video detail pages must expose private accuracy feedback");
 assert.ok(appSource.includes('href: "/removal?video="'), "video details must link directly to the safety and rights report form");
-assert.ok(appSource.includes("Visit original source"), "video details must expose an explicit link to the original source provider");
+assert.ok(appSource.includes("runtimeLabel(\"availableToWatchOn\")") && appSource.includes("runtimeLabel(\"visitOriginalSource\")"), "detail source labels must follow the selected UI language");
+assert.ok(appSource.includes("runtimeLabel(\"similarVideos\")") && appSource.includes("runtimeLabel(\"moreFrom\")") && appSource.includes("runtimeLabel(\"moreIn\")"), "related-section headings must follow the selected UI language");
+assert.ok(appSource.includes("Visit original source"), "the English fallback label must remain available in the runtime dictionary");
 assert.ok(appSource.includes("Submit a confidential report"), "the content removal page must contain a working report form");
 assert.ok(appSource.includes("good_faith: goodFaith.checked"), "safety notices must include the good-faith declaration");
 assert.ok(publicHtmlSource.includes(".feedback-panel") && publicHtmlSource.includes(".report-form"), "feedback and report forms must be styled for the public UI");
