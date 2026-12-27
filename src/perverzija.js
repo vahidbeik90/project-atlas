@@ -220,7 +220,63 @@ function mapQuery(params, { forList = false } = {}) {
   return out;
 }
 
-async function request(path, params = new URLSearchParams()) {
+const sourceBudgetFallback = new Map();
+const sourceBudgetBound = (value, fallback, maximum) => {
+  const parsed = Number.parseInt(String(value ?? ""), 10);
+  return Number.isFinite(parsed) ? Math.min(maximum, Math.max(1, parsed)) : fallback;
+};
+
+async function reserveSourceApiRequest(db, options = {}) {
+  const minuteLimit = sourceBudgetBound(options.maxRequestsPerMinute, 240, 5000);
+  const hourLimit = sourceBudgetBound(options.maxRequestsPerHour, 6000, 100000);
+  const now = Date.now();
+  const minuteStart = Math.floor(now / 60000) * 60000;
+  const hourStart = Math.floor(now / 3600000) * 3600000;
+  const buckets = [
+    { key: "perverzija:minute", start: minuteStart, limit: minuteLimit, retry: 60 },
+    { key: "perverzija:hour", start: hourStart, limit: hourLimit, retry: 3600 }
+  ];
+
+  if (db) {
+    try {
+      await db.batch(buckets.map(bucket => db.prepare(`INSERT INTO source_api_budget (bucket_key,requests,window_started_at)
+        VALUES (?,1,?)
+        ON CONFLICT(bucket_key) DO UPDATE SET
+          requests=CASE WHEN source_api_budget.window_started_at<>excluded.window_started_at THEN 1 ELSE source_api_budget.requests+1 END,
+          window_started_at=excluded.window_started_at`).bind(bucket.key, bucket.start)));
+      const result = await db.prepare("SELECT bucket_key,requests FROM source_api_budget WHERE bucket_key IN (?,?)")
+        .bind(buckets[0].key, buckets[1].key).all();
+      const counts = new Map((result.results || []).map(row => [row.bucket_key, Number(row.requests || 0)]));
+      const exceeded = buckets.find(bucket => (counts.get(bucket.key) || 0) > bucket.limit);
+      return exceeded ? { allowed: false, retry: exceeded.retry } : { allowed: true };
+    } catch (error) {
+      if (!/no such table/i.test(error?.message || "")) return { allowed: false, unavailable: true };
+      // Until migration 0008 is installed, use a bounded per-isolate fallback.
+    }
+  }
+
+  for (const bucket of buckets) {
+    const previous = sourceBudgetFallback.get(bucket.key);
+    const count = previous?.start === bucket.start ? previous.count + 1 : 1;
+    sourceBudgetFallback.set(bucket.key, { start: bucket.start, count });
+    if (count > bucket.limit) return { allowed: false, retry: bucket.retry };
+  }
+  if (sourceBudgetFallback.size > 100) {
+    for (const [key, value] of sourceBudgetFallback) {
+      const bucket = buckets.find(item => item.key === key);
+      if (!bucket || value.start !== bucket.start) sourceBudgetFallback.delete(key);
+    }
+  }
+  return { allowed: true };
+}
+
+async function request(path, params = new URLSearchParams(), options = {}) {
+  const budget = await reserveSourceApiRequest(options.db, options);
+  if (!budget.allowed) {
+    return budget.unavailable
+      ? { status: 503, body: { error: "The catalogue source budget is temporarily unavailable." } }
+      : { status: 429, retry: budget.retry, body: { error: "The catalogue source request budget has been reached. Please retry later." } };
+  }
   const url = new URL(BASE + path);
   for (const [key, value] of params) url.searchParams.set(key, value);
   try {
@@ -355,7 +411,7 @@ function matchesCategory(raw, categorySlug) {
   return true;
 }
 
-async function listSceneBatch(path, input = new URLSearchParams(), { tagSlug = null, categorySlug = null, blocked = null } = {}) {
+async function listSceneBatch(path, input = new URLSearchParams(), { tagSlug = null, categorySlug = null, blocked = null, db = null, maxRequestsPerMinute, maxRequestsPerHour } = {}) {
   const invalid = validateQuery(input);
   if (invalid) return { status: 400, body: { error: invalid } };
 
@@ -384,7 +440,7 @@ async function listSceneBatch(path, input = new URLSearchParams(), { tagSlug = n
   for (let sourcePage = 1; sourcePage <= scanLimit; sourcePage++) {
     const pageParams = new URLSearchParams(params);
     pageParams.set("page", String(sourcePage));
-    const result = await request(path, pageParams);
+    const result = await request(path, pageParams, { db, maxRequestsPerMinute, maxRequestsPerHour });
     if (result.status !== 200) {
       if (pagesFetched === 0) return result;
       break;
@@ -455,19 +511,21 @@ async function listSceneBatch(path, input = new URLSearchParams(), { tagSlug = n
 }
 
 
-export async function listScenes(input = new URLSearchParams(), { blocked = null } = {}) {
+export async function listScenes(input = new URLSearchParams(), options = {}) {
+  const { blocked = null } = options;
   const categorySlug = cleanText(input.get("categories"), 100).toLowerCase();
   if (categorySlug) {
     const tagSlug = CATEGORY_TAGS[categorySlug];
     if (!tagSlug) return { status: 400, body: { error: "Invalid category filter." } };
     const params = new URLSearchParams(input);
     params.delete("categories");
-    return listSceneBatch(`/tags/${tagSlug}/scenes`, params, { tagSlug, categorySlug, blocked });
+    return listSceneBatch(`/tags/${tagSlug}/scenes`, params, { ...options, tagSlug, categorySlug, blocked });
   }
-  return listSceneBatch("/scenes", input, { blocked });
+  return listSceneBatch("/scenes", input, options);
 }
 
-export async function listTagScenes(slug, input = new URLSearchParams(), { category = false, blocked = null } = {}) {
+export async function listTagScenes(slug, input = new URLSearchParams(), options = {}) {
+  const { category = false, blocked = null } = options;
   if (!/^[a-z0-9-]{1,100}$/i.test(String(slug))) {
     return { status: 400, body: { error: "Invalid tag." } };
   }
@@ -476,22 +534,23 @@ export async function listTagScenes(slug, input = new URLSearchParams(), { categ
     return { status: 400, body: { error: "Invalid tag." } };
   }
   return listSceneBatch(`/tags/${tagSlug}/scenes`, input, {
+    ...options,
     tagSlug,
     categorySlug: category ? String(slug).toLowerCase() : null,
     blocked
   });
 }
 
-export async function getScene(id) {
+export async function getScene(id, options = {}) {
   const match = String(id).match(/^(?:pvdb-)?(\d{1,12})$/);
   if (!match) return { status: 400, body: { error: "Invalid scene ID." } };
-  const result = await request(`/scenes/${match[1]}`);
+  const result = await request(`/scenes/${match[1]}`, new URLSearchParams(), options);
   if (result.status !== 200) return result;
   const scene = normalizeScene(result.data.data);
   return scene ? { status: 200, body: scene } : { status: 404, body: { error: "Scene is not available for linking." } };
 }
 
-export async function listTaxonomy(type, input = new URLSearchParams()) {
+export async function listTaxonomy(type, input = new URLSearchParams(), options = {}) {
   const invalid = validateQuery(input);
   if (invalid) return { status: 400, body: { error: invalid } };
   if (type === "categories") {
@@ -500,7 +559,7 @@ export async function listTaxonomy(type, input = new URLSearchParams()) {
     // decorative category that silently falls back to the general catalogue.
     const checked = await Promise.all(CURATED_CATEGORIES.map(async item => {
       if (query && !item.name.toLowerCase().includes(query)) return null;
-      const tag = await request(`/tags/${CATEGORY_TAGS[item.slug]}`);
+      const tag = await request(`/tags/${CATEGORY_TAGS[item.slug]}`, new URLSearchParams(), options);
       if (tag.status !== 200) return null;
       const raw = tag.data?.data || tag.data;
       if (!raw || raw.slug !== CATEGORY_TAGS[item.slug]) return null;
@@ -518,7 +577,7 @@ export async function listTaxonomy(type, input = new URLSearchParams()) {
   const path = ({ tags: "tags", performers: "performers", studios: "studios", platforms: "studios" })[type];
   if (!path) return { status: 400, body: { error: "Invalid taxonomy type." } };
   const params = mapQuery(input, { forList: true });
-  const result = await request(`/${path}`, params);
+  const result = await request(`/${path}`, params, options);
   if (result.status !== 200) return result;
   const values = Array.isArray(result.data.data) ? result.data.data : [];
   const results = values.map(item => ({
@@ -543,9 +602,9 @@ export async function listTaxonomy(type, input = new URLSearchParams()) {
   };
 }
 
-export async function getPerformer(slug) {
+export async function getPerformer(slug, options = {}) {
   if (!/^[a-z0-9-]{1,100}$/i.test(String(slug))) return { status: 400, body: { error: "Invalid performer." } };
-  const result = await request(`/performers/${slug}`);
+  const result = await request(`/performers/${slug}`, new URLSearchParams(), options);
   if (result.status !== 200) return result;
   const item = result.data.data || {};
   const names = values => Array.isArray(values)
