@@ -6,8 +6,17 @@ const slugify = value => String(value || "video").toLowerCase().normalize("NFKD"
 const json = value => JSON.stringify(value ?? null);
 const maxPages = env => Math.max(1, Math.min(20, Number.parseInt(env.SYNC_MAX_PAGES_PER_RUN || "4", 10) || 4));
 const bootstrapPageLimit = env => Math.max(1, Math.min(1000, Number.parseInt(env.SYNC_BOOTSTRAP_MAX_PAGES || "10", 10) || 10));
+const syncRequestLimit = env => {
+  const fallback = Math.min(12, maxPages(env) + 2);
+  const configured = Number.parseInt(env.SYNC_MAX_REQUESTS_PER_RUN || String(fallback), 10);
+  return Number.isFinite(configured) ? Math.min(12, Math.max(1, configured)) : fallback;
+};
 
-async function providerJson(env, path, params) {
+async function providerJson(env, path, params, requestBudget = null) {
+  if (requestBudget) {
+    if (requestBudget.used >= requestBudget.max) throw new Error("The crawler request budget for this run has been reached.");
+    requestBudget.used++;
+  }
   const base = getApiBase(env);
   const url = new URL(base + path);
   for (const [k, v] of Object.entries(params || {})) if (v !== undefined && v !== null && v !== "") url.searchParams.set(k, String(v));
@@ -96,7 +105,7 @@ async function updateState(db, values) {
     .bind(...keys.map(k => values[k]), isoNow()).run();
 }
 
-async function syncRemoved(db, state, env) {
+async function syncRemoved(db, state, env, requestBudget = null) {
   const now = isoNow();
   const isDue = !state.last_removed_check_at || Date.parse(state.last_removed_check_at) < Date.now() - 24 * 60 * 60 * 1000;
   if (!state.removed_since && !isDue) return { removed: 0, partial: false };
@@ -109,8 +118,8 @@ async function syncRemoved(db, state, env) {
   }
   let removed = 0;
   let pages = 0;
-  while (pages < 2) {
-    const data = await providerJson(env, "/videos/removed", { since, page, per_page: 1000 });
+  while (pages < 2 && (!requestBudget || requestBudget.used < requestBudget.max)) {
+    const data = await providerJson(env, "/videos/removed", { since, page, per_page: 1000 }, requestBudget);
     if (!Array.isArray(data.results)) throw new Error("AdultEmbed removed-video response is missing results[]");
     const ids = data.results.map(item => item?.id).filter(x => /^\d{1,12}$/.test(String(x)));
     removed += await markRemoved(db, ids, now);
@@ -124,7 +133,7 @@ async function syncRemoved(db, state, env) {
       return { removed, partial: false };
     }
   }
-  return { removed, partial: true };
+  return { removed, partial: true, error: requestBudget && requestBudget.used >= requestBudget.max ? "The crawler request budget was reached; the removal check will continue on the next run." : null };
 }
 
 export async function runCatalogueSync(env, triggeredBy = "cron") {
@@ -141,6 +150,7 @@ export async function runCatalogueSync(env, triggeredBy = "cron") {
   let removed = 0;
   let mode = "bootstrap";
   const startedAt = isoNow();
+  const requestBudget = { max: syncRequestLimit(env), used: 0 };
   try {
     let state = await readState(db);
     mode = state.mode;
@@ -156,13 +166,13 @@ export async function runCatalogueSync(env, triggeredBy = "cron") {
       state = await readState(db);
     }
 
-    const budget = maxPages(env);
+    const pageBudget = Math.min(maxPages(env), requestBudget.max);
     let completed = false;
-    while (pageProcessed < budget) {
+    while (pageProcessed < pageBudget && requestBudget.used < requestBudget.max) {
       const params = mode === "bootstrap"
         ? { sort: "newest", page: state.next_page, per_page: 100, quality: "complete" }
         : { sort: "updated", updated_since: state.query_since, page: state.next_page, per_page: 100, quality: "complete" };
-      const data = await providerJson(env, "/search", params);
+      const data = await providerJson(env, "/search", params, requestBudget);
       if (!Array.isArray(data.results)) throw new Error("AdultEmbed search response is missing results[]");
       const counts = await saveVideoPage(db, data.results);
       added += counts.added;
@@ -197,7 +207,7 @@ export async function runCatalogueSync(env, triggeredBy = "cron") {
     const freshState = await readState(db);
     let removalInfo = { removed: 0, partial: false };
     try {
-      removalInfo = await syncRemoved(db, freshState, env);
+      removalInfo = await syncRemoved(db, freshState, env, requestBudget);
       removed = removalInfo.removed;
     } catch (error) {
       // Do not advance the removal checkpoint; it will be retried on the next run.
@@ -207,10 +217,11 @@ export async function runCatalogueSync(env, triggeredBy = "cron") {
     const status = completed ? "success" : "partial";
     const messages = [];
     if (!completed) messages.push(`Catalogue sync paused safely after ${pageProcessed} page(s); next page is ${freshState.next_page}.`);
+    if (requestBudget.used >= requestBudget.max) messages.push(`Crawler request budget reached (${requestBudget.used}/${requestBudget.max}); remaining work will continue on the next run.`);
     if (removalInfo.partial) messages.push(removalInfo.error || "Removed-video check will continue on the next run.");
     await db.prepare(`UPDATE sync_runs SET finished_at=?, status=?, pages_processed=?, videos_added=?, videos_updated=?, videos_removed=?, message=? WHERE id=?`)
       .bind(isoNow(), status, pageProcessed, added, updated, removed, messages.join(" ") || null, runId).run();
-    return { status, mode, pages_processed: pageProcessed, added, updated, removed, next_page: completed ? 1 : freshState.next_page, message: messages.join(" ") || null };
+    return { status, mode, pages_processed: pageProcessed, requests_used: requestBudget.used, requests_budget: requestBudget.max, added, updated, removed, next_page: completed ? 1 : freshState.next_page, message: messages.join(" ") || null };
   } catch (error) {
     const message = String(error?.message || "Synchronization failed").slice(0, 500);
     await updateState(db, { last_error: message }).catch(() => {});
