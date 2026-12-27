@@ -232,7 +232,7 @@ globalThis.fetch = async (url, options) => {
   return new Response("", { status: 404 });
 };
 const apiCases = [
-  ["/api/search?query=a&page=2", 200], ["/api/search?page=0", 400], ["/api/search?evil=1", 400],
+  ["/api/search?query=a&page=2", 200], ["/api/search?query=a&utm_source=newsletter&fbclid=click-id&gclid=ad-id", 200], ["/api/search?page=0", 400], ["/api/search?evil=1", 400],
   ["/api/search?constructor=1", 400], ["/api/videos/trending?page=51", 200], ["/api/search?page=10001", 400], ["/api/videos/removed?since=2026-12-01", 404],
   ["/api/videos/1/status", 404], ["/api/videos/1/embed", 404], ["/api/suggest?q=a", 400], ["/api/nope", 404], ["/api/videos/404", 404],
   ["/api/videos/429", 404], ["/api/videos/500", 404], ["/api/scene/1611928", 200], ["/api/catalogue/categories/anal/videos?page=1", 200], ["/api/catalogue/tags/anal/videos?page=1", 200], ["/video/1611928-studio-performer-scene", 200], ["/video/404", 404], ["/advertise", 200], ["/impressum", 200], ["/nothing", 404],
@@ -240,6 +240,8 @@ const apiCases = [
 ];
 const get = path => worker.fetch(new Request(`https://x.dev${path}`), assetEnv);
 for (const [path, status] of apiCases) assert.equal((await get(path)).status, status, path);
+assert.ok(calls.some(value => value.includes("q=a")), "tracking parameters must not alter the actual search term");
+assert.ok(!calls.some(value => /utm_|fbclid|gclid/i.test(value)), "campaign tracking parameters must be removed before requests reach the source API");
 const suggestionsResponse = await get("/api/suggest?q=ass");
 assert.equal(suggestionsResponse.status, 200);
 const suggestionsData = await suggestionsResponse.json();
@@ -741,6 +743,7 @@ assert.ok(appSource.includes("from_category=") && appSource.includes('query.from
 assert.ok(appSource.includes('"/catalogue/categories/" + categorySlug + "/videos"'), "related videos must include the originating category");
 assert.ok(appSource.includes('sortControl.value = lengthControl.value ? "duration"'), "length filters should sort shortest-first so 10+ and 30+ do not start with the same long clip");
 assert.ok(appSource.includes("failure.status = response.status"));
+assert.ok(appSource.includes("trackingParameter") && appSource.includes("history.replaceState(history.state"), "the SPA must clean tracking identifiers from the browser URL before routing");
 for (const field of ["gender", "aliases", "scene_count", "first_scene", "last_scene", "top_studios", "costars", "top_tags"]) {
   assert.ok(appSource.includes(`["${field}"`), `performer profile should render documented field ${field}`);
 }
