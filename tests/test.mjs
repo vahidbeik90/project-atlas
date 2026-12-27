@@ -574,6 +574,32 @@ assert.ok(providerCalls.some(url => url.searchParams.get("updated_since")), "inc
 assert.ok(db.runs.length >= 4);
 assert.ok([...db.videos.values()].every(row => row.metadata_json && row.embed_url?.startsWith("https://adultembed.com/player/embed/")));
 
+// A crawler run must share one request ceiling across catalogue and removal checks.
+const limitedSyncDb = new FakeD1();
+let limitedSyncFetches = 0;
+const priorLimitedSyncFetch = globalThis.fetch;
+globalThis.fetch = async url => {
+  limitedSyncFetches++;
+  const parsed = new URL(url);
+  if (parsed.pathname.endsWith("/search")) {
+    return Response.json(searchData(1, [syncVideo(51, "Budget limited")], 2, 2));
+  }
+  if (parsed.pathname.endsWith("/videos/removed")) {
+    return Response.json({ page: 1, pages: 1, next_page: null, results: [] });
+  }
+  return new Response("not found", { status: 404 });
+};
+const limitedSyncRun = await runCatalogueSync({
+  DB: limitedSyncDb, SYNC_MAX_PAGES_PER_RUN: "10", SYNC_MAX_REQUESTS_PER_RUN: "1",
+  SYNC_BOOTSTRAP_MAX_PAGES: "20", ADULT_EMBED_API_BASE_URL: "https://adultembed.com/api/v1"
+}, "budget-test");
+assert.equal(limitedSyncRun.status, "partial", "catalogue work must pause when the crawler request ceiling is reached");
+assert.equal(limitedSyncRun.requests_used, 1);
+assert.equal(limitedSyncRun.requests_budget, 1);
+assert.equal(limitedSyncFetches, 1, "the removal crawler must not make an extra upstream call after the shared budget is exhausted");
+assert.equal(limitedSyncDb.state.next_page, 2, "the interrupted crawl must retain its next page checkpoint");
+globalThis.fetch = priorLimitedSyncFetch;
+
 // Outbound referrals are counted separately from source-provided view baselines.
 const outboundDb = new FakeD1();
 const priorOutboundFetch = globalThis.fetch;
