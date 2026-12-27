@@ -124,6 +124,8 @@ export function sceneIsBlocked(scene, blocklist) {
   return false;
 }
 
+const MAX_CATALOGUE_PAGE = 50;
+const MAX_CATALOGUE_PAGE_SIZE = 36;
 const allowed = new Set([
   "q", "page", "per_page", "sort", "kind", "studio", "network", "performer", "tag",
   "released_after", "released_before", "added_after", "added_before", "min_duration",
@@ -172,7 +174,7 @@ function validateQuery(input) {
   const aliases = new Set(["query", "categories", "tags", "performers", "studios", "content_type", "min_duration_seconds", "max_duration_seconds", "orientation", "period", "exclude_id", "count"]);
   for (const [key, value] of input) {
     if (!allowed.has(key) && !aliases.has(key)) return "Unsupported query parameter.";
-    if (key === "page" && (!/^[0-9]+$/.test(value) || Number(value) < 1 || Number(value) > 10000)) return "Invalid page number.";
+    if (key === "page" && (!/^[0-9]+$/.test(value) || Number(value) < 1 || Number(value) > MAX_CATALOGUE_PAGE)) return "Page limit reached. Browse within the first 50 catalogue pages.";
     if (key === "per_page" && (!/^[0-9]+$/.test(value) || Number(value) < 1 || Number(value) > 100)) return "Invalid page size.";
   }
   return null;
@@ -196,7 +198,7 @@ function mapQuery(params, { forList = false } = {}) {
     else if (key === "max_duration_seconds") target = "max_duration";
     else if (key === "orientation" || key === "period" || key === "exclude_id") continue;
     if (!allowed.has(target)) continue;
-    if (target === "page" && (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > 10000)) continue;
+    if (target === "page" && (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > MAX_CATALOGUE_PAGE)) continue;
     if (target === "per_page" && (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > 100)) value = "24";
     if (target === "kind" && !["scene", "movie", "vr"].includes(value)) continue;
     if (["released_after", "released_before", "added_after", "added_before"].includes(target) && !validDate(value)) continue;
@@ -359,7 +361,7 @@ async function listSceneBatch(path, input = new URLSearchParams(), { tagSlug = n
 
   const page = Number(input.get("page") || 1);
   const requestedPageSize = Number(input.get("per_page") || 36);
-  const pageSize = Math.min(36, Math.max(1, requestedPageSize));
+  const pageSize = Math.min(MAX_CATALOGUE_PAGE_SIZE, Math.max(1, requestedPageSize));
   const startIndex = (page - 1) * pageSize;
   const endIndex = page * pageSize;
   const minDuration = Number(input.get("min_duration_seconds") || input.get("min_duration") || 0);
