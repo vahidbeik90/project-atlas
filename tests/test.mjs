@@ -502,7 +502,7 @@ const publicTrending = await worker.fetch(new Request("https://x.dev/api/videos/
 assert.equal(publicTrending.status, 200);
 const publicTrendingData = await publicTrending.json();
 assert.equal(publicTrendingData.results[0].outbound_clicks, undefined, "public Trending results must not expose referral totals");
-assert.equal(publicTrendingData.results[0].source_views, undefined, "Trending must not expose visitor-submitted view snapshots");
+assert.equal(publicTrendingData.results[0].source_views, null, "Trending must not expose visitor-submitted view snapshots");
 const blockedOutbound = await worker.fetch(new Request("https://x.dev/api/outbound-click", {
   method: "POST", headers: { origin: "https://evil.dev", "content-type": "application/json" }, body: JSON.stringify(outboundPayload)
 }), { ...assetEnv, DB: outboundDb });
