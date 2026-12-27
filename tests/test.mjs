@@ -297,8 +297,7 @@ const legacyRateLimitRequest = () => worker.fetch(new Request("https://x.dev/api
 assert.equal((await legacyRateLimitRequest()).status, 200, "a missing 0008 table must not break public catalogue reads");
 assert.equal((await legacyRateLimitRequest()).status, 429, "the temporary fallback must still enforce the configured public request ceiling");
 assert.equal(legacyRateLimitDb.publicApiRateLimits.size, 0, "missing migration fallback must not persist a raw client identifier");
-assert.ok(calls.some(value => value.includes("q=a")), "tracking parameters must not alter the actual search term");assert.ok(!calls.some(value => /utm_|fbclid|gclid/i.test(value)), "campaign tracking parameters must be removed before requests reach the source API");const suggestionsResponse = await get("/api/suggest?q=ass");
-assert.equal(suggestionsResponse.status, 200);
+assert.ok(calls.some(value => value.includes("q=a")), "tracking parameters must not alter the actual search term");assert.ok(!calls.some(value => /utm_|fbclid|gclid/i.test(value)), "campaign tracking parameters must be removed before requests reach the source API");const suggestionsResponse = await get("/api/suggest?q=ass");assert.equal(suggestionsResponse.status, 200);
 const suggestionsData = await suggestionsResponse.json();
 assert.ok([...(suggestionsData.performers || []), ...(suggestionsData.categories || [])].every(item =>
   String(item.name || "").toLowerCase().split(/[^a-z0-9]+/).some(token => token.startsWith("ass"))
@@ -494,7 +493,7 @@ const enabledPreroll = await worker.fetch(new Request("https://x.dev/api/admin/a
   method: "POST", headers: adsAdminHeaders, body: JSON.stringify({ ...disabledPreroll, enabled: true })
 }), { ...adEnv, ADMIN_SESSION_SECRET: "x".repeat(40) });
 assert.equal(enabledPreroll.status, 200);
-const activePreroll = await worker.fetch(new Request("https://x.dev/api/ads?placement=preroll"), { ...assetEnv, DB: adsDb });
+const activePreroll = await worker.fetch(new Request("https://x.dev/api/ads?placement=preroll"), adEnv);
 const activeAds = await activePreroll.json();
 assert.equal(activeAds.ads.length, 1);
 assert.equal(activeAds.ads[0].format, "video");
@@ -597,8 +596,7 @@ assert.equal(fourthRun.status, "success");
 assert.equal(db.state.next_page, 1);
 assert.equal(db.videos.size, 4);
 assert.equal(db.videos.get("1").title, "One updated");assert.ok(providerCalls.some(url => url.searchParams.get("updated_since")), "incremental sync must use documented updated_since");
-assert.ok(db.runs.length >= 4);
-assert.ok([...db.videos.values()].every(row => row.metadata_json && row.embed_url?.startsWith("https://adultembed.com/player/embed/")));
+assert.ok(db.runs.length >= 4);assert.ok([...db.videos.values()].every(row => row.metadata_json && row.embed_url?.startsWith("https://adultembed.com/player/embed/")));
 
 // A crawler run must share one request ceiling across catalogue and removal checks.
 const limitedSyncDb = new FakeD1();
