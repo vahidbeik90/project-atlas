@@ -375,8 +375,8 @@ function sceneNumericId(value) {
   return /^\d{1,12}$/.test(id) ? id : null;
 }
 function simulatedViews(item) {
-  // Stable per-scene estimate: it does not change on refresh or by visitor.
-  // When the source later supplies a real count, that value takes precedence.
+  // Conservative, stable per-scene estimate for a new catalogue.
+  // It does not change on refresh or by visitor; real source counts take precedence.
   const key = String(item?.id || item?.title || "scene");
   let hash = 2166136261;
   for (let i = 0; i < key.length; i++) {
@@ -387,9 +387,9 @@ function simulatedViews(item) {
   const dateValue = item?.release_date || item?.published_at || item?.added_date || item?.created_at;
   const timestamp = dateValue ? Date.parse(dateValue) : NaN;
   const ageDays = Number.isFinite(timestamp) ? Math.max(0, Math.min(3650, Math.floor((Date.now() - timestamp) / 86400000))) : 180;
-  const base = 1200 + Math.pow(score, 2.2) * 450000;
-  const dailyGrowth = 1 + score * 28;
-  return Math.min(5000000, Math.round(base + ageDays * dailyGrowth));
+  const base = 250 + Math.pow(score, 2.2) * 30000;
+  const dailyGrowth = 0.5 + score * 3;
+  return Math.min(50000, Math.round(base + ageDays * dailyGrowth));
 }
 async function recordOutboundClick(db, body, countryCode = "XX") {
   if (!db) throw new Error("D1 database binding DB is not configured");
