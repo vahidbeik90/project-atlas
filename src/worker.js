@@ -406,16 +406,39 @@ async function recordOutboundClick(db, body, countryCode = "XX") {
   ]);
   return { recorded: true };
 }
-function keepSourceMetadataOnly(result) {
-  // Public catalogue responses retain provider metadata, never internal referral counters.
-  return result;
+async function keepSourceMetadataOnly(result, db) {
+  // Public Views intentionally combine provider-reported views and Pornigo outbound visits.
+  // Keep the underlying counters separate in D1 for accurate admin reporting.
+  if (!result || result.status !== 200 || !result.body || !db) return result;
+  const body = result.body;
+  const items = Array.isArray(body.results) ? body.results : body.id ? [body] : [];
+  const ids = [...new Set(items.map(item => sceneNumericId(item?.id)).filter(Boolean))];
+  if (!ids.length) return result;
+  try {
+    const placeholders = ids.map(() => "?").join(",");
+    const rows = await db.prepare(`SELECT video_id,source_views,clicks_total FROM video_outbound_stats WHERE video_id IN (${placeholders})`).bind(...ids).all();
+    const stats = new Map((rows.results || []).map(row => [String(row.video_id), row]));
+    const merge = item => {
+      const id = sceneNumericId(item?.id);
+      const statsRow = id ? stats.get(id) : null;
+      const sourceViews = cleanSourceViews(item?.views) ?? cleanSourceViews(statsRow?.source_views);
+      const clicks = Number(statsRow?.clicks_total || 0);
+      if (sourceViews !== null || clicks > 0) return { ...item, views: (sourceViews || 0) + clicks };
+      return item;
+    };
+    return { ...result, body: Array.isArray(body.results) ? { ...body, results: body.results.map(merge) } : merge(body) };
+  } catch (error) {
+    // Public discovery remains available if outbound analytics has not been migrated yet.
+    if (!/no such table/i.test(error?.message || "")) console.warn("Could not combine public video views:", error);
+    return result;
+  }
 }
 async function getMostClickedVideos(db, limit = 24) {
   const size = Math.min(100, Math.max(1, Number(limit) || 24));
-  const result = await db.prepare(`SELECT video_id,title,thumbnail_url AS thumbnail,duration,source_site
+  const result = await db.prepare(`SELECT video_id,title,thumbnail_url AS thumbnail,duration,source_site,source_views,clicks_total
     FROM video_outbound_stats WHERE clicks_total>0
     ORDER BY clicks_total DESC,last_clicked_at DESC LIMIT ?`).bind(size).all();
-  return (result.results || []).map(item => ({ ...item, id: "pvdb-" + item.video_id, source_link_type: "watch" }));
+  return (result.results || []).map(item => ({ ...item, views: (cleanSourceViews(item.source_views) || 0) + Number(item.clicks_total || 0), id: "pvdb-" + item.video_id, source_link_type: "watch" }));
 }
 async function getTrendingVideos(db, limit = 24) {
   const size = Math.min(100, Math.max(1, Number(limit) || 24));
