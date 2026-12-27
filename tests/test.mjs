@@ -297,8 +297,7 @@ const legacyRateLimitRequest = () => worker.fetch(new Request("https://x.dev/api
 assert.equal((await legacyRateLimitRequest()).status, 200, "a missing 0008 table must not break public catalogue reads");
 assert.equal((await legacyRateLimitRequest()).status, 429, "the temporary fallback must still enforce the configured public request ceiling");
 assert.equal(legacyRateLimitDb.publicApiRateLimits.size, 0, "missing migration fallback must not persist a raw client identifier");
-assert.ok(calls.some(value => value.includes("q=a")), "tracking parameters must not alter the actual search term");assert.ok(!calls.some(value => /utm_|fbclid|gclid/i.test(value)), "campaign tracking parameters must be removed before requests reach the source API");
-const suggestionsResponse = await get("/api/suggest?q=ass");
+assert.ok(calls.some(value => value.includes("q=a")), "tracking parameters must not alter the actual search term");assert.ok(!calls.some(value => /utm_|fbclid|gclid/i.test(value)), "campaign tracking parameters must be removed before requests reach the source API");const suggestionsResponse = await get("/api/suggest?q=ass");
 assert.equal(suggestionsResponse.status, 200);
 const suggestionsData = await suggestionsResponse.json();
 assert.ok([...(suggestionsData.performers || []), ...(suggestionsData.categories || [])].every(item =>
@@ -475,7 +474,7 @@ assert.equal(availablePublicScene.status, 200, "an unblocked video should be vis
 globalThis.fetch = previousBlockFetch;
 
 
-const emptyPublicAds = await worker.fetch(new Request("https://x.dev/api/ads?placement=preroll"), assetEnv);
+const emptyPublicAds = await worker.fetch(new Request("https://x.dev/api/ads?placement=preroll"), { ...assetEnv, AD_EVENT_SECRET: "a".repeat(40) });
 assert.equal(emptyPublicAds.status, 200);
 assert.deepEqual((await emptyPublicAds.json()).ads, [], "the public site must fail closed when no ad campaign is configured");
 const adsDb = new FakeD1();
@@ -597,8 +596,7 @@ assert.ok(db.state.query_since, "incremental checkpoint must retain its updated_
 assert.equal(fourthRun.status, "success");
 assert.equal(db.state.next_page, 1);
 assert.equal(db.videos.size, 4);
-assert.equal(db.videos.get("1").title, "One updated");
-assert.ok(providerCalls.some(url => url.searchParams.get("updated_since")), "incremental sync must use documented updated_since");
+assert.equal(db.videos.get("1").title, "One updated");assert.ok(providerCalls.some(url => url.searchParams.get("updated_since")), "incremental sync must use documented updated_since");
 assert.ok(db.runs.length >= 4);
 assert.ok([...db.videos.values()].every(row => row.metadata_json && row.embed_url?.startsWith("https://adultembed.com/player/embed/")));
 
