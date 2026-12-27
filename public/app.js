@@ -899,10 +899,8 @@
   function videoFeedbackPanel(videoId) {
     const panel = h("section", { class: "feedback-panel" },
       h("div", { class: "feedback-heading" },
-        h("div", {}, h("p", { class: "feedback-kicker" }, "HELP IMPROVE PORNIGO"), h("h2", {}, "Was this listing accurate?")),
-        h("span", { class: "feedback-private-label" }, "Private feedback")
-      ),
-      h("p", { class: "feedback-description" }, "Your response is sent privately to the Pornigo team. It will not appear as a public comment."),
+        h("h2", {}, "Is this listing accurate?")
+      )
     );
     const message = h("p", { class: "feedback-status", role: "status", "aria-live": "polite" });
     const actions = h("div", { class: "feedback-votes" });
@@ -922,11 +920,11 @@
     const details = h("textarea", { name: "details", rows: "3", maxlength: "500", placeholder: "Optional details (up to 500 characters)" });
     const submit = h("button", { type: "submit" }, "Send correction");
     correctionForm.append(
-      h("label", {}, "What needs correcting?", reason),
-      h("label", {}, "Additional details", details),
+      h("label", {}, "Correction", reason),
+      h("label", {}, "Details (optional)", details),
       submit
     );
-    const safety = h("a", { class: "feedback-safety-link", href: "/removal?video=" + encodeURIComponent(videoId) }, "Report a safety, privacy or rights issue");
+    const safety = h("a", { class: "feedback-safety-link", href: "/removal?video=" + encodeURIComponent(videoId) }, "Report safety or rights issue");
     async function send(payload, button) {
       button.disabled = true;
       accurate.disabled = true;
@@ -948,7 +946,7 @@
     inaccurate.addEventListener("click", () => {
       correctionForm.hidden = false;
       reason.focus();
-      message.textContent = "Choose the item that needs correcting.";
+      message.textContent = "Select what needs correcting.";
     });
     correctionForm.addEventListener("submit", event => {
       event.preventDefault();
