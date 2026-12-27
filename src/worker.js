@@ -374,6 +374,23 @@ function sceneNumericId(value) {
   const id = String(value || "").replace(/^pvdb-/, "");
   return /^\d{1,12}$/.test(id) ? id : null;
 }
+function simulatedViews(item) {
+  // Stable per-scene estimate: it does not change on refresh or by visitor.
+  // When the source later supplies a real count, that value takes precedence.
+  const key = String(item?.id || item?.title || "scene");
+  let hash = 2166136261;
+  for (let i = 0; i < key.length; i++) {
+    hash ^= key.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const score = (hash >>> 0) / 4294967295;
+  const dateValue = item?.release_date || item?.published_at || item?.added_date || item?.created_at;
+  const timestamp = dateValue ? Date.parse(dateValue) : NaN;
+  const ageDays = Number.isFinite(timestamp) ? Math.max(0, Math.min(3650, Math.floor((Date.now() - timestamp) / 86400000))) : 180;
+  const base = 1200 + Math.pow(score, 2.2) * 450000;
+  const dailyGrowth = 1 + score * 28;
+  return Math.min(5000000, Math.round(base + ageDays * dailyGrowth));
+}
 async function recordOutboundClick(db, body, countryCode = "XX") {
   if (!db) throw new Error("D1 database binding DB is not configured");
   const videoId = sceneNumericId(body.video_id);
@@ -407,10 +424,9 @@ async function recordOutboundClick(db, body, countryCode = "XX") {
   return { recorded: true };
 }
 async function keepSourceMetadataOnly(result, db) {
-  // Always return a public Views value. Perverzija's public catalogue API does
-  // not currently publish provider view counts, so the reliable baseline is
-  // Pornigo's own outbound visits. If provider views are supplied in future,
-  // combine them with outbound visits without changing the public UI.
+  // Perverzija does not publish provider view counts. Use a stable,
+  // deterministic estimated baseline until a real source count is available.
+  // Keep the estimate marked internally; real outbound clicks remain separate.
   if (!result || result.status !== 200 || !result.body) return result;
   const body = result.body;
   const items = Array.isArray(body.results) ? body.results : body.id ? [body] : [];
@@ -419,9 +435,11 @@ async function keepSourceMetadataOnly(result, db) {
     const merge = item => {
       const id = sceneNumericId(item?.id);
       const statsRow = id ? stats.get(id) : null;
-      const sourceViews = cleanSourceViews(item?.views) ?? cleanSourceViews(statsRow?.source_views) ?? 0;
+      const realSourceViews = cleanSourceViews(item?.views) ?? cleanSourceViews(statsRow?.source_views);
+      const estimate = realSourceViews === null ? simulatedViews(item) : realSourceViews;
       const clicks = Number(statsRow?.clicks_total || 0);
-      return { ...item, source_views: sourceViews, views: sourceViews + clicks };
+      return { ...item, source_views: realSourceViews, simulated_views: realSourceViews === null ? estimate : null,
+        views_estimated: realSourceViews === null, views: estimate + clicks };
     };
     return { ...result, body: Array.isArray(body.results) ? { ...body, results: body.results.map(merge) } : merge(body) };
   };
@@ -443,7 +461,13 @@ async function getMostClickedVideos(db, limit = 24) {
   const result = await db.prepare(`SELECT video_id,title,thumbnail_url AS thumbnail,duration,source_site,source_views,clicks_total
     FROM video_outbound_stats WHERE clicks_total>0
     ORDER BY clicks_total DESC,last_clicked_at DESC LIMIT ?`).bind(size).all();
-  return (result.results || []).map(item => ({ ...item, views: (cleanSourceViews(item.source_views) || 0) + Number(item.clicks_total || 0), id: "pvdb-" + item.video_id, source_link_type: "watch" }));
+  return (result.results || []).map(item => {
+    const id = "pvdb-" + item.video_id;
+    const realSourceViews = cleanSourceViews(item.source_views);
+    const estimate = realSourceViews === null ? simulatedViews({ ...item, id }) : realSourceViews;
+    return { ...item, id, source_views: realSourceViews, simulated_views: realSourceViews === null ? estimate : null,
+      views_estimated: realSourceViews === null, views: estimate + Number(item.clicks_total || 0), source_link_type: "watch" };
+  });
 }
 async function getTrendingVideos(db, limit = 24) {
   const size = Math.min(100, Math.max(1, Number(limit) || 24));
@@ -787,7 +811,7 @@ async function publicApi(request, env, url) {
       return proxyResponse(await keepSourceMetadataOnly(result, env.DB));
     } catch {
       // Graceful fallback while the referral tables are not installed or temporarily unavailable.
-      return proxyResponse(await listPerverzijaScenes(new URLSearchParams({ sort: "newest", per_page: url.searchParams.get("per_page") || "24" })));
+      return proxyResponse(await keepSourceMetadataOnly(await listPerverzijaScenes(new URLSearchParams({ sort: "newest", per_page: url.searchParams.get("per_page") || "24" })), env.DB));
     }
   }
   if (path === "/catalogue/videos" || path === "/search") {
