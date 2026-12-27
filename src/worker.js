@@ -720,7 +720,9 @@ async function publicApi(request, env, url) {
     if (!rate.allowed) return jsonResponse({ error: "Too many outbound clicks. Please try again later." }, 429);
     const sourceRecord = await getPerverzijaScene(videoId, perverzijaRequestOptions(env));
     if (sourceRecord.status !== 200 || !sourceRecord.body || sceneNumericId(sourceRecord.body.id) !== videoId) {
-      return jsonResponse({ error: "The source video could not be verified." }, sourceRecord.status === 404 ? 404 : 503);
+      const status = sourceRecord.status === 404 ? 404 : sourceRecord.status === 429 ? 429 : 503;
+      return jsonResponse({ error: "The source video could not be verified." }, status,
+        status === 429 ? { "retry-after": String(sourceRecord.retry || 60) } : {});
     }
     try {
       await recordOutboundClick(env.DB, sourceRecord.body, request.cf?.country || request.headers.get("cf-ipcountry") || "XX");
