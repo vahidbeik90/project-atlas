@@ -490,7 +490,7 @@ const outboundTop = await worker.fetch(new Request("https://x.dev/api/videos/mos
 assert.equal(outboundTop.status, 200);
 const outboundTopData = await outboundTop.json();
 assert.equal(outboundTopData.results[0].outbound_clicks, undefined, "public Most Clicked listings must not expose referral totals");
-assert.equal(outboundTopData.results[0].source_views, undefined, "visitor-submitted referral snapshots must not be exposed as source views");
+assert.equal(outboundTopData.results[0].source_views, null, "visitor-submitted referral snapshots must not be exposed as source views");
 const outboundAdminStats = await worker.fetch(new Request("https://x.dev/api/admin/video-analytics?days=30", {
   headers: { cookie: sessionCookie.split(";")[0] }
 }), { ...assetEnv, DB: outboundDb, ADMIN_SESSION_SECRET: "x".repeat(40) });
