@@ -228,13 +228,24 @@
     };
     getAds(placement).then(data => {
       if (!current(ctx) || !slot.isConnected) return;
-      const ad = (data.ads || []).find(item => item.format === "banner" && item.image_url && item.target_url);
+      let ad = (data.ads || []).find(item => item.format === "banner" && item.image_url && item.target_url);
+      const previewOnly = location.hostname !== "pornigo.pornigo-site.workers.dev";
+      if (!ad && previewOnly) {
+        ad = { id: `preview-test-${placement}`, name: "PORNIGO TEST AD", target_url: "https://example.com/",
+          preview_test: true };
+      }
       if (!ad) { keepTopSpace(); return; }
-      const image = h("img", { src: ad.image_url, alt: ad.name, loading: "lazy", decoding: "async" });
-      const link = h("a", { class: "ad-banner", href: ad.target_url, target: "_blank",
-        rel: "sponsored nofollow noopener", "aria-label": `Sponsored: ${ad.name}`,
+      const link = h("a", { class: "ad-banner${ad.preview_test ? " ad-banner-test" : ""}", href: ad.target_url, target: "_blank",
+        rel: "sponsored nofollow noopener", "aria-label": `${ad.preview_test ? "Preview test banner" : `Sponsored: ${ad.name}`}`,
         onClick: () => recordAdEvent(ad, placement, "click") },
-        image, h("span", { class: "ad-banner-label" }, "Advertisement"));
+        ad.preview_test
+          ? h("div", { class: "ad-test-art" },
+              h("span", { class: "ad-test-kicker" }, "PREVIEW ONLY · TEST AD"),
+              h("strong", {}, "PORNIGO"),
+              h("span", {}, "Your advertising banner goes here"),
+              h("b", {}, "TEST LINK ↗"))
+          : h("img", { src: ad.image_url, alt: ad.name, loading: "lazy", decoding: "async" }),
+        h("span", { class: "ad-banner-label" }, ad.preview_test ? "TEST AD" : "Advertisement"));
       const impression = () => recordAdEvent(ad, placement, "impression");
       if ("IntersectionObserver" in window) {
         const observer = new IntersectionObserver(entries => {
@@ -242,7 +253,7 @@
         }, { threshold: 0.25 });
         observer.observe(slot);
       } else impression();
-      image.addEventListener("error", keepTopSpace, { once: true });
+      if (!ad.preview_test) link.querySelector("img")?.addEventListener("error", keepTopSpace, { once: true });
       slot.classList.remove("ad-slot-empty");
       slot.replaceChildren(link);
     }).catch(keepTopSpace);
