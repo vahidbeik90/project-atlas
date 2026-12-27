@@ -75,7 +75,7 @@ async function requestJson(request, maxBytes = 2048) {
   return JSON.parse(text || "{}");
 }
 async function hashIp(value, secret) {
-  return base64Url(await hmac(secret, value || 'unknown'));
+  return base64Url(await hmac(secret, value || "unknown"));
 }
 
 const OUTBOUND_CLICK_WINDOW_MS = 15 * 60 * 1000;
