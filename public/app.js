@@ -130,8 +130,9 @@
     if (rawViews === null || rawViews === undefined || rawViews === "") return null;
     const views = Number(rawViews);
     if (!Number.isSafeInteger(views) || views < 0) return null;
-    const source = String(item?.source_site || "the original source");
-    return h("span", { class:detail ? "detail-popularity" : "card-popularity", title:`Combined source views and Pornigo visits (${views.toLocaleString()})`, "aria-label":`${views.toLocaleString()} combined views` }, h("span", { "aria-hidden":"true" }, "◉"), h("strong", {}, compactCount(views)), h("span", { class:"pop-label" }, "Views"));
+    const estimated = item?.views_estimated === true;
+    const label = estimated ? "Estimated popularity count plus real Pornigo visits" : "Source views plus real Pornigo visits";
+    return h("span", { class:detail ? "detail-popularity" : "card-popularity", title:`${label} (${views.toLocaleString()})`, "aria-label":`${views.toLocaleString()} ${estimated ? "estimated" : "combined"} views` }, h("span", { "aria-hidden":"true" }, "◉"), h("strong", {}, compactCount(views)), h("span", { class:"pop-label" }, "Views"));
   }
   function trackOutboundClick(scene) {
     const body = { video_id:scene?.id, title:scene?.title, thumbnail_url:scene?.thumbnail, duration:scene?.duration, source_site:scene?.source_site, source_url:scene?.source_url, source_views:scene?.source_views }; const payload = JSON.stringify(body);
