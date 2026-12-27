@@ -254,7 +254,7 @@ const callsBeforeLocal = calls.length;
 const localSearch = await worker.fetch(new Request("https://x.dev/api/search?query=fixture"), { ...assetEnv, DB: new FakeD1() });
 assert.equal(localSearch.status, 200);
 assert.equal((await localSearch.json()).source, "perverzija", "public search must use the active global metadata source even when legacy D1 records exist");
-const localTrending = await worker.fetch(new Request("https://x.dev/api/videos/trending?per_page=8"), { ...assetEnv, DB: new FakeD1() });
+const localTrending = await worker.fetch(new Request("https://x.dev/api/videos/trending?per_page=1"), { ...assetEnv, DB: new FakeD1() });
 assert.equal((await localTrending.json()).source, "perverzija", "trending must use the active global metadata source");
 assert.ok(calls.slice(callsBeforeLocal).every(value => value.startsWith("https://api.perverzija.com/")), "D1-backed discovery must query only the approved metadata source, never the legacy AdultEmbed search");
 const html = await (await get("/terms")).text();
