@@ -254,6 +254,10 @@ export class FakeD1 {
         .sort((a,b) => b.updated_at.localeCompare(a.updated_at)).slice(0,20);
       return { results };
     }
+    if (q.includes("SELECT id,placement,enabled FROM ad_creatives WHERE id=?")) {
+      const row = this.adCreatives.get(values[0]);
+      return row ? { ...row } : null;
+    }
     if (q.includes("SELECT * FROM ad_creatives ORDER BY updated_at DESC")) {
       return { results: [...this.adCreatives.values()].sort((a,b) => b.updated_at.localeCompare(a.updated_at)) };
     }
