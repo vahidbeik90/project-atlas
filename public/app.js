@@ -1,4 +1,19 @@
 (() => {
+  // Remove common campaign/click identifiers before SPA routing so they never
+  // leak into filters, pagination URLs, or persisted browser history.
+  const trackingParameter = /^(?:utm_[a-z0-9_]+|fbclid|gclid|dclid|gclsrc|gbraid|wbraid|msclkid|ttclid|twclid|yclid|igshid|mc_cid|mc_eid|vero_id|_ga|_gl)$/i;
+  const initialUrl = new URL(location.href);
+  let removedTracking = false;
+  for (const key of [...initialUrl.searchParams.keys()]) {
+    if (trackingParameter.test(key)) {
+      initialUrl.searchParams.delete(key);
+      removedTracking = true;
+    }
+  }
+  if (removedTracking) {
+    history.replaceState(history.state, "", initialUrl.pathname + initialUrl.search + initialUrl.hash);
+  }
+
   const root = document.getElementById("app");
   const config = window.__PORNIGO_CONFIG__ || {};
   let routeVersion = 0;
