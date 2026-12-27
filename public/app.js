@@ -235,7 +235,7 @@
           preview_test: true };
       }
       if (!ad) { keepTopSpace(); return; }
-      const link = h("a", { class: "ad-banner${ad.preview_test ? " ad-banner-test" : ""}", href: ad.target_url, target: "_blank",
+      const link = h("a", { class: `ad-banner${ad.preview_test ? " ad-banner-test" : ""}`, href: ad.target_url, target: "_blank",
         rel: "sponsored nofollow noopener", "aria-label": `${ad.preview_test ? "Preview test banner" : `Sponsored: ${ad.name}`}`,
         onClick: () => recordAdEvent(ad, placement, "click") },
         ad.preview_test
