@@ -571,9 +571,9 @@ assert.ok(appSource.includes('const TAG_EXPAND_TEXT = { en:["View more","View le
 
 assert.ok(!publicHtmlSource.includes('aria-label="Main navigation"') && !publicHtmlSource.includes('href="/random"'), "the large header navigation and Random control must be removed");
 assert.ok(!appSource.includes('page === "random"'), "the removed Random control must not leave a public random page route");
-assert.ok(publicHtmlSource.includes('grid-template-areas:"brand tools" "search search"'), "mobile header should keep language and Saved opposite the logo in the top row");
+assert.ok(publicHtmlSource.includes('grid-template-areas:"menu brand tools" "search search search"'), "mobile header should keep Explore, logo and Saved on the top row with search beneath");
 assert.ok(publicHtmlSource.includes('position:relative;top:auto;z-index:5'), "the public header must scroll normally and must not remain sticky");
-assert.ok(publicHtmlSource.includes('aria-label="Explore the catalogue"'), "catalogue navigation should remain reachable in the footer");
+assert.ok(publicHtmlSource.includes('aria-label="Explore the catalogue"') && publicHtmlSource.includes('class="site-menu-panel"'), "catalogue navigation should remain reachable through the header Explore menu");
 assert.ok(appSource.includes('ctx.view.append(adSlot("home_top", ctx));'), "the top banner slot must be injected globally, including video details");
 assert.ok(appSource.includes('ad-slot ad-slot-top ad-slot-empty'), "the global banner position must remain reserved when no campaign is active");
 
