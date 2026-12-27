@@ -644,6 +644,12 @@ async function videoOutboundAnalytics(db, days = 30) {
 
 
 async function publicApi(request, env, url) {
+  // Campaign tags and click identifiers are metadata, not catalogue filters.
+  // Strip them before any strict public API query validation or upstream call.
+  const trackingParameter = /^(?:utm_[a-z0-9_]+|fbclid|gclid|dclid|gclsrc|gbraid|wbraid|msclkid|ttclid|twclid|yclid|igshid|mc_cid|mc_eid|vero_id|_ga|_gl)$/i;
+  for (const key of [...url.searchParams.keys()]) {
+    if (trackingParameter.test(key)) url.searchParams.delete(key);
+  }
   const path = url.pathname.slice(4);
   if (path === "/feedback" && request.method === "POST") return submitListingFeedback(request, env, url);
   if (path === "/outbound-click" && request.method === "POST") {
