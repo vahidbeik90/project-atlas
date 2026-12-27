@@ -219,6 +219,26 @@ assert.equal(performer.body.costars[0], "Other Performer");
 assert.equal(performer.body.top_tags[0], "Romance");
 assert.equal(performer.body.links["Watch page"], "https://tube.perverzija.com/stars/sample-performer/");
 assert.equal(performer.body.links["Database record"], "https://db.perverzija.com/performer/sample-performer");
+
+// The provider budget must stop additional upstream calls across D1-backed requests.
+const sourceBudgetDb = new FakeD1();
+let sourceBudgetFetches = 0;
+const priorBudgetFetch = globalThis.fetch;
+globalThis.fetch = async () => {
+  sourceBudgetFetches++;
+  return Response.json({ data: [sourceScene], meta: { total: 1, page: 1, per_page: 100, pages: 1 }, links: { next: null } });
+};
+const sourceBudgetFirst = await listPerverzijaScenes(new URLSearchParams("page=1"), {
+  db: sourceBudgetDb, maxRequestsPerMinute: 1, maxRequestsPerHour: 10
+});
+const sourceBudgetSecond = await listPerverzijaScenes(new URLSearchParams("page=1"), {
+  db: sourceBudgetDb, maxRequestsPerMinute: 1, maxRequestsPerHour: 10
+});
+assert.equal(sourceBudgetFirst.status, 200);
+assert.equal(sourceBudgetSecond.status, 429, "source API calls beyond the shared minute budget must be rejected");
+assert.equal(sourceBudgetFetches, 1, "a rejected source request must not reach the upstream provider");
+assert.equal(sourceBudgetDb.sourceApiBudget.get("perverzija:minute").requests, 2, "the D1 counter must record requests even when over budget");
+globalThis.fetch = priorBudgetFetch;
 globalThis.fetch = originalFetchForSource;
 
 // Public Worker routes use only the global Perverzija metadata source.
@@ -242,6 +262,23 @@ const apiCases = [
 ];
 const get = path => worker.fetch(new Request(`https://x.dev${path}`), assetEnv);
 for (const [path, status] of apiCases) assert.equal((await get(path)).status, status, path);
+
+// Public API limits are keyed by an HMAC of the client IP and persisted in D1.
+const publicApiLimitDb = new FakeD1();
+const publicApiLimitEnv = {
+  ...assetEnv, DB: publicApiLimitDb, ADMIN_SESSION_SECRET: "public-api-test-secret-0123456789-abcdefgh",
+  PUBLIC_API_RATE_LIMIT_PER_MINUTE: "2"
+};
+const publicApiLimitedRequest = () => worker.fetch(new Request("https://x.dev/api/scene/1611928", {
+  headers: { "cf-connecting-ip": "203.0.113.44" }
+}), publicApiLimitEnv);
+assert.equal((await publicApiLimitedRequest()).status, 200);
+assert.equal((await publicApiLimitedRequest()).status, 200);
+const publicApiLimitResponse = await publicApiLimitedRequest();
+assert.equal(publicApiLimitResponse.status, 429, "public API calls above the per-IP minute budget must be rejected");
+assert.equal(publicApiLimitResponse.headers.get("retry-after"), "60");
+assert.equal(publicApiLimitDb.publicApiRateLimits.size, 1, "the public API limiter must use one pseudonymous D1 row per client");
+assert.equal([...publicApiLimitDb.publicApiRateLimits.values()][0].requests, 3);
 assert.ok(calls.some(value => value.includes("q=a")), "tracking parameters must not alter the actual search term");
 assert.ok(!calls.some(value => /utm_|fbclid|gclid/i.test(value)), "campaign tracking parameters must be removed before requests reach the source API");
 const suggestionsResponse = await get("/api/suggest?q=ass");
