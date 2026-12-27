@@ -480,6 +480,7 @@ const emptyPublicAds = await worker.fetch(new Request("https://x.dev/api/ads?pla
 assert.equal(emptyPublicAds.status, 200);
 assert.deepEqual((await emptyPublicAds.json()).ads, [], "the public site must fail closed when no ad campaign is configured");
 const adsDb = new FakeD1();
+const adEnv = { ...assetEnv, DB: adsDb, AD_EVENT_SECRET: "a".repeat(40) };
 const adsAdminHeaders = { origin: "https://x.dev", cookie: sessionCookie.split(";")[0], "content-type": "application/json" };
 const disabledPreroll = {
   id: "test-preroll", name: "Test pre-roll", placement: "preroll", target_url: "https://advertiser.example/",
@@ -487,9 +488,9 @@ const disabledPreroll = {
 };
 const savedPreroll = await worker.fetch(new Request("https://x.dev/api/admin/ads", {
   method: "POST", headers: adsAdminHeaders, body: JSON.stringify(disabledPreroll)
-}), { ...assetEnv, DB: adsDb, ADMIN_SESSION_SECRET: "x".repeat(40) });
+}), { ...adEnv, ADMIN_SESSION_SECRET: "x".repeat(40) });
 assert.equal(savedPreroll.status, 200, "authenticated admin may save a disabled pre-roll campaign");
-const publicDisabled = await worker.fetch(new Request("https://x.dev/api/ads?placement=preroll"), { ...assetEnv, DB: adsDb });
+const publicDisabled = await worker.fetch(new Request("https://x.dev/api/ads?placement=preroll"), adEnv);
 assert.deepEqual((await publicDisabled.json()).ads, [], "disabled pre-roll campaigns must never be served");
 const enabledPreroll = await worker.fetch(new Request("https://x.dev/api/admin/ads", {
   method: "POST", headers: adsAdminHeaders, body: JSON.stringify({ ...disabledPreroll, enabled: true })
@@ -514,9 +515,9 @@ const allowedCountry = await worker.fetch(new Request("https://x.dev/api/ads?pla
 assert.equal((await allowedCountry.json()).ads.length, 1);
 const eventResponse = await worker.fetch(new Request("https://x.dev/api/ad-events", {
   method: "POST", headers: { origin: "https://x.dev", "content-type": "application/json" },
-  body: JSON.stringify({ id: "test-banner", placement: "detail_related", event_type: "impression" })
+  body: JSON.stringify({ event_token: (await allowedCountry.json()).ads[0].event_token, event_type: "impression" })
 }), { ...assetEnv, DB: adsDb });
-assert.equal(eventResponse.status, 202);
+assert.equal(eventResponse.status, 202);\nconst duplicateEventResponse = await worker.fetch(new Request("https://x.dev/api/ad-events", {\n  method: "POST", headers: { origin: "https://x.dev", "content-type": "application/json" },\n  body: JSON.stringify({ event_token: (await allowedCountry.json()).ads[0].event_token, event_type: "impression" })\n}), adEnv);\nassert.equal(duplicateEventResponse.status, 409, "replayed event tokens must not inflate counts");\nconst forgedEventResponse = await worker.fetch(new Request("https://x.dev/api/ad-events", {\n  method: "POST", headers: { origin: "https://x.dev", "content-type": "application/json" },\n  body: JSON.stringify({ id: "test-banner", placement: "detail_related", event_type: "click" })\n}), adEnv);\nassert.equal(forgedEventResponse.status, 400, "client-supplied campaign identifiers without a signed token must be rejected");
 const crossOriginEvent = await worker.fetch(new Request("https://x.dev/api/ad-events", {
   method: "POST", headers: { origin: "https://evil.example", "content-type": "application/json" },
   body: JSON.stringify({ id: "test-banner", placement: "detail_related", event_type: "click" })
@@ -783,7 +784,7 @@ assert.ok(!wranglerConfig.includes('"binding": "AI"'), "the retired Workers AI t
 const outboundMigration = await readFile(new URL("../migrations/0004_outbound_clicks.sql", import.meta.url), "utf8");
 assert.ok(outboundMigration.includes("CREATE TABLE IF NOT EXISTS video_outbound_stats"));
 assert.ok(outboundMigration.includes("CREATE TABLE IF NOT EXISTS video_outbound_click_events"));
-const apiBudgetMigration = await readFile(new URL("../migrations/0008_public_api_rate_limits.sql", import.meta.url), "utf8");
+const adIntegrityMigration = await readFile(new URL("../migrations/0009_ad_event_integrity.sql", import.meta.url), "utf8");\nassert.ok(adIntegrityMigration.includes("ADD COLUMN token_id TEXT") && adIntegrityMigration.includes("UNIQUE INDEX") , "ad events must store an idempotency key");\nconst apiBudgetMigration = await readFile(new URL("../migrations/0008_public_api_rate_limits.sql", import.meta.url), "utf8");
 assert.ok(apiBudgetMigration.includes("CREATE TABLE IF NOT EXISTS public_api_rate_limits") && apiBudgetMigration.includes("CREATE TABLE IF NOT EXISTS source_api_budget"), "migration 0008 must add both public API and provider budget tables");
 assert.ok(workerSource.includes("async function checkPublicApiRateLimit") && workerSource.includes('INSERT INTO public_api_rate_limits'), "public API requests must have a per-IP persistent limiter");
 assert.ok(workerSource.includes("await hashIp(\"public-api:\" + ip, secret)"), "public API limiter must store HMACed client identifiers, not raw IP addresses");
