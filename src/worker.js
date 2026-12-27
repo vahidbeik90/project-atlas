@@ -421,7 +421,7 @@ async function keepSourceMetadataOnly(result, db) {
       const statsRow = id ? stats.get(id) : null;
       const sourceViews = cleanSourceViews(item?.views) ?? cleanSourceViews(statsRow?.source_views) ?? 0;
       const clicks = Number(statsRow?.clicks_total || 0);
-      return { ...item, views: sourceViews + clicks };
+      return { ...item, source_views: sourceViews, views: sourceViews + clicks };
     };
     return { ...result, body: Array.isArray(body.results) ? { ...body, results: body.results.map(merge) } : merge(body) };
   };
