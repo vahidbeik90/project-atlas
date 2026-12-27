@@ -517,7 +517,7 @@ assert.equal(allowedCountryData.ads.length, 1);
 const eventResponse = await worker.fetch(new Request("https://x.dev/api/ad-events", {
   method: "POST", headers: { origin: "https://x.dev", "content-type": "application/json" },
   body: JSON.stringify({ event_token: allowedCountryData.ads[0].event_token, event_type: "impression" })
-}), { ...assetEnv, DB: adsDb });
+}), adEnv);
 assert.equal(eventResponse.status, 202);
 const duplicateEventResponse = await worker.fetch(new Request("https://x.dev/api/ad-events", {
   method: "POST", headers: { origin: "https://x.dev", "content-type": "application/json" },
