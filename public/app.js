@@ -420,9 +420,9 @@
   };
 
   function pager(query, pageInfo, path = location.pathname) {
-    const page = Math.max(1, Math.min(10000, Number(query.page || pageInfo?.page || 1)));
+    const page = Math.max(1, Math.min(50, Number(query.page || pageInfo?.page || 1)));
     const reportedPages = Number(pageInfo?.pages || 0);
-    const pages = Math.max(page, Math.min(10000, reportedPages || (pageInfo?.next_page ? page + 1 : page)));
+    const pages = Math.max(page, Math.min(50, reportedPages || (pageInfo?.next_page ? page + 1 : page)));
     const hasNext = page < pages && (Boolean(pageInfo?.next_page) || page < reportedPages);
     if (page <= 1 && !hasNext) return null;
     const make = (n, label = String(n)) => {
@@ -1130,6 +1130,10 @@
     window.scrollTo(0, 0);
     const [, page, arg] = location.pathname.split("/");
     const query = Object.fromEntries(new URLSearchParams(location.search));
+    if (query.page !== undefined) {
+      const requestedPage = Number(query.page);
+      query.page = String(Number.isInteger(requestedPage) ? Math.min(50, Math.max(1, requestedPage)) : 1);
+    }
     const fail = error => { if (current(ctx) && error.name !== "AbortError") ctx.view.append(h("p", { class: "mu" }, error.message)); };
 
     try {
