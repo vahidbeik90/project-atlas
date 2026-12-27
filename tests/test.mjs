@@ -498,7 +498,7 @@ assert.equal(outboundAdminStats.status, 200, "only authenticated administrators 
 const outboundAdminData = await outboundAdminStats.json();
 assert.equal(outboundAdminData.summary.clicks_all_time, 2, "admin analytics must retain the real all-time outbound click count");
 assert.equal(outboundAdminData.top[0].clicks_period, 2, "admin top-video statistics must count actual source handoffs");
-const publicTrending = await worker.fetch(new Request("https://x.dev/api/videos/trending?per_page=8"), { ...assetEnv, DB: outboundDb });
+const publicTrending = await worker.fetch(new Request("https://x.dev/api/videos/trending?per_page=1"), { ...assetEnv, DB: outboundDb });
 assert.equal(publicTrending.status, 200);
 const publicTrendingData = await publicTrending.json();
 assert.equal(publicTrendingData.results[0].outbound_clicks, undefined, "public Trending results must not expose referral totals");
