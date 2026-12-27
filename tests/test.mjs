@@ -383,13 +383,13 @@ const blocklistResponse = await worker.fetch(new Request("https://x.dev/api/admi
 }), feedbackEnv);
 assert.equal(blocklistResponse.status, 200);
 assert.equal((await blocklistResponse.json()).entries.length, 1);
-const sourceScene = { id: 1611928, title: "Canonical Scene", cover: "https://cdn.perverzija.com/cover.jpg",
+const blockSceneFixture = { id: 1611928, title: "Canonical Scene", cover: "https://cdn.perverzija.com/cover.jpg",
   duration: 100, views: 24500, urls: { watch: "https://tube.perverzija.com/watch/1611928" },
   performers: [{ name: "Test Performer", slug: "test-performer" }], studio: { name: "Test Studio", slug: "test-studio" }, tags: [] };
 const previousBlockFetch = globalThis.fetch;
 globalThis.fetch = async input => {
   const parsed = new URL(input);
-  if (parsed.pathname === "/v1/scenes/1611928") return Response.json({ data: sourceScene });
+  if (parsed.pathname === "/v1/scenes/1611928") return Response.json({ data: blockSceneFixture });
   return new Response("not found", { status: 404 });
 };
 const blockedPublicScene = await worker.fetch(new Request("https://x.dev/api/scene/1611928"), feedbackEnv);
