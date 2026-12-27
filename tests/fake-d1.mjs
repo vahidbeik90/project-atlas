@@ -8,6 +8,7 @@ export class FakeD1 {
     this.adEvents = [];
     this.feedback = [];
     this.feedbackRateLimits = new Map();
+    this.outboundClickRateLimits = new Map();
     this.videoOutboundStats = new Map();
     this.videoOutboundClickEvents = [];
   }
@@ -120,6 +121,27 @@ export class FakeD1 {
     if (/SELECT submissions FROM feedback_rate_limits/i.test(q)) {
       const row = this.feedbackRateLimits.get(values[0]);
       return row ? { submissions: row.submissions } : null;
+    }
+    if (/DELETE FROM outbound_click_rate_limits/i.test(q)) {
+      let changes = 0;
+      for (const [key, row] of this.outboundClickRateLimits) {
+        if (row.window_started_at < values[0]) { this.outboundClickRateLimits.delete(key); changes++; }
+      }
+      return { meta: { changes } };
+    }
+    if (/INSERT INTO outbound_click_rate_limits/i.test(q)) {
+      const [ip_hash, now, windowStart, windowStart2] = values;
+      const previous = this.outboundClickRateLimits.get(ip_hash);
+      const reset = previous && previous.window_started_at >= windowStart;
+      this.outboundClickRateLimits.set(ip_hash, {
+        ip_hash, clicks: reset ? previous.clicks + 1 : 1,
+        window_started_at: reset ? previous.window_started_at : now
+      });
+      return { meta: { changes: 1 } };
+    }
+    if (/SELECT clicks FROM outbound_click_rate_limits/i.test(q)) {
+      const row = this.outboundClickRateLimits.get(values[0]);
+      return row ? { clicks: row.clicks } : null;
     }
     if (/INSERT INTO listing_feedback/i.test(q)) {
       const [id,video_id,listing_url,source_url,feedback_type,vote,reason,details,reporter_name,reporter_email,country_code,created_at,updated_at] = values;

@@ -92,16 +92,18 @@ async function checkOutboundClickRateLimit(request, env) {
   const windowStart = new Date(nowMs - OUTBOUND_CLICK_WINDOW_MS).toISOString();
   if (env.DB) {
     try {
-      await env.DB.prepare(`INSERT INTO feedback_rate_limits (ip_hash, submissions, window_started_at) VALUES (?,1,?)
+      const retentionCutoff = new Date(nowMs - 24 * 60 * 60 * 1000).toISOString();
+      await env.DB.prepare('DELETE FROM outbound_click_rate_limits WHERE window_started_at < ?').bind(retentionCutoff).run();
+      await env.DB.prepare(`INSERT INTO outbound_click_rate_limits (ip_hash, clicks, window_started_at) VALUES (?,1,?)
         ON CONFLICT(ip_hash) DO UPDATE SET
-          submissions=CASE WHEN feedback_rate_limits.window_started_at < ? THEN 1 ELSE feedback_rate_limits.submissions+1 END,
-          window_started_at=CASE WHEN feedback_rate_limits.window_started_at < ? THEN excluded.window_started_at ELSE feedback_rate_limits.window_started_at END`)
+          clicks=CASE WHEN outbound_click_rate_limits.window_started_at < ? THEN 1 ELSE outbound_click_rate_limits.clicks+1 END,
+          window_started_at=CASE WHEN outbound_click_rate_limits.window_started_at < ? THEN excluded.window_started_at ELSE outbound_click_rate_limits.window_started_at END`)
         .bind(key, now, windowStart, windowStart).run();
-      const row = await env.DB.prepare('SELECT submissions FROM feedback_rate_limits WHERE ip_hash=?').bind(key).first();
-      return { allowed: Number(row?.submissions || 0) <= OUTBOUND_CLICK_MAX_PER_WINDOW, persistent: true };
+      const row = await env.DB.prepare('SELECT clicks FROM outbound_click_rate_limits WHERE ip_hash=?').bind(key).first();
+      return { allowed: Number(row?.clicks || 0) <= OUTBOUND_CLICK_MAX_PER_WINDOW, persistent: true, configured: true };
     } catch (error) {
       if (!/no such table/i.test(error?.message || '')) throw error;
-      // Use a bounded isolate-local fallback until migration 0003 is installed.
+      // Use a bounded isolate-local fallback until migration 0006 is installed.
     }
   }
   let bucket = outboundClickFallbackLimits.get(key);
@@ -109,14 +111,14 @@ async function checkOutboundClickRateLimit(request, env) {
     bucket = { startedAt: nowMs, count: 0 };
     outboundClickFallbackLimits.set(key, bucket);
   }
-  if (bucket.count >= OUTBOUND_CLICK_MAX_PER_WINDOW) return { allowed: false, persistent: false };
+  if (bucket.count >= OUTBOUND_CLICK_MAX_PER_WINDOW) return { allowed: false, persistent: false, configured: true };
   bucket.count++;
   if (outboundClickFallbackLimits.size > 5000) {
     for (const [storedKey, stored] of outboundClickFallbackLimits) {
       if (nowMs - stored.startedAt >= OUTBOUND_CLICK_WINDOW_MS) outboundClickFallbackLimits.delete(storedKey);
     }
   }
-  return { allowed: true, persistent: false };
+  return { allowed: true, persistent: false, configured: true };
 }
 async function checkLoginRateLimit(db, ip, secret) {
   if (!db) return true;
