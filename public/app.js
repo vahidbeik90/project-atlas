@@ -1018,7 +1018,7 @@
         source ? h("a", { class: "source-website-link", href: source, rel: "nofollow noopener", onClick: event => { event.preventDefault(); showPreRoll(source, scene); } }, runtimeLabel("visitOriginalSource")) : null
       ),
       adSlot("detail_sidebar", ctx),
-      studio ? h("p", {}, h("b", {}, runtimeLabel("studio") + " "), studio) : null,
+      studio ? h("div", { class: "detail-block" }, h("b", {}, runtimeLabel("studio")), h("div", { class: "chips" }, studio)) : null,
       performerLinks.length ? h("div", { class: "detail-block" }, h("b", {}, runtimeLabel("performers")), h("div", { class: "chips" }, performerLinks)) : null,
       tagLinks.length ? (() => {
         const tagList = h("div", { class: "chips detail-tag-list" }, tagLinks);
