@@ -113,6 +113,53 @@ async function hashIp(value, secret) {
   return base64Url(await hmac(secret, value || "unknown"));
 }
 
+const PUBLIC_API_WINDOW_MS = 60 * 1000;
+const PUBLIC_API_FALLBACK_LIMITS = new Map();
+const publicApiLimit = env => {
+  const value = Number.parseInt(String(env.PUBLIC_API_RATE_LIMIT_PER_MINUTE || "240"), 10);
+  return Number.isFinite(value) ? Math.min(1000, Math.max(1, value)) : 240;
+};
+
+async function checkPublicApiRateLimit(request, env) {
+  const nowMs = Date.now();
+  const windowStartedAt = Math.floor(nowMs / PUBLIC_API_WINDOW_MS) * PUBLIC_API_WINDOW_MS;
+  const ip = request.headers.get("cf-connecting-ip") || "unknown";
+  const secret = env.FEEDBACK_RATE_SECRET || env.ADMIN_SESSION_SECRET;
+  const persistentKey = secret && secret.length >= 32 ? await hashIp("public-api:" + ip, secret) : null;
+
+  if (env.DB && persistentKey) {
+    try {
+      await env.DB.prepare(`INSERT INTO public_api_rate_limits (ip_hash,requests,window_started_at)
+        VALUES (?,1,?)
+        ON CONFLICT(ip_hash) DO UPDATE SET
+          requests=CASE WHEN public_api_rate_limits.window_started_at<>excluded.window_started_at THEN 1 ELSE public_api_rate_limits.requests+1 END,
+          window_started_at=excluded.window_started_at`).bind(persistentKey, windowStartedAt).run();
+      const row = await env.DB.prepare("SELECT requests FROM public_api_rate_limits WHERE ip_hash=?").bind(persistentKey).first();
+      return { allowed: Number(row?.requests || 0) <= publicApiLimit(env), retry: 60, persistent: true };
+    } catch (error) {
+      if (!/no such table/i.test(error?.message || "")) return { allowed: false, unavailable: true };
+      // Keep public routes usable until migration 0008 is installed.
+    }
+  }
+
+  const key = persistentKey || ip;
+  const previous = PUBLIC_API_FALLBACK_LIMITS.get(key);
+  const count = previous?.windowStartedAt === windowStartedAt ? previous.count + 1 : 1;
+  PUBLIC_API_FALLBACK_LIMITS.set(key, { windowStartedAt, count });
+  if (PUBLIC_API_FALLBACK_LIMITS.size > 10000) {
+    for (const [storedKey, stored] of PUBLIC_API_FALLBACK_LIMITS) {
+      if (nowMs - stored.windowStartedAt >= PUBLIC_API_WINDOW_MS) PUBLIC_API_FALLBACK_LIMITS.delete(storedKey);
+    }
+  }
+  return { allowed: count <= publicApiLimit(env), retry: 60, persistent: false };
+}
+
+const perverzijaRequestOptions = env => ({
+  db: env.DB,
+  maxRequestsPerMinute: env.PERVERZIJA_MAX_REQUESTS_PER_MINUTE,
+  maxRequestsPerHour: env.PERVERZIJA_MAX_REQUESTS_PER_HOUR
+});
+
 const OUTBOUND_CLICK_WINDOW_MS = 15 * 60 * 1000;
 const OUTBOUND_CLICK_MAX_PER_WINDOW = 30;
 const outboundClickFallbackLimits = new Map();
@@ -527,10 +574,10 @@ function outboundSceneMetadata(scene) {
   };
 }
 
-async function resolveCanonicalOutboundVideo(value) {
+async function resolveCanonicalOutboundVideo(value, db = null) {
   const id = sceneNumericId(value);
   if (!id) return null;
-  const response = await getPerverzijaScene(id);
+  const response = await getPerverzijaScene(id, { db });
   if (response.status !== 200 || !response.body) return null;
   const metadata = outboundSceneMetadata(response.body);
   if (!metadata || metadata.videoId !== id) return null;
@@ -538,10 +585,10 @@ async function resolveCanonicalOutboundVideo(value) {
   return { ...response.body, source_views: sourceViews, views: sourceViews, views_estimated: false, source_link_type: 'watch' };
 }
 
-async function resolveCanonicalOutboundVideos(ids, concurrency = 4) {
+async function resolveCanonicalOutboundVideos(ids, concurrency = 4, db = null) {
   const results = [];
   for (let index = 0; index < ids.length; index += concurrency) {
-    const batch = await Promise.all(ids.slice(index, index + concurrency).map(resolveCanonicalOutboundVideo));
+    const batch = await Promise.all(ids.slice(index, index + concurrency).map(id => resolveCanonicalOutboundVideo(id, db)));
     results.push(...batch.filter(Boolean));
   }
   return results;
@@ -587,7 +634,7 @@ async function getMostClickedVideos(db, limit = 24) {
   const result = await db.prepare(`SELECT video_id,clicks_total
     FROM video_outbound_stats WHERE clicks_total>0
     ORDER BY clicks_total DESC,last_clicked_at DESC LIMIT ?`).bind(size).all();
-  return resolveCanonicalOutboundVideos((result.results || []).map(item => item.video_id));
+  return resolveCanonicalOutboundVideos((result.results || []).map(item => item.video_id), 4, db);
 }
 async function getTrendingVideos(db, limit = 24) {
   const size = Math.min(100, Math.max(1, Number(limit) || 24));
@@ -598,10 +645,10 @@ async function getTrendingVideos(db, limit = 24) {
       FROM video_outbound_click_events e JOIN video_outbound_stats s ON s.video_id=e.video_id
       WHERE e.created_at>=? GROUP BY s.video_id
       ORDER BY COUNT(e.id) DESC,MAX(e.created_at) DESC LIMIT ?`).bind(cutoff,size).all();
-    popular = await resolveCanonicalOutboundVideos((rows.results || []).map(item => item.video_id));
+    popular = await resolveCanonicalOutboundVideos((rows.results || []).map(item => item.video_id), 4, db);
   }
   if (popular.length >= size) return { status: 200, body: { page: 1, per_page: size, total: popular.length, pages: 1, next_page: null, results: popular, ranking_basis: "Pornigo referrals in the last 7 days" } };
-  const freshResponse = await listPerverzijaScenes(new URLSearchParams({ sort: "newest", per_page: String(Math.min(100, size * 3)) }));
+  const freshResponse = await listPerverzijaScenes(new URLSearchParams({ sort: "newest", per_page: String(Math.min(100, size * 3)) }), { db });
   if (freshResponse.status !== 200) return freshResponse;
   const seen = new Set(popular.map(item => sceneNumericId(item.id)));
   for (const item of freshResponse.body.results || []) {
@@ -651,6 +698,12 @@ async function publicApi(request, env, url) {
     if (trackingParameter.test(key)) url.searchParams.delete(key);
   }
   const path = url.pathname.slice(4);
+  const apiRate = await checkPublicApiRateLimit(request, env);
+  if (!apiRate.allowed) {
+    return apiRate.unavailable
+      ? jsonResponse({ error: "Public API protection is temporarily unavailable." }, 503)
+      : jsonResponse({ error: "Too many requests. Please retry in a minute." }, 429, { "retry-after": String(apiRate.retry || 60) });
+  }
   if (path === "/feedback" && request.method === "POST") return submitListingFeedback(request, env, url);
   if (path === "/outbound-click" && request.method === "POST") {
     if (!sameOrigin(request, url)) return jsonResponse({ error: "Invalid origin" }, 403);
@@ -665,7 +718,7 @@ async function publicApi(request, env, url) {
     catch { return jsonResponse({ error: "Outbound click tracking is temporarily unavailable." }, 503); }
     if (!rate.configured) return jsonResponse({ error: "Outbound click protection is not configured." }, 503);
     if (!rate.allowed) return jsonResponse({ error: "Too many outbound clicks. Please try again later." }, 429);
-    const sourceRecord = await getPerverzijaScene(videoId);
+    const sourceRecord = await getPerverzijaScene(videoId, perverzijaRequestOptions(env));
     if (sourceRecord.status !== 200 || !sourceRecord.body || sceneNumericId(sourceRecord.body.id) !== videoId) {
       return jsonResponse({ error: "The source video could not be verified." }, sourceRecord.status === 404 ? 404 : 503);
     }
@@ -701,14 +754,14 @@ async function publicApi(request, env, url) {
   // embedding an unverified third-party player.
   const sceneMatch = path.match(/^\/scene\/(\d{1,12})$/);
   if (sceneMatch) {
-    const result = await getPerverzijaScene(sceneMatch[1]);
+    const result = await getPerverzijaScene(sceneMatch[1], perverzijaRequestOptions(env));
     if (result.status === 200 && sceneIsBlocked(result.body, blocked)) return jsonResponse({ error: "Video is unavailable." }, 404);
     return proxyResponse(await keepSourceMetadataOnly(result, env.DB));
   }
   const categoryScenesMatch = path.match(/^\/catalogue\/categories\/([a-z0-9-]{1,100})\/videos$/i);
-  if (categoryScenesMatch) return proxyResponse(await keepSourceMetadataOnly(await listPerverzijaTagScenes(categoryScenesMatch[1], new URLSearchParams(url.searchParams), { category: true, blocked }), env.DB));
+  if (categoryScenesMatch) return proxyResponse(await keepSourceMetadataOnly(await listPerverzijaTagScenes(categoryScenesMatch[1], new URLSearchParams(url.searchParams), { ...perverzijaRequestOptions(env), category: true, blocked }), env.DB));
   const tagScenesMatch = path.match(/^\/catalogue\/tags\/([a-z0-9-]{1,100})\/videos$/i);
-  if (tagScenesMatch) return proxyResponse(await keepSourceMetadataOnly(await listPerverzijaTagScenes(tagScenesMatch[1], new URLSearchParams(url.searchParams), { blocked }), env.DB));
+  if (tagScenesMatch) return proxyResponse(await keepSourceMetadataOnly(await listPerverzijaTagScenes(tagScenesMatch[1], new URLSearchParams(url.searchParams), { ...perverzijaRequestOptions(env), blocked }), env.DB));
   if (path === "/videos/most-clicked") {
     try {
       const results = (await getMostClickedVideos(env.DB, url.searchParams.get("per_page") || 24)).filter(item => !sceneIsBlocked(item, blocked));
@@ -724,20 +777,20 @@ async function publicApi(request, env, url) {
       return proxyResponse(await keepSourceMetadataOnly(filterBlockedSceneResult(result, blocked), env.DB));
     } catch {
       // Graceful fallback while the referral tables are not installed or temporarily unavailable.
-      return proxyResponse(await keepSourceMetadataOnly(await listPerverzijaScenes(new URLSearchParams({ sort: "newest", per_page: url.searchParams.get("per_page") || "24" }), { blocked }), env.DB));
+      return proxyResponse(await keepSourceMetadataOnly(await listPerverzijaScenes(new URLSearchParams({ sort: "newest", per_page: url.searchParams.get("per_page") || "24" }), { ...perverzijaRequestOptions(env), blocked }), env.DB));
     }
   }
   if (path === "/catalogue/videos" || path === "/search") {
     const params = new URLSearchParams(url.searchParams);
     if (!params.has("per_page")) params.set("per_page", "24");
-    return proxyResponse(await keepSourceMetadataOnly(await listPerverzijaScenes(params, { blocked }), env.DB));
+    return proxyResponse(await keepSourceMetadataOnly(await listPerverzijaScenes(params, { ...perverzijaRequestOptions(env), blocked }), env.DB));
   }
   if (path === "/catalogue/taxonomy") {
     const type = url.searchParams.get("type");
     if (!["categories", "tags", "performers", "studios", "platforms"].includes(type)) return jsonResponse({ error: "Invalid taxonomy type" }, 400);
     const params = new URLSearchParams(url.searchParams);
     params.delete("type");
-    const result = await listPerverzijaTaxonomy(type, params);
+    const result = await listPerverzijaTaxonomy(type, params, perverzijaRequestOptions(env));
     if (result.status === 200 && Array.isArray(result.body?.results)) {
       const entitySet = type === "performers" ? blocked.performers : type === "studios" ? blocked.studios : null;
       if (entitySet) {
@@ -753,8 +806,8 @@ async function publicApi(request, env, url) {
     if (q.length < 2 || q.length > 60) return jsonResponse({ error: "Invalid query" }, 400);
     const params = new URLSearchParams({ q, per_page: "100" });
     const [performers, tags] = await Promise.all([
-      listPerverzijaTaxonomy("performers", params),
-      listPerverzijaTaxonomy("tags", params)
+      listPerverzijaTaxonomy("performers", params, perverzijaRequestOptions(env)),
+      listPerverzijaTaxonomy("tags", params, perverzijaRequestOptions(env))
     ]);
     const needle = q.toLocaleLowerCase().trim();
     const matches = values => (Array.isArray(values) ? values : []).filter(item => {
@@ -773,7 +826,7 @@ async function publicApi(request, env, url) {
   const performerMatch = path.match(/^\/performers\/([a-z0-9-]{1,100})$/i);
   if (performerMatch) {
     if (blocked.performers.has(performerMatch[1].toLowerCase())) return jsonResponse({ error: "Performer is unavailable." }, 404);
-    return proxyResponse(await getPerverzijaPerformer(performerMatch[1]));
+    return proxyResponse(await getPerverzijaPerformer(performerMatch[1], perverzijaRequestOptions(env)));
   }
   return jsonResponse({ error: "Not found" }, 404);
 }
