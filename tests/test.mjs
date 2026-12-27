@@ -262,6 +262,18 @@ assert.ok(html.includes('rel="canonical" href="https://x.dev/terms"'));
 assert.ok(html.includes("__PORNIGO_BOOTSTRAP__"), "the server bootstrap slot must remain safely initialized on public pages");
 const reportConfig = await (await worker.fetch(new Request("https://x.dev/terms"), { ...assetEnv, CONTACT_EMAIL: "reports@example.com" })).text();
 assert.ok(reportConfig.includes('"contactEmail":"reports@example.com"'), "configured report email should be injected server-side");
+const legalConfigResponse = await worker.fetch(new Request("https://x.dev/impressum"), {
+  ...assetEnv, LEGAL_OPERATOR_NAME: "Martin Beik", LEGAL_OPERATOR_ADDRESS: "Example Street 1",
+  LEGAL_CONTACT_EMAIL: "legal@example.com", LEGAL_OPERATOR_PHONE: "+43 1 555 0100"
+});
+const legalConfigBody = await legalConfigResponse.text();
+const bootNonce = legalConfigBody.match(/<script nonce="([^"]+)">/);
+const legalCsp = legalConfigResponse.headers.get("content-security-policy") || "";
+assert.ok(bootNonce, "the public configuration bootstrap must receive a per-response nonce");
+assert.ok(legalCsp.includes("'nonce-" + bootNonce[1] + "'"), "the Content Security Policy must explicitly allow the matching bootstrap nonce");
+assert.ok(legalConfigBody.includes('"operatorName":"Martin Beik"'), "operator names must not lose the letters r, n or t during sanitization");
+assert.ok(legalConfigBody.includes('"operatorEmail":"legal@example.com"') && legalConfigBody.includes('"operatorPhone":"+43 1 555 0100"'), "configured Impressum contact fields must reach the client bootstrap");
+assert.ok(!legalCsp.includes("'unsafe-inline'"), "inline scripts must be allowed only by nonce, not unsafe-inline");
 const invalidReportConfig = await (await worker.fetch(new Request("https://x.dev/terms"), { ...assetEnv, CONTACT_EMAIL: "bad\r\nvalue" })).text();
 assert.ok(invalidReportConfig.includes('"contactEmail":""'), "invalid report email must not be exposed to the client");
 const roleContactConfig = await (await worker.fetch(new Request("https://x.dev/advertise"), {

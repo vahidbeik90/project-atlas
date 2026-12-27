@@ -2,7 +2,7 @@ import { catalogueStats, recentSyncRuns } from "./catalogue.js";
 import { AD_PLACEMENTS, listPublicAds, listAdminAds, saveAdCreative, recordAdEvent } from "./ads.js";
 import { listScenes as listPerverzijaScenes, listTaxonomy as listPerverzijaTaxonomy, getPerformer as getPerverzijaPerformer, getScene as getPerverzijaScene, listTagScenes as listPerverzijaTagScenes, sceneIsBlocked } from "./perverzija.js";
 
-const CSP = `default-src 'self'; img-src 'self' data: https:; media-src 'self' https:; frame-src 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`;
+const CSP = `default-src 'self'; script-src 'self'; img-src 'self' data: https:; media-src 'self' https:; frame-src 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`;
 const PAGE = /^\/(?:$|(?:search|new|trending|most-clicked|saved|categories|tags|performers|studios|stores|terms|privacy|removal|advertise|impressum)$|(?:category|tag|performer|studio)\/[a-z0-9-]+|video\/\d{1,12}-[a-z0-9-]+)$/;
 const ADMIN_COOKIE = "__Host-pornigo-admin";
 const ADMIN_TTL_SECONDS = 8 * 60 * 60;
@@ -52,8 +52,9 @@ function filterBlockedSceneResult(result, blocked) {
   if (body.id && sceneIsBlocked(body, blocked)) return { status: 404, body: { error: 'Video is unavailable.' } };
   return result;
 }
-function htmlHeaders() {
-  return { "content-type": "text/html; charset=utf-8", "content-security-policy": CSP,
+function htmlHeaders(nonce = "") {
+  const policy = nonce ? CSP.replace("script-src 'self'", `script-src 'self' 'nonce-${nonce}'`) : CSP;
+  return { "content-type": "text/html; charset=utf-8", "content-security-policy": policy,
     "x-content-type-options": "nosniff", "referrer-policy": "strict-origin-when-cross-origin",
     "permissions-policy": "camera=(), microphone=(), geolocation=()" };
 }
@@ -449,7 +450,7 @@ async function page(url, env, origin) {
   const html = await htmlResponse.text();
   const publicEmail = value => typeof value === "string" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim()) ? value.trim() : "";
   const configuredEmail = publicEmail(env.CONTACT_EMAIL);
-  const publicText = value => typeof value === "string" ? value.trim().replace(/[\\r\\n\\t]/g, " ").slice(0, 300) : "";
+  const publicText = value => typeof value === "string" ? value.trim().replace(/[\r\n\t]/g, " ").slice(0, 300) : "";
   const contactConfig = {
     contactEmail: configuredEmail,
     privacyEmail: publicEmail(env.PRIVACY_EMAIL) || configuredEmail,
@@ -460,11 +461,12 @@ async function page(url, env, origin) {
     operatorEmail: publicEmail(env.LEGAL_CONTACT_EMAIL) || configuredEmail,
     operatorPhone: publicText(env.LEGAL_OPERATOR_PHONE)
   };
-  const bootScript = `<script>window.__PORNIGO_BOOTSTRAP__=${safeJson(bootstrap)};window.__PORNIGO_CONFIG__=${safeJson(contactConfig)};</script>`;
+  const nonce = base64Url(crypto.getRandomValues(new Uint8Array(16)));
+  const bootScript = `<script nonce="${nonce}">window.__PORNIGO_BOOTSTRAP__=${safeJson(bootstrap)};window.__PORNIGO_CONFIG__=${safeJson(contactConfig)};</script>`;
   const robotsMeta = noIndex ? '<meta name="robots" content="noindex,nofollow">' : '<meta name="robots" content="index,follow">';
   const output = html.replace('<meta name="robots" content="index,follow">', robotsMeta)
     .replace("<!--head-->", head).replace("<!--boot-->", bootScript);
-  return new Response(output, { status, headers: htmlHeaders() });
+  return new Response(output, { status, headers: htmlHeaders(nonce) });
 }
 
 function xmlResponse(xml) {
@@ -788,7 +790,6 @@ export default {
     const response = assetRequest ? await env.ASSETS.fetch(request) : await page(url, env, url.origin);
     const headers = new Headers(response.headers);
     for (const [key, value] of Object.entries(htmlHeaders())) if (!headers.has(key)) headers.set(key, value);
-    headers.set("content-security-policy", CSP);
     return new Response(response.body, { status: response.status, headers });
   },
   async scheduled(_controller, env) {
