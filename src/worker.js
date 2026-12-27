@@ -407,30 +407,35 @@ async function recordOutboundClick(db, body, countryCode = "XX") {
   return { recorded: true };
 }
 async function keepSourceMetadataOnly(result, db) {
-  // Public Views intentionally combine provider-reported views and Pornigo outbound visits.
-  // Keep the underlying counters separate in D1 for accurate admin reporting.
-  if (!result || result.status !== 200 || !result.body || !db) return result;
+  // Always return a public Views value. Perverzija's public catalogue API does
+  // not currently publish provider view counts, so the reliable baseline is
+  // Pornigo's own outbound visits. If provider views are supplied in future,
+  // combine them with outbound visits without changing the public UI.
+  if (!result || result.status !== 200 || !result.body) return result;
   const body = result.body;
   const items = Array.isArray(body.results) ? body.results : body.id ? [body] : [];
-  const ids = [...new Set(items.map(item => sceneNumericId(item?.id)).filter(Boolean))];
-  if (!ids.length) return result;
-  try {
-    const placeholders = ids.map(() => "?").join(",");
-    const rows = await db.prepare(`SELECT video_id,source_views,clicks_total FROM video_outbound_stats WHERE video_id IN (${placeholders})`).bind(...ids).all();
-    const stats = new Map((rows.results || []).map(row => [String(row.video_id), row]));
+  if (!items.length) return result;
+  const applyCounts = stats => {
     const merge = item => {
       const id = sceneNumericId(item?.id);
       const statsRow = id ? stats.get(id) : null;
-      const sourceViews = cleanSourceViews(item?.views) ?? cleanSourceViews(statsRow?.source_views);
+      const sourceViews = cleanSourceViews(item?.views) ?? cleanSourceViews(statsRow?.source_views) ?? 0;
       const clicks = Number(statsRow?.clicks_total || 0);
-      if (sourceViews !== null || clicks > 0) return { ...item, views: (sourceViews || 0) + clicks };
-      return item;
+      return { ...item, views: sourceViews + clicks };
     };
     return { ...result, body: Array.isArray(body.results) ? { ...body, results: body.results.map(merge) } : merge(body) };
+  };
+  if (!db) return applyCounts(new Map());
+  const ids = [...new Set(items.map(item => sceneNumericId(item?.id)).filter(Boolean))];
+  if (!ids.length) return applyCounts(new Map());
+  try {
+    const placeholders = ids.map(() => "?").join(",");
+    const rows = await db.prepare(`SELECT video_id,source_views,clicks_total FROM video_outbound_stats WHERE video_id IN (${placeholders})`).bind(...ids).all();
+    return applyCounts(new Map((rows.results || []).map(row => [String(row.video_id), row])));
   } catch (error) {
-    // Public discovery remains available if outbound analytics has not been migrated yet.
+    // Keep the catalogue usable and still show a numeric baseline if analytics is unavailable.
     if (!/no such table/i.test(error?.message || "")) console.warn("Could not combine public video views:", error);
-    return result;
+    return applyCounts(new Map());
   }
 }
 async function getMostClickedVideos(db, limit = 24) {
