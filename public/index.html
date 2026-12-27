@@ -186,39 +186,40 @@ footer nav a:hover{background:#ffffff0d;color:#fff}
 .site-menu-divider{height:1px;margin:5px 4px;background:#ffffff14}
 @media(max-width:600px){.site-menu summary{min-height:40px;padding:0 11px;font-size:11px;gap:7px}.site-menu-panel{top:calc(100% + 8px)}}
 
-/* Compact, aligned Explore dropdown */
+/* Refined compact Explore dropdown: centered labels, lighter footprint */
 .site-menu-panel{
-  width:min(224px,calc(100vw - 28px));
-  max-height:min(68vh,480px);
+  width:min(210px,calc(100vw - 28px));
+  max-height:min(58vh,390px);
   overflow-y:auto;
   align-items:stretch;
-  gap:2px;
-  padding:8px;
-  border-radius:13px;
+  gap:0;
+  padding:6px;
+  border-radius:12px;
+  box-shadow:0 12px 30px #0009;
   scrollbar-width:thin;
   scrollbar-color:#51405c transparent;
 }
 .site-menu-panel a{
   width:100%;
-  min-height:34px;
-  justify-content:flex-start;
-  padding:7px 10px;
-  border-radius:8px;
-  text-align:left;
-  font-size:12px;
-  line-height:1.25;
-  letter-spacing:.1px;
+  min-height:29px;
+  justify-content:center;
+  padding:5px 8px;
+  border-radius:7px;
+  text-align:center;
+  font-size:11.5px;
+  line-height:1.2;
+  letter-spacing:0;
 }
-.site-menu-divider{margin:3px 4px}
+.site-menu-divider{margin:2px 5px}
 @media(max-width:600px){
   .site-menu-panel{
-    width:min(224px,calc(100vw - 28px));
-    max-height:65vh;
-    padding:7px;
-    gap:1px;
+    width:min(210px,calc(100vw - 28px));
+    max-height:58vh;
+    padding:6px;
+    gap:0;
   }
-  .site-menu-panel a{min-height:33px;padding:6px 10px;font-size:12px}
-  .site-menu-divider{margin:3px 4px}
+  .site-menu-panel a{min-height:29px;padding:5px 8px;font-size:11.5px}
+  .site-menu-divider{margin:2px 5px}
 }
 
 </style></head><body>
