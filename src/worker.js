@@ -574,10 +574,10 @@ function outboundSceneMetadata(scene) {
   };
 }
 
-async function resolveCanonicalOutboundVideo(value, db = null) {
+async function resolveCanonicalOutboundVideo(value, options = {}) {
   const id = sceneNumericId(value);
   if (!id) return null;
-  const response = await getPerverzijaScene(id, { db });
+  const response = await getPerverzijaScene(id, options);
   if (response.status !== 200 || !response.body) return null;
   const metadata = outboundSceneMetadata(response.body);
   if (!metadata || metadata.videoId !== id) return null;
@@ -585,10 +585,10 @@ async function resolveCanonicalOutboundVideo(value, db = null) {
   return { ...response.body, source_views: sourceViews, views: sourceViews, views_estimated: false, source_link_type: 'watch' };
 }
 
-async function resolveCanonicalOutboundVideos(ids, concurrency = 4, db = null) {
+async function resolveCanonicalOutboundVideos(ids, concurrency = 4, options = {}) {
   const results = [];
   for (let index = 0; index < ids.length; index += concurrency) {
-    const batch = await Promise.all(ids.slice(index, index + concurrency).map(id => resolveCanonicalOutboundVideo(id, db)));
+    const batch = await Promise.all(ids.slice(index, index + concurrency).map(id => resolveCanonicalOutboundVideo(id, options)));
     results.push(...batch.filter(Boolean));
   }
   return results;
@@ -629,14 +629,14 @@ async function keepSourceMetadataOnly(result) {
   return { ...result, body: Array.isArray(body.results) ? { ...body, results: body.results.map(merge) } : merge(body) };
 }
 
-async function getMostClickedVideos(db, limit = 24) {
+async function getMostClickedVideos(db, limit = 24, options = {}) {
   const size = Math.min(100, Math.max(1, Number(limit) || 24));
   const result = await db.prepare(`SELECT video_id,clicks_total
     FROM video_outbound_stats WHERE clicks_total>0
     ORDER BY clicks_total DESC,last_clicked_at DESC LIMIT ?`).bind(size).all();
-  return resolveCanonicalOutboundVideos((result.results || []).map(item => item.video_id), 4, db);
+  return resolveCanonicalOutboundVideos((result.results || []).map(item => item.video_id), 4, { ...options, db });
 }
-async function getTrendingVideos(db, limit = 24) {
+async function getTrendingVideos(db, limit = 24, options = {}) {
   const size = Math.min(100, Math.max(1, Number(limit) || 24));
   const cutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
   let popular = [];
@@ -645,10 +645,10 @@ async function getTrendingVideos(db, limit = 24) {
       FROM video_outbound_click_events e JOIN video_outbound_stats s ON s.video_id=e.video_id
       WHERE e.created_at>=? GROUP BY s.video_id
       ORDER BY COUNT(e.id) DESC,MAX(e.created_at) DESC LIMIT ?`).bind(cutoff,size).all();
-    popular = await resolveCanonicalOutboundVideos((rows.results || []).map(item => item.video_id), 4, db);
+    popular = await resolveCanonicalOutboundVideos((rows.results || []).map(item => item.video_id), 4, { ...options, db });
   }
   if (popular.length >= size) return { status: 200, body: { page: 1, per_page: size, total: popular.length, pages: 1, next_page: null, results: popular, ranking_basis: "Pornigo referrals in the last 7 days" } };
-  const freshResponse = await listPerverzijaScenes(new URLSearchParams({ sort: "newest", per_page: String(Math.min(100, size * 3)) }), { db });
+  const freshResponse = await listPerverzijaScenes(new URLSearchParams({ sort: "newest", per_page: String(Math.min(100, size * 3)) }), { ...options, db });
   if (freshResponse.status !== 200) return freshResponse;
   const seen = new Set(popular.map(item => sceneNumericId(item.id)));
   for (const item of freshResponse.body.results || []) {
@@ -764,7 +764,7 @@ async function publicApi(request, env, url) {
   if (tagScenesMatch) return proxyResponse(await keepSourceMetadataOnly(await listPerverzijaTagScenes(tagScenesMatch[1], new URLSearchParams(url.searchParams), { ...perverzijaRequestOptions(env), blocked }), env.DB));
   if (path === "/videos/most-clicked") {
     try {
-      const results = (await getMostClickedVideos(env.DB, url.searchParams.get("per_page") || 24)).filter(item => !sceneIsBlocked(item, blocked));
+      const results = (await getMostClickedVideos(env.DB, url.searchParams.get("per_page") || 24, perverzijaRequestOptions(env))).filter(item => !sceneIsBlocked(item, blocked));
       return jsonResponse({ results, total: results.length, source: "Pornigo outbound referrals" });
     } catch {
       // Do not expose database setup details to visitors; the admin migration checklist handles setup.
@@ -773,7 +773,7 @@ async function publicApi(request, env, url) {
   }
   if (path === "/videos/trending") {
     try {
-      const result = await getTrendingVideos(env.DB, url.searchParams.get("per_page") || 24);
+      const result = await getTrendingVideos(env.DB, url.searchParams.get("per_page") || 24, perverzijaRequestOptions(env));
       return proxyResponse(await keepSourceMetadataOnly(filterBlockedSceneResult(result, blocked), env.DB));
     } catch {
       // Graceful fallback while the referral tables are not installed or temporarily unavailable.
