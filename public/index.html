@@ -185,6 +185,42 @@ footer nav a:hover{background:#ffffff0d;color:#fff}
 .site-menu-panel a:hover,.site-menu-panel a:focus-visible{outline:none;background:linear-gradient(100deg,#c2184a24,#7041c824);color:#fff}
 .site-menu-divider{height:1px;margin:5px 4px;background:#ffffff14}
 @media(max-width:600px){.site-menu summary{min-height:40px;padding:0 11px;font-size:11px;gap:7px}.site-menu-panel{top:calc(100% + 8px)}}
+
+/* Compact, aligned Explore dropdown */
+.site-menu-panel{
+  width:min(224px,calc(100vw - 28px));
+  max-height:min(68vh,480px);
+  overflow-y:auto;
+  align-items:stretch;
+  gap:2px;
+  padding:8px;
+  border-radius:13px;
+  scrollbar-width:thin;
+  scrollbar-color:#51405c transparent;
+}
+.site-menu-panel a{
+  width:100%;
+  min-height:34px;
+  justify-content:flex-start;
+  padding:7px 10px;
+  border-radius:8px;
+  text-align:left;
+  font-size:12px;
+  line-height:1.25;
+  letter-spacing:.1px;
+}
+.site-menu-divider{margin:3px 4px}
+@media(max-width:600px){
+  .site-menu-panel{
+    width:min(224px,calc(100vw - 28px));
+    max-height:65vh;
+    padding:7px;
+    gap:1px;
+  }
+  .site-menu-panel a{min-height:33px;padding:6px 10px;font-size:12px}
+  .site-menu-divider{margin:3px 4px}
+}
+
 </style></head><body>
 <div id="gate" hidden>
   <section class="gate-card" role="dialog" aria-modal="true" aria-labelledby="gate-title">
