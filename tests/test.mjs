@@ -765,6 +765,16 @@ assert.ok(!wranglerConfig.includes('"binding": "AI"'), "the retired Workers AI t
 const outboundMigration = await readFile(new URL("../migrations/0004_outbound_clicks.sql", import.meta.url), "utf8");
 assert.ok(outboundMigration.includes("CREATE TABLE IF NOT EXISTS video_outbound_stats"));
 assert.ok(outboundMigration.includes("CREATE TABLE IF NOT EXISTS video_outbound_click_events"));
+const apiBudgetMigration = await readFile(new URL("../migrations/0008_public_api_rate_limits.sql", import.meta.url), "utf8");
+assert.ok(apiBudgetMigration.includes("CREATE TABLE IF NOT EXISTS public_api_rate_limits") && apiBudgetMigration.includes("CREATE TABLE IF NOT EXISTS source_api_budget"), "migration 0008 must add both public API and provider budget tables");
+assert.ok(workerSource.includes("async function checkPublicApiRateLimit") && workerSource.includes('INSERT INTO public_api_rate_limits'), "public API requests must have a per-IP persistent limiter");
+assert.ok(workerSource.includes("await hashIp(\"public-api:\" + ip, secret)"), "public API limiter must store HMACed client identifiers, not raw IP addresses");
+assert.ok(workerSource.includes('DELETE FROM public_api_rate_limits WHERE window_started_at < ?') && workerSource.includes('DELETE FROM source_api_budget WHERE window_started_at < ?'), "scheduled retention must clean expired request budget counters");
+const syncSource = await readFile(new URL("../src/sync.js", import.meta.url), "utf8");
+assert.ok(syncSource.includes("SYNC_MAX_REQUESTS_PER_RUN") && syncSource.includes("requestBudget.used < requestBudget.max"), "catalogue crawler work must be capped by a shared per-run request budget");
+const perverzijaSource = await readFile(new URL("../src/perverzija.js", import.meta.url), "utf8");
+assert.ok(perverzijaSource.includes("async function reserveSourceApiRequest") && perverzijaSource.includes("source_api_budget"), "all Perverzija calls must pass the shared source API request budget");
+assert.ok(workerSource.includes("PUBLIC_API_RATE_LIMIT_PER_MINUTE") && workerSource.includes("perverzijaRequestOptions"), "public rate and provider request budgets must be configurable per environment");
 assert.ok(workerSource.includes("const robotsMeta = noIndex ?"), "route-specific robots metadata must be applied consistently");
 assert.ok(workerSource.includes("async scheduled(_controller, env)"), "privacy data-retention cleanup must run on schedule");
 assert.ok(workerSource.includes("DELETE FROM ad_events WHERE created_at < ?"), "advertising events must have a finite retention period");
