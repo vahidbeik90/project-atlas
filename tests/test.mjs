@@ -556,7 +556,7 @@ assert.ok(appSource.includes("not added to public view totals or displayed as pu
 assert.ok(appSource.includes('"/videos/trending"') && appSource.includes('"/videos/most-clicked"'), "Trending and Most Clicked pages should use their dedicated endpoints");
 assert.ok(publicHtmlSource.includes('class="site-menu-panel"') && publicHtmlSource.includes('href="/categories"'), "catalogue navigation must be available in the Explore menu");
 assert.ok(publicHtmlSource.includes('.site-menu-panel{position:absolute') && publicHtmlSource.includes('width:min(260px') && publicHtmlSource.includes("flex-direction:column"), "Explore navigation must remain a compact dropdown instead of oversized grid cards");
-assert.ok(publicHtmlSource.includes('.detail-tag-list{max-height:116px'), "video tags should show no more than about three rows before expanding");
+assert.ok(publicHtmlSource.includes('.detail-tag-list{display:flex') && publicHtmlSource.includes("max-height:116px") && publicHtmlSource.includes(".detail-tag-list.is-expanded"), "video tags should show no more than about three rows before expanding");
 
 assert.ok(!publicHtmlSource.slice(publicHtmlSource.indexOf("<footer>")).includes('aria-label="Explore the catalogue"'), "catalogue navigation must not be moved to the footer");
 assert.ok(!appSource.includes('homeNav.hidden = Boolean(page)'), "the obsolete homepage-only navigation toggle must not be required by the current Explore menu");
