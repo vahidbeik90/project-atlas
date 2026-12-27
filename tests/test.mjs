@@ -471,26 +471,41 @@ assert.ok([...db.videos.values()].every(row => row.metadata_json && row.embed_ur
 
 // Outbound referrals are counted separately from source-provided view baselines.
 const outboundDb = new FakeD1();
-const outboundPayload = {
-  video_id: "1611928", title: sourceNormalized.title, thumbnail_url: sourceNormalized.thumbnail,
-  duration: sourceNormalized.duration, source_site: sourceNormalized.source_site,
-  source_url: sourceNormalized.source_url, source_views: 24500
+const priorOutboundFetch = globalThis.fetch;
+globalThis.fetch = async input => {
+  const parsed = new URL(input);
+  if (parsed.pathname === "/v1/scenes/1611928") return Response.json({ data: { ...sourceScene, views: 24500 } });
+  return new Response("not found", { status: 404 });
 };
-const outboundRequest = () => worker.fetch(new Request("https://x.dev/api/outbound-click", {
-  method: "POST", headers: { origin: "https://x.dev", "content-type": "application/json" },
+const outboundPayload = {
+  video_id: "1611928",
+  title: "FORGED SPAM TITLE — 1000000000000 views",
+  thumbnail_url: "https://cdn.perverzija.com/forged-cover.webp",
+  duration: "99:99",
+  source_site: "Fake Advertiser",
+  source_url: "https://tube.perverzija.com/watch/999999",
+  source_views: 1000000000000
+};
+const outboundRequest = (ip = "unknown") => worker.fetch(new Request("https://x.dev/api/outbound-click", {
+  method: "POST", headers: { origin: "https://x.dev", "cf-connecting-ip": ip, "content-type": "application/json" },
   body: JSON.stringify(outboundPayload)
-}), { ...assetEnv, DB: outboundDb });
+}), { ...assetEnv, DB: outboundDb, ADMIN_SESSION_SECRET: "x".repeat(40) });
 const firstOutbound = await outboundRequest();
 assert.equal(firstOutbound.status, 202);
 const secondOutbound = await outboundRequest();
 assert.equal(secondOutbound.status, 202);
 assert.equal(outboundDb.videoOutboundStats.get("1611928").clicks_total, 2, "outbound referrals should increment the aggregate counter");
 assert.equal(outboundDb.videoOutboundClickEvents.length, 2, "each source handoff should create one analytics event");
+assert.equal(outboundDb.videoOutboundStats.get("1611928").title, sourceNormalized.title, "stored titles must come from the canonical source record, never the visitor payload");
+assert.equal(outboundDb.videoOutboundStats.get("1611928").thumbnail_url, sourceNormalized.thumbnail, "stored covers must come from the canonical source record");
+assert.equal(outboundDb.videoOutboundStats.get("1611928").source_views, 24500, "stored source views must come from the canonical source record, never the visitor payload");
 const outboundTop = await worker.fetch(new Request("https://x.dev/api/videos/most-clicked"), { ...assetEnv, DB: outboundDb });
 assert.equal(outboundTop.status, 200);
 const outboundTopData = await outboundTop.json();
 assert.equal(outboundTopData.results[0].outbound_clicks, undefined, "public Most Clicked listings must not expose referral totals");
-assert.equal(outboundTopData.results[0].source_views, null, "visitor-submitted referral snapshots must not be exposed as source views");
+assert.equal(outboundTopData.results[0].source_views, 24500, "Most Clicked must use canonical provider metadata");
+assert.equal(outboundTopData.results[0].title, sourceNormalized.title, "Most Clicked must never expose a forged stored title");
+assert.equal(outboundTopData.results[0].thumbnail, sourceNormalized.thumbnail, "Most Clicked must never expose a forged stored cover");
 const outboundAdminStats = await worker.fetch(new Request("https://x.dev/api/admin/video-analytics?days=30", {
   headers: { cookie: sessionCookie.split(";")[0] }
 }), { ...assetEnv, DB: outboundDb, ADMIN_SESSION_SECRET: "x".repeat(40) });
@@ -502,11 +517,16 @@ const publicTrending = await worker.fetch(new Request("https://x.dev/api/videos/
 assert.equal(publicTrending.status, 200);
 const publicTrendingData = await publicTrending.json();
 assert.equal(publicTrendingData.results[0].outbound_clicks, undefined, "public Trending results must not expose referral totals");
-assert.equal(publicTrendingData.results[0].source_views, null, "Trending must not expose visitor-submitted view snapshots");
+assert.equal(publicTrendingData.results[0].source_views, 24500, "Trending must use canonical provider views");
+assert.equal(publicTrendingData.results[0].title, sourceNormalized.title, "Trending must never expose forged stored titles");
 const blockedOutbound = await worker.fetch(new Request("https://x.dev/api/outbound-click", {
   method: "POST", headers: { origin: "https://evil.dev", "content-type": "application/json" }, body: JSON.stringify(outboundPayload)
 }), { ...assetEnv, DB: outboundDb });
 assert.equal(blockedOutbound.status, 403, "cross-origin outbound tracking must be rejected");
+let finalRateLimitedResponse;
+for (let index = 0; index < 31; index++) finalRateLimitedResponse = await outboundRequest("198.51.100.77");
+assert.equal(finalRateLimitedResponse.status, 429, "outbound clicks must be rate-limited per visitor");
+globalThis.fetch = priorOutboundFetch;
 
 // Client regression guards: internal scene pages, hover previews and clean browser history.
 const { readFile } = await import("node:fs/promises");

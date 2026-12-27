@@ -75,7 +75,48 @@ async function requestJson(request, maxBytes = 2048) {
   return JSON.parse(text || "{}");
 }
 async function hashIp(value, secret) {
-  return base64Url(await hmac(secret, value || "unknown"));
+  return base64Url(await hmac(secret, value || 'unknown'));
+}
+
+const OUTBOUND_CLICK_WINDOW_MS = 15 * 60 * 1000;
+const OUTBOUND_CLICK_MAX_PER_WINDOW = 30;
+const outboundClickFallbackLimits = new Map();
+
+async function checkOutboundClickRateLimit(request, env) {
+  const secret = env.FEEDBACK_RATE_SECRET || env.ADMIN_SESSION_SECRET;
+  if (!secret || secret.length < 32) return { allowed: false, configured: false };
+  const ip = request.headers.get('cf-connecting-ip') || 'unknown';
+  const key = await hashIp('outbound-click:' + ip, secret);
+  const nowMs = Date.now();
+  const now = new Date(nowMs).toISOString();
+  const windowStart = new Date(nowMs - OUTBOUND_CLICK_WINDOW_MS).toISOString();
+  if (env.DB) {
+    try {
+      await env.DB.prepare(`INSERT INTO feedback_rate_limits (ip_hash, submissions, window_started_at) VALUES (?,1,?)
+        ON CONFLICT(ip_hash) DO UPDATE SET
+          submissions=CASE WHEN feedback_rate_limits.window_started_at < ? THEN 1 ELSE feedback_rate_limits.submissions+1 END,
+          window_started_at=CASE WHEN feedback_rate_limits.window_started_at < ? THEN excluded.window_started_at ELSE feedback_rate_limits.window_started_at END`)
+        .bind(key, now, windowStart, windowStart).run();
+      const row = await env.DB.prepare('SELECT submissions FROM feedback_rate_limits WHERE ip_hash=?').bind(key).first();
+      return { allowed: Number(row?.submissions || 0) <= OUTBOUND_CLICK_MAX_PER_WINDOW, persistent: true };
+    } catch (error) {
+      if (!/no such table/i.test(error?.message || '')) throw error;
+      // Use a bounded isolate-local fallback until migration 0003 is installed.
+    }
+  }
+  let bucket = outboundClickFallbackLimits.get(key);
+  if (!bucket || nowMs - bucket.startedAt >= OUTBOUND_CLICK_WINDOW_MS) {
+    bucket = { startedAt: nowMs, count: 0 };
+    outboundClickFallbackLimits.set(key, bucket);
+  }
+  if (bucket.count >= OUTBOUND_CLICK_MAX_PER_WINDOW) return { allowed: false, persistent: false };
+  bucket.count++;
+  if (outboundClickFallbackLimits.size > 5000) {
+    for (const [storedKey, stored] of outboundClickFallbackLimits) {
+      if (nowMs - stored.startedAt >= OUTBOUND_CLICK_WINDOW_MS) outboundClickFallbackLimits.delete(storedKey);
+    }
+  }
+  return { allowed: true, persistent: false };
 }
 async function checkLoginRateLimit(db, ip, secret) {
   if (!db) return true;
@@ -374,111 +415,94 @@ function sceneNumericId(value) {
   const id = String(value || "").replace(/^pvdb-/, "");
   return /^\d{1,12}$/.test(id) ? id : null;
 }
-function simulatedViews(item) {
-  // Conservative, stable per-scene estimate for a new catalogue.
-  // It does not change on refresh or by visitor; real source counts take precedence.
-  const key = String(item?.id || item?.title || "scene");
-  let hash = 2166136261;
-  for (let i = 0; i < key.length; i++) {
-    hash ^= key.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  const score = (hash >>> 0) / 4294967295;
-  const dateValue = item?.release_date || item?.published_at || item?.added_date || item?.created_at;
-  const timestamp = dateValue ? Date.parse(dateValue) : NaN;
-  const ageDays = Number.isFinite(timestamp) ? Math.max(0, Math.min(3650, Math.floor((Date.now() - timestamp) / 86400000))) : 180;
-  const base = 250 + Math.pow(score, 2.2) * 30000;
-  const dailyGrowth = 0.5 + score * 3;
-  return Math.min(50000, Math.round(base + ageDays * dailyGrowth));
+function outboundSceneMetadata(scene) {
+  const videoId = sceneNumericId(scene?.external_id || scene?.id);
+  const source = safeOutboundSource(scene?.source_url);
+  const thumbnail = safeOutboundThumbnail(scene?.thumbnail);
+  if (!videoId || !source || !thumbnail) return null;
+  return {
+    videoId,
+    title: cleanOutboundText(scene.title, 500),
+    thumbnail,
+    duration: cleanOutboundText(scene.duration, 20),
+    sourceSite: cleanOutboundText(scene.source_site, 100),
+    source,
+    sourceViews: cleanSourceViews(scene.views)
+  };
 }
-async function recordOutboundClick(db, body, countryCode = "XX") {
-  if (!db) throw new Error("D1 database binding DB is not configured");
-  const videoId = sceneNumericId(body.video_id);
-  const source = safeOutboundSource(body.source_url);
-  if (!videoId || !source) throw new Error("Invalid video or source link.");
-  const title = cleanOutboundText(body.title, 500);
-  const thumbnail = safeOutboundThumbnail(body.thumbnail_url);
-  const duration = cleanOutboundText(body.duration, 20);
-  const sourceSite = cleanOutboundText(body.source_site, 100);
-  const sourceViews = cleanSourceViews(body.source_views);
-  const country = /^[A-Z]{2}$/.test(String(countryCode || "").toUpperCase())
-    ? String(countryCode).toUpperCase() : "XX";
+
+async function resolveCanonicalOutboundVideo(value) {
+  const id = sceneNumericId(value);
+  if (!id) return null;
+  const response = await getPerverzijaScene(id);
+  if (response.status !== 200 || !response.body) return null;
+  const metadata = outboundSceneMetadata(response.body);
+  if (!metadata || metadata.videoId !== id) return null;
+  const sourceViews = metadata.sourceViews;
+  return { ...response.body, source_views: sourceViews, views: sourceViews, views_estimated: false, source_link_type: 'watch' };
+}
+
+async function resolveCanonicalOutboundVideos(ids, concurrency = 4) {
+  const results = [];
+  for (let index = 0; index < ids.length; index += concurrency) {
+    const batch = await Promise.all(ids.slice(index, index + concurrency).map(resolveCanonicalOutboundVideo));
+    results.push(...batch.filter(Boolean));
+  }
+  return results;
+}
+
+async function recordOutboundClick(db, scene, countryCode = 'XX') {
+  if (!db) throw new Error('D1 database binding DB is not configured');
+  const metadata = outboundSceneMetadata(scene);
+  if (!metadata) throw new Error('The source video could not be verified.');
+  const { videoId, title, thumbnail, duration, sourceSite, source, sourceViews } = metadata;
+  const country = /^[A-Z]{2}$/.test(String(countryCode || '').toUpperCase())
+    ? String(countryCode).toUpperCase() : 'XX';
   const now = new Date().toISOString();
   await db.batch([
     db.prepare(`INSERT INTO video_outbound_stats
       (video_id,title,thumbnail_url,duration,source_site,source_host,source_views,clicks_total,created_at,updated_at,last_clicked_at)
       VALUES (?,?,?,?,?,?,?,1,?,?,?)
       ON CONFLICT(video_id) DO UPDATE SET
-        title=CASE WHEN excluded.title<>'' THEN excluded.title ELSE video_outbound_stats.title END,
-        thumbnail_url=COALESCE(excluded.thumbnail_url,video_outbound_stats.thumbnail_url),
-        duration=CASE WHEN excluded.duration<>'' THEN excluded.duration ELSE video_outbound_stats.duration END,
-        source_site=CASE WHEN excluded.source_site<>'' THEN excluded.source_site ELSE video_outbound_stats.source_site END,
-        source_host=excluded.source_host,
-        source_views=COALESCE(excluded.source_views,video_outbound_stats.source_views),
-        clicks_total=video_outbound_stats.clicks_total+1,
-        updated_at=excluded.updated_at,last_clicked_at=excluded.last_clicked_at`)
+        title=excluded.title, thumbnail_url=excluded.thumbnail_url, duration=excluded.duration,
+        source_site=excluded.source_site, source_host=excluded.source_host, source_views=excluded.source_views,
+        clicks_total=video_outbound_stats.clicks_total+1, updated_at=excluded.updated_at,last_clicked_at=excluded.last_clicked_at`)
       .bind(videoId,title,thumbnail,duration,sourceSite,source.host,sourceViews,now,now,now),
     db.prepare(`INSERT INTO video_outbound_click_events (video_id,source_host,country_code,created_at)
       VALUES (?,?,?,?)`).bind(videoId,source.host,country,now)
   ]);
   return { recorded: true };
 }
-async function keepSourceMetadataOnly(result, db) {
-  // Perverzija does not publish provider view counts. Use a stable,
-  // deterministic estimated baseline until a real source count is available.
-  // Keep the estimate marked internally; real outbound clicks remain separate.
+
+async function keepSourceMetadataOnly(result) {
+  // Public view counts come only from the source record. Unknown counts stay hidden;
+  // referral clicks are analytics and never become provider view counts.
   if (!result || result.status !== 200 || !result.body) return result;
   const body = result.body;
-  const items = Array.isArray(body.results) ? body.results : body.id ? [body] : [];
-  if (!items.length) return result;
-  const applyCounts = stats => {
-    const merge = item => {
-      const id = sceneNumericId(item?.id);
-      const statsRow = id ? stats.get(id) : null;
-      const realSourceViews = cleanSourceViews(item?.views) ?? cleanSourceViews(statsRow?.source_views);
-      const estimate = realSourceViews === null ? simulatedViews(item) : realSourceViews;
-      const clicks = Number(statsRow?.clicks_total || 0);
-      return { ...item, source_views: realSourceViews, simulated_views: realSourceViews === null ? estimate : null,
-        views_estimated: realSourceViews === null, views: estimate + clicks };
-    };
-    return { ...result, body: Array.isArray(body.results) ? { ...body, results: body.results.map(merge) } : merge(body) };
+  const merge = item => {
+    const sourceViews = cleanSourceViews(item?.views);
+    return { ...item, source_views: sourceViews, views: sourceViews, views_estimated: false };
   };
-  if (!db) return applyCounts(new Map());
-  const ids = [...new Set(items.map(item => sceneNumericId(item?.id)).filter(Boolean))];
-  if (!ids.length) return applyCounts(new Map());
-  try {
-    const placeholders = ids.map(() => "?").join(",");
-    const rows = await db.prepare(`SELECT video_id,source_views,clicks_total FROM video_outbound_stats WHERE video_id IN (${placeholders})`).bind(...ids).all();
-    return applyCounts(new Map((rows.results || []).map(row => [String(row.video_id), row])));
-  } catch (error) {
-    // Keep the catalogue usable and still show a numeric baseline if analytics is unavailable.
-    if (!/no such table/i.test(error?.message || "")) console.warn("Could not combine public video views:", error);
-    return applyCounts(new Map());
-  }
+  return { ...result, body: Array.isArray(body.results) ? { ...body, results: body.results.map(merge) } : merge(body) };
 }
+
 async function getMostClickedVideos(db, limit = 24) {
   const size = Math.min(100, Math.max(1, Number(limit) || 24));
-  const result = await db.prepare(`SELECT video_id,title,thumbnail_url AS thumbnail,duration,source_site,source_views,clicks_total
+  const result = await db.prepare(`SELECT video_id,clicks_total
     FROM video_outbound_stats WHERE clicks_total>0
     ORDER BY clicks_total DESC,last_clicked_at DESC LIMIT ?`).bind(size).all();
-  return (result.results || []).map(item => {
-    const id = "pvdb-" + item.video_id;
-    const realSourceViews = cleanSourceViews(item.source_views);
-    const estimate = realSourceViews === null ? simulatedViews({ ...item, id }) : realSourceViews;
-    return { ...item, id, source_views: realSourceViews, simulated_views: realSourceViews === null ? estimate : null,
-      views_estimated: realSourceViews === null, views: estimate + Number(item.clicks_total || 0), source_link_type: "watch" };
-  });
+  return resolveCanonicalOutboundVideos((result.results || []).map(item => item.video_id));
 }
 async function getTrendingVideos(db, limit = 24) {
   const size = Math.min(100, Math.max(1, Number(limit) || 24));
   const cutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
   let popular = [];
   if (db) {
-    const rows = await db.prepare(`SELECT s.video_id,s.title,s.thumbnail_url AS thumbnail,s.duration,s.source_site
+    const rows = await db.prepare(`SELECT s.video_id,COUNT(e.id) AS clicks_period,MAX(e.created_at) AS last_clicked_at
       FROM video_outbound_click_events e JOIN video_outbound_stats s ON s.video_id=e.video_id
       WHERE e.created_at>=? GROUP BY s.video_id
       ORDER BY COUNT(e.id) DESC,MAX(e.created_at) DESC LIMIT ?`).bind(cutoff,size).all();
-    popular = (rows.results || []).map(item => ({ ...item, id: "pvdb-" + item.video_id, source_link_type: "watch" }));
+    popular = await resolveCanonicalOutboundVideos((rows.results || []).map(item => item.video_id));
   }
   if (popular.length >= size) return { status: 200, body: { page: 1, per_page: size, total: popular.length, pages: 1, next_page: null, results: popular, ranking_basis: "Pornigo referrals in the last 7 days" } };
   const freshResponse = await listPerverzijaScenes(new URLSearchParams({ sort: "newest", per_page: String(Math.min(100, size * 3)) }));
@@ -528,15 +552,26 @@ async function publicApi(request, env, url) {
   if (path === "/feedback" && request.method === "POST") return submitListingFeedback(request, env, url);
   if (path === "/outbound-click" && request.method === "POST") {
     if (!sameOrigin(request, url)) return jsonResponse({ error: "Invalid origin" }, 403);
+    if (!env.DB) return jsonResponse({ error: "Outbound click tracking is not configured." }, 503);
     let body;
-    try { body = await requestJson(request, 4096); }
+    try { body = await requestJson(request, 1024); }
     catch { return jsonResponse({ error: "Invalid outbound click request" }, 400); }
+    const videoId = sceneNumericId(body?.video_id);
+    if (!videoId) return jsonResponse({ error: "Invalid video identifier." }, 400);
+    let rate;
+    try { rate = await checkOutboundClickRateLimit(request, env); }
+    catch { return jsonResponse({ error: "Outbound click tracking is temporarily unavailable." }, 503); }
+    if (!rate.configured) return jsonResponse({ error: "Outbound click protection is not configured." }, 503);
+    if (!rate.allowed) return jsonResponse({ error: "Too many outbound clicks. Please try again later." }, 429);
+    const sourceRecord = await getPerverzijaScene(videoId);
+    if (sourceRecord.status !== 200 || !sourceRecord.body || sceneNumericId(sourceRecord.body.id) !== videoId) {
+      return jsonResponse({ error: "The source video could not be verified." }, sourceRecord.status === 404 ? 404 : 503);
+    }
     try {
-      await recordOutboundClick(env.DB, body, request.cf?.country || request.headers.get("cf-ipcountry") || "XX");
+      await recordOutboundClick(env.DB, sourceRecord.body, request.cf?.country || request.headers.get("cf-ipcountry") || "XX");
       return jsonResponse({ recorded: true }, 202);
-    } catch (error) {
-      const status = !env.DB ? 503 : /no such table/i.test(error.message || "") ? 503 : 400;
-      return jsonResponse({ error: status === 503 ? "Outbound click tracking is not installed yet. Apply migration 0004_outbound_clicks.sql to this D1 database." : error.message }, status);
+    } catch {
+      return jsonResponse({ error: "Outbound click tracking is temporarily unavailable." }, 503);
     }
   }
   if (path === "/ad-events" && request.method === "POST") {

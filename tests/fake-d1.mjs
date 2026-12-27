@@ -52,6 +52,17 @@ export class FakeD1 {
     if (/SELECT video_id,clicks_total,source_views FROM video_outbound_stats WHERE video_id IN/i.test(q)) {
       return { results: values.map(id=>this.videoOutboundStats.get(String(id))).filter(Boolean).map(row=>({video_id:row.video_id,clicks_total:row.clicks_total,source_views:row.source_views})) };
     }
+    if (/SELECT video_id,clicks_total FROM video_outbound_stats WHERE clicks_total>0/i.test(q)) {
+      return { results: [...this.videoOutboundStats.values()].filter(row=>row.clicks_total>0)
+        .sort((a,b)=>b.clicks_total-a.clicks_total || b.last_clicked_at.localeCompare(a.last_clicked_at))
+        .slice(0,Number(values[0]||24)).map(row=>({video_id:row.video_id,clicks_total:row.clicks_total})) };
+    }
+    if (/SELECT s.video_id,COUNT\(e.id\) AS clicks_period,MAX\(e.created_at\) AS last_clicked_at/i.test(q) && /FROM video_outbound_click_events e JOIN video_outbound_stats/i.test(q)) {
+      const cutoff=values[0], limit=Number(values[1]||24), counts=new Map();
+      for(const event of this.videoOutboundClickEvents) if(event.created_at>=cutoff) counts.set(event.video_id,(counts.get(event.video_id)||0)+1);
+      return { results:[...counts].map(([video_id,clicks_period])=>({video_id,clicks_period,last_clicked_at:this.videoOutboundClickEvents.filter(event=>event.video_id===video_id).at(-1)?.created_at||""}))
+        .sort((a,b)=>b.clicks_period-a.clicks_period || b.last_clicked_at.localeCompare(a.last_clicked_at)).slice(0,limit) };
+    }
     if (/SELECT video_id,title,thumbnail_url AS thumbnail,duration,source_site/i.test(q) && /FROM video_outbound_stats WHERE clicks_total>0/i.test(q)) {
       return { results: [...this.videoOutboundStats.values()].filter(row=>row.clicks_total>0)
         .sort((a,b)=>b.clicks_total-a.clicks_total || b.last_clicked_at.localeCompare(a.last_clicked_at))
