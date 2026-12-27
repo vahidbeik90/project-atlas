@@ -8,9 +8,12 @@ export class FakeD1 {
     this.adEvents = [];
     this.feedback = [];
     this.feedbackRateLimits = new Map();
+    this.contentBlocklist = new Map();
+    this.outboundClickRateLimits = new Map();
+    this.publicApiRateLimits = new Map();
+    this.sourceApiBudget = new Map();
     this.videoOutboundStats = new Map();
     this.videoOutboundClickEvents = [];
-    this.sceneTitleTranslations = new Map();
   }
   prepare(sql) { return new FakeStatement(this, sql); }
   async batch(statements) {
@@ -20,17 +23,6 @@ export class FakeD1 {
   }
   async execute(sql, values, mode) {
     const q = sql.replace(/\s+/g, " ").trim();
-    if (/SELECT translated_title FROM scene_title_translations/i.test(q)) {
-      const row = this.sceneTitleTranslations.get([String(values[0]),String(values[1]),String(values[2])].join("|"));
-      return row ? { translated_title: row.translated_title } : null;
-    }
-    if (/INSERT OR REPLACE INTO scene_title_translations/i.test(q)) {
-      const [scene_id,language_code,source_hash,translated_title,created_at] = values;
-      this.sceneTitleTranslations.set([String(scene_id),String(language_code),String(source_hash)].join("|"), {
-        scene_id,language_code,source_hash,translated_title,created_at
-      });
-      return { meta: { changes: 1 } };
-    }
     if (/DELETE FROM video_outbound_click_events/i.test(q)) {
       let changes = 0;
       for (let i=this.videoOutboundClickEvents.length-1;i>=0;i--) {
@@ -63,6 +55,17 @@ export class FakeD1 {
     }
     if (/SELECT video_id,clicks_total,source_views FROM video_outbound_stats WHERE video_id IN/i.test(q)) {
       return { results: values.map(id=>this.videoOutboundStats.get(String(id))).filter(Boolean).map(row=>({video_id:row.video_id,clicks_total:row.clicks_total,source_views:row.source_views})) };
+    }
+    if (/SELECT video_id,clicks_total FROM video_outbound_stats WHERE clicks_total>0/i.test(q)) {
+      return { results: [...this.videoOutboundStats.values()].filter(row=>row.clicks_total>0)
+        .sort((a,b)=>b.clicks_total-a.clicks_total || b.last_clicked_at.localeCompare(a.last_clicked_at))
+        .slice(0,Number(values[0]||24)).map(row=>({video_id:row.video_id,clicks_total:row.clicks_total})) };
+    }
+    if (/SELECT s.video_id,COUNT\(e.id\) AS clicks_period,MAX\(e.created_at\) AS last_clicked_at/i.test(q) && /FROM video_outbound_click_events e JOIN video_outbound_stats/i.test(q)) {
+      const cutoff=values[0], limit=Number(values[1]||24), counts=new Map();
+      for(const event of this.videoOutboundClickEvents) if(event.created_at>=cutoff) counts.set(event.video_id,(counts.get(event.video_id)||0)+1);
+      return { results:[...counts].map(([video_id,clicks_period])=>({video_id,clicks_period,last_clicked_at:this.videoOutboundClickEvents.filter(event=>event.video_id===video_id).at(-1)?.created_at||""}))
+        .sort((a,b)=>b.clicks_period-a.clicks_period || b.last_clicked_at.localeCompare(a.last_clicked_at)).slice(0,limit) };
     }
     if (/SELECT video_id,title,thumbnail_url AS thumbnail,duration,source_site/i.test(q) && /FROM video_outbound_stats WHERE clicks_total>0/i.test(q)) {
       return { results: [...this.videoOutboundStats.values()].filter(row=>row.clicks_total>0)
@@ -122,10 +125,109 @@ export class FakeD1 {
       const row = this.feedbackRateLimits.get(values[0]);
       return row ? { submissions: row.submissions } : null;
     }
+    if (/DELETE FROM public_api_rate_limits/i.test(q)) {
+      let changes = 0;
+      for (const [key, row] of this.publicApiRateLimits) {
+        if (row.window_started_at < values[0]) { this.publicApiRateLimits.delete(key); changes++; }
+      }
+      return { meta: { changes } };
+    }
+    if (/INSERT INTO public_api_rate_limits/i.test(q)) {
+      const [ip_hash, window_started_at] = values;
+      const previous = this.publicApiRateLimits.get(ip_hash);
+      const reset = !previous || previous.window_started_at !== window_started_at;
+      this.publicApiRateLimits.set(ip_hash, {
+        ip_hash, requests: reset ? 1 : previous.requests + 1, window_started_at
+      });
+      return { meta: { changes: 1 } };
+    }
+    if (/SELECT requests FROM public_api_rate_limits/i.test(q)) {
+      const row = this.publicApiRateLimits.get(values[0]);
+      return row ? { requests: row.requests } : null;
+    }
+    if (/DELETE FROM source_api_budget/i.test(q)) {
+      let changes = 0;
+      for (const [key, row] of this.sourceApiBudget) {
+        if (row.window_started_at < values[0]) { this.sourceApiBudget.delete(key); changes++; }
+      }
+      return { meta: { changes } };
+    }
+    if (/INSERT INTO source_api_budget/i.test(q)) {
+      const [bucket_key, window_started_at] = values;
+      const previous = this.sourceApiBudget.get(bucket_key);
+      const reset = !previous || previous.window_started_at !== window_started_at;
+      this.sourceApiBudget.set(bucket_key, {
+        bucket_key, requests: reset ? 1 : previous.requests + 1, window_started_at
+      });
+      return { meta: { changes: 1 } };
+    }
+    if (/SELECT bucket_key,requests FROM source_api_budget/i.test(q)) {
+      return { results: values.map(key => this.sourceApiBudget.get(key)).filter(Boolean)
+        .map(row => ({ bucket_key: row.bucket_key, requests: row.requests })) };
+    }
+    if (/DELETE FROM outbound_click_rate_limits/i.test(q)) {
+      let changes = 0;
+      for (const [key, row] of this.outboundClickRateLimits) {
+        if (row.window_started_at < values[0]) { this.outboundClickRateLimits.delete(key); changes++; }
+      }
+      return { meta: { changes } };
+    }
+    if (/INSERT INTO outbound_click_rate_limits/i.test(q)) {
+      const [ip_hash, now, windowStart, windowStart2] = values;
+      const previous = this.outboundClickRateLimits.get(ip_hash);
+      const reset = previous && previous.window_started_at >= windowStart;
+      this.outboundClickRateLimits.set(ip_hash, {
+        ip_hash, clicks: reset ? previous.clicks + 1 : 1,
+        window_started_at: reset ? previous.window_started_at : now
+      });
+      return { meta: { changes: 1 } };
+    }
+    if (/SELECT clicks FROM outbound_click_rate_limits/i.test(q)) {
+      const row = this.outboundClickRateLimits.get(values[0]);
+      return row ? { clicks: row.clicks } : null;
+    }
+    if (/SELECT entity_type,entity_id,reason,source_feedback_id,created_at FROM content_blocklist/i.test(q)) {
+      return { results: [...this.contentBlocklist.values()].sort((a,b) => b.created_at.localeCompare(a.created_at)).slice(0,500) };
+    }
+    if (/SELECT entity_type,entity_id FROM content_blocklist/i.test(q)) {
+      return { results: [...this.contentBlocklist.values()].map(row => ({ entity_type:row.entity_type, entity_id:row.entity_id })) };
+    }
+    if (/SELECT id,video_id,feedback_type,reason FROM listing_feedback WHERE id=\?/i.test(q)) {
+      return this.feedback.find(row => row.id === values[0]) || null;
+    }
+    if (/INSERT INTO content_blocklist/i.test(q)) {
+      const [entity_type,entity_id,reason,source_feedback_id,created_at] = values;
+      this.contentBlocklist.set(entity_type + "|" + entity_id, { entity_type,entity_id,reason,source_feedback_id,created_at });
+      return { meta: { changes:1 } };
+    }
+    if (/DELETE FROM content_blocklist WHERE entity_type=\? AND entity_id=\?/i.test(q)) {
+      const key = values[0] + "|" + values[1], existed = this.contentBlocklist.delete(key);
+      return { meta: { changes: existed ? 1 : 0 } };
+    }
     if (/INSERT INTO listing_feedback/i.test(q)) {
       const [id,video_id,listing_url,source_url,feedback_type,vote,reason,details,reporter_name,reporter_email,country_code,created_at,updated_at] = values;
       this.feedback.push({ id,video_id,listing_url,source_url,feedback_type,vote,reason,details,reporter_name,reporter_email,country_code,status:"new",admin_note:"",created_at,updated_at });
       return { meta: { changes: 1 } };
+    }
+    if (/SELECT \* FROM listing_feedback.*LIMIT \? OFFSET \?/i.test(q)) {
+      let rows = [...this.feedback];
+      let index = 0;
+      if (/WHERE .*status=\?/i.test(q)) { rows = rows.filter(row => row.status === values[index]); index++; }
+      if (/WHERE .*feedback_type=\?/i.test(q)) { rows = rows.filter(row => row.feedback_type === values[index]); index++; }
+      rows.sort((a,b) => (a.feedback_type === "safety" ? 0 : 1) - (b.feedback_type === "safety" ? 0 : 1) || b.created_at.localeCompare(a.created_at) || String(b.id).localeCompare(String(a.id)));
+      const limit = Number(values[index] || 50), offset = Number(values[index+1] || 0);
+      return { results: rows.slice(offset, offset + limit) };
+    }
+    if (/SELECT COUNT\(\*\) AS total FROM listing_feedback/i.test(q)) {
+      let rows = [...this.feedback]; let index = 0;
+      if (/WHERE .*status=\?/i.test(q)) { rows = rows.filter(row => row.status === values[index]); index++; }
+      if (/WHERE .*feedback_type=\?/i.test(q)) rows = rows.filter(row => row.feedback_type === values[index]);
+      return { total: rows.length };
+    }
+    if (/SELECT status,COUNT\(\*\) AS total FROM listing_feedback GROUP BY status/i.test(q)) {
+      const counts = new Map();
+      for (const row of this.feedback) counts.set(row.status, (counts.get(row.status) || 0) + 1);
+      return { results: [...counts].map(([status,total]) => ({status,total})) };
     }
     if (/SELECT \* FROM listing_feedback WHERE status=/i.test(q)) {
       return { results: this.feedback.filter(row => row.status === values[0]).sort((a,b) => b.created_at.localeCompare(a.created_at)).slice(0, Number(values[1] || 50)) };

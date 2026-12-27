@@ -8,6 +8,10 @@
   let adCampaigns = [];
   let adStats = [];
   let feedbackItems = [];
+  let feedbackCounts = {};
+  let feedbackPage = 1;
+  let feedbackPages = 1;
+  let blocklistEntries = [];
   let videoAnalytics = null;
 
   const node = (tag, text, className) => {
@@ -64,6 +68,7 @@
     renderLogs(logs.runs);
     await refreshAds().catch(error => { document.getElementById("ad-message").textContent = error.message; });
     await refreshFeedback().catch(error => { document.getElementById("feedback-empty").hidden = false; document.getElementById("feedback-empty").textContent = error.message; });
+    await refreshBlocklist().catch(error => { const empty = document.getElementById("content-blocklist-empty"); empty.hidden = false; empty.textContent = error.message; });
     await refreshVideoAnalytics().catch(error => {
       const empty = document.getElementById("video-analytics-top-empty");
       if (empty) { empty.hidden = false; empty.textContent = error.message; }
@@ -160,8 +165,7 @@
   function renderFeedback() {
     const body = document.getElementById("feedback-items");
     const empty = document.getElementById("feedback-empty");
-    const selected = document.getElementById("feedback-status-filter").value;
-    const visible = selected === "all" ? feedbackItems : feedbackItems.filter(item => item.status === selected);
+    const visible = feedbackItems;
     body.replaceChildren();
     empty.hidden = visible.length > 0;
     for (const item of visible) {
@@ -191,6 +195,7 @@
       if (item.country_code) reporter.append(node("small", "Country: " + item.country_code));
       if (!reporter.childNodes.length) reporter.textContent = "Anonymous / not supplied";
       row.append(reporter);
+
       const workflowCell = node("td");
       const status = document.createElement("select");
       status.className = "feedback-status-select";
@@ -208,6 +213,7 @@
       note.value = item.admin_note || "";
       workflowCell.append(status, note);
       row.append(workflowCell);
+
       const actionCell = node("td");
       const save = node("button", "Save", "campaign-action");
       save.type = "button";
@@ -221,7 +227,7 @@
           });
           item.status = status.value;
           item.admin_note = note.value;
-          renderFeedback();
+          await refreshFeedback(feedbackPage, true);
         } catch (error) {
           save.disabled = false;
           save.textContent = "Retry";
@@ -229,21 +235,100 @@
         }
       };
       actionCell.append(save);
+
+      if (item.feedback_type === "safety" && item.video_id) {
+        const blocked = blocklistEntries.some(entry => entry.entity_type === "video" && String(entry.entity_id) === String(item.video_id));
+        const block = node("button", blocked ? "Blocked" : "Block video", "campaign-action");
+        block.type = "button";
+        block.disabled = blocked;
+        block.title = blocked ? "This video is already blocked" : "Remove this video from public catalogue routes";
+        block.onclick = async () => {
+          block.disabled = true;
+          block.textContent = "Blocking…";
+          try {
+            await request("/api/admin/content-blocklist/block", {
+              method: "POST",
+              body: JSON.stringify({ entity_type: "video", entity_id: String(item.video_id), feedback_id: item.id })
+            });
+            await refreshBlocklist();
+            renderFeedback();
+            document.getElementById("dashboard-message").textContent = "Video blocked on public catalogue routes.";
+          } catch (error) {
+            block.disabled = false;
+            block.textContent = "Retry";
+            document.getElementById("dashboard-message").textContent = error.message;
+          }
+        };
+        actionCell.append(block);
+      }
       row.append(actionCell);
       body.append(row);
     }
     const stats = document.getElementById("feedback-stats");
     stats.replaceChildren(
-      stat("New", feedbackItems.filter(x => x.status === "new").length),
-      stat("Reviewing", feedbackItems.filter(x => x.status === "reviewing").length),
-      stat("Resolved", feedbackItems.filter(x => x.status === "resolved").length),
-      stat("Rejected", feedbackItems.filter(x => x.status === "rejected").length)
+      stat("New", feedbackCounts.new || 0),
+      stat("Reviewing", feedbackCounts.reviewing || 0),
+      stat("Resolved", feedbackCounts.resolved || 0),
+      stat("Rejected", feedbackCounts.rejected || 0)
     );
+    document.getElementById("feedback-page-label").textContent = "Page " + feedbackPage + " of " + feedbackPages;
+    document.getElementById("feedback-prev").disabled = feedbackPage <= 1;
+    document.getElementById("feedback-next").disabled = feedbackPage >= feedbackPages;
   }
-  async function refreshFeedback() {
-    const data = await request("/api/admin/feedback?status=all&limit=100");
+  async function refreshFeedback(page = feedbackPage, force = false) {
+    // Do not destroy unsaved status/note edits while the administrator is typing.
+    if (!force && document.activeElement?.closest("#feedback-items")) return;
+    feedbackPage = Math.max(1, Number(page) || 1);
+    const type = document.getElementById("feedback-type-filter").value;
+    const status = document.getElementById("feedback-status-filter").value;
+    const params = new URLSearchParams({ type, status, limit: "50", page: String(feedbackPage) });
+    const data = await request("/api/admin/feedback?" + params.toString());
     feedbackItems = data.feedback || [];
+    feedbackCounts = data.counts || {};
+    feedbackPage = Number(data.pagination?.page || feedbackPage);
+    feedbackPages = Number(data.pagination?.pages || 1);
     renderFeedback();
+  }
+  function renderBlocklist() {
+    const body = document.getElementById("content-blocklist-items");
+    const empty = document.getElementById("content-blocklist-empty");
+    body.replaceChildren();
+    empty.hidden = blocklistEntries.length > 0;
+    for (const entry of blocklistEntries) {
+      const row = node("tr");
+      row.append(node("td", entry.entity_type === "video" ? "Video" : entry.entity_type === "performer" ? "Performer" : "Studio"));
+      row.append(node("td", String(entry.entity_id || "—")));
+      row.append(node("td", entry.reason || "—"));
+      row.append(node("td", entry.created_at || "—"));
+      const action = node("td");
+      const unblock = node("button", "Unblock", "campaign-action");
+      unblock.type = "button";
+      unblock.onclick = async () => {
+        unblock.disabled = true;
+        unblock.textContent = "Removing…";
+        try {
+          await request("/api/admin/content-blocklist/unblock", {
+            method: "POST",
+            body: JSON.stringify({ entity_type: entry.entity_type, entity_id: entry.entity_id })
+          });
+          await refreshBlocklist();
+          renderFeedback();
+          document.getElementById("dashboard-message").textContent = "Blocklist entry removed.";
+        } catch (error) {
+          unblock.disabled = false;
+          unblock.textContent = "Retry";
+          document.getElementById("dashboard-message").textContent = error.message;
+        }
+      };
+      action.append(unblock);
+      row.append(action);
+      body.append(row);
+    }
+  }
+  async function refreshBlocklist() {
+    const data = await request("/api/admin/content-blocklist");
+    blocklistEntries = data.entries || [];
+    renderBlocklist();
   }
   function fillAdForm(campaign) {
     document.getElementById("ad-id").value = campaign.id;
@@ -311,8 +396,12 @@
   document.getElementById("refresh-video-analytics").onclick = () => refreshVideoAnalytics().catch(error => { document.getElementById("video-analytics-top-empty").hidden = false; document.getElementById("video-analytics-top-empty").textContent = error.message; });
   document.getElementById("video-analytics-days").addEventListener("change", () => refreshVideoAnalytics().catch(error => { document.getElementById("video-analytics-top-empty").hidden = false; document.getElementById("video-analytics-top-empty").textContent = error.message; }));
   document.getElementById("ad-placement").addEventListener("change", updateAdFields);
-  document.getElementById("feedback-status-filter").addEventListener("change", renderFeedback);
-  document.getElementById("refresh-feedback").onclick = () => refreshFeedback().catch(error => { document.getElementById("feedback-empty").hidden = false; document.getElementById("feedback-empty").textContent = error.message; });
+  document.getElementById("feedback-status-filter").addEventListener("change", () => refreshFeedback(1).catch(error => { document.getElementById("feedback-empty").hidden = false; document.getElementById("feedback-empty").textContent = error.message; }));
+  document.getElementById("feedback-type-filter").addEventListener("change", () => refreshFeedback(1).catch(error => { document.getElementById("feedback-empty").hidden = false; document.getElementById("feedback-empty").textContent = error.message; }));
+  document.getElementById("refresh-feedback").onclick = () => refreshFeedback(feedbackPage).catch(error => { document.getElementById("feedback-empty").hidden = false; document.getElementById("feedback-empty").textContent = error.message; });
+  document.getElementById("feedback-prev").onclick = () => refreshFeedback(Math.max(1, feedbackPage - 1)).catch(error => { document.getElementById("feedback-empty").textContent = error.message; });
+  document.getElementById("feedback-next").onclick = () => refreshFeedback(Math.min(feedbackPages, feedbackPage + 1)).catch(error => { document.getElementById("feedback-empty").textContent = error.message; });
+  document.getElementById("refresh-blocklist").onclick = () => refreshBlocklist().catch(error => { const empty = document.getElementById("content-blocklist-empty"); empty.hidden = false; empty.textContent = error.message; });
   document.getElementById("ad-reset").onclick = resetAdForm;
   document.getElementById("ad-form").onsubmit = event => {
     event.preventDefault();

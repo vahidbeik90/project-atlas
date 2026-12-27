@@ -1,8 +1,8 @@
 import { catalogueStats, recentSyncRuns } from "./catalogue.js";
 import { AD_PLACEMENTS, listPublicAds, listAdminAds, saveAdCreative, recordAdEvent } from "./ads.js";
-import { listScenes as listPerverzijaScenes, listTaxonomy as listPerverzijaTaxonomy, getPerformer as getPerverzijaPerformer, getScene as getPerverzijaScene, listTagScenes as listPerverzijaTagScenes } from "./perverzija.js";
+import { listScenes as listPerverzijaScenes, listTaxonomy as listPerverzijaTaxonomy, getPerformer as getPerverzijaPerformer, getScene as getPerverzijaScene, listTagScenes as listPerverzijaTagScenes, sceneIsBlocked } from "./perverzija.js";
 
-const CSP = `default-src 'self'; img-src 'self' data: https:; media-src 'self' https:; frame-src 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`;
+const CSP = `default-src 'self'; script-src 'self'; img-src 'self' data: https:; media-src 'self' https:; frame-src 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`;
 const PAGE = /^\/(?:$|(?:search|new|trending|most-clicked|saved|categories|tags|performers|studios|stores|terms|privacy|removal|advertise|impressum)$|(?:category|tag|performer|studio)\/[a-z0-9-]+|video\/\d{1,12}-[a-z0-9-]+)$/;
 const ADMIN_COOKIE = "__Host-pornigo-admin";
 const ADMIN_TTL_SECONDS = 8 * 60 * 60;
@@ -18,8 +18,43 @@ function jsonResponse(body, status = 200, extra = {}) {
 function proxyResponse(result) {
   return jsonResponse(result.body, result.status, result.retry ? { "retry-after": result.retry } : {});
 }
-function htmlHeaders() {
-  return { "content-type": "text/html; charset=utf-8", "content-security-policy": CSP,
+function emptyContentBlocklist(installed = false) {
+  return { videos: new Set(), performers: new Set(), studios: new Set(), installed };
+}
+
+async function loadContentBlocklist(db) {
+  if (!db) return emptyContentBlocklist(false);
+  try {
+    const result = await db.prepare('SELECT entity_type,entity_id FROM content_blocklist').all();
+    const blocked = emptyContentBlocklist(true);
+    for (const row of result.results || []) {
+      const id = String(row.entity_id || '').toLowerCase();
+      if (!id) continue;
+      if (row.entity_type === 'video') blocked.videos.add(id);
+      else if (row.entity_type === 'performer') blocked.performers.add(id);
+      else if (row.entity_type === 'studio') blocked.studios.add(id);
+    }
+    return blocked;
+  } catch (error) {
+    if (/no such table/i.test(error?.message || '')) return emptyContentBlocklist(false);
+    throw error;
+  }
+}
+
+function filterBlockedSceneResult(result, blocked) {
+  if (!result || result.status !== 200 || !result.body) return result;
+  const body = result.body;
+  if (Array.isArray(body.results)) {
+    const results = body.results.filter(item => !sceneIsBlocked(item, blocked));
+    const removed = body.results.length - results.length;
+    return { ...result, body: { ...body, results, total: Math.max(0, Number(body.total ?? results.length) - removed) } };
+  }
+  if (body.id && sceneIsBlocked(body, blocked)) return { status: 404, body: { error: 'Video is unavailable.' } };
+  return result;
+}
+function htmlHeaders(nonce = "") {
+  const policy = nonce ? CSP.replace("script-src 'self'", `script-src 'self' 'nonce-${nonce}'`) : CSP;
+  return { "content-type": "text/html; charset=utf-8", "content-security-policy": policy,
     "x-content-type-options": "nosniff", "referrer-policy": "strict-origin-when-cross-origin",
     "permissions-policy": "camera=(), microphone=(), geolocation=()" };
 }
@@ -76,6 +111,96 @@ async function requestJson(request, maxBytes = 2048) {
 }
 async function hashIp(value, secret) {
   return base64Url(await hmac(secret, value || "unknown"));
+}
+
+const PUBLIC_API_WINDOW_MS = 60 * 1000;
+const PUBLIC_API_FALLBACK_LIMITS = new Map();
+const publicApiLimit = env => {
+  const value = Number.parseInt(String(env.PUBLIC_API_RATE_LIMIT_PER_MINUTE || "240"), 10);
+  return Number.isFinite(value) ? Math.min(1000, Math.max(1, value)) : 240;
+};
+
+async function checkPublicApiRateLimit(request, env) {
+  const nowMs = Date.now();
+  const windowStartedAt = Math.floor(nowMs / PUBLIC_API_WINDOW_MS) * PUBLIC_API_WINDOW_MS;
+  const ip = request.headers.get("cf-connecting-ip") || "unknown";
+  const secret = env.FEEDBACK_RATE_SECRET || env.ADMIN_SESSION_SECRET;
+  const persistentKey = secret && secret.length >= 32 ? await hashIp("public-api:" + ip, secret) : null;
+
+  if (env.DB && persistentKey) {
+    try {
+      await env.DB.prepare(`INSERT INTO public_api_rate_limits (ip_hash,requests,window_started_at)
+        VALUES (?,1,?)
+        ON CONFLICT(ip_hash) DO UPDATE SET
+          requests=CASE WHEN public_api_rate_limits.window_started_at<>excluded.window_started_at THEN 1 ELSE public_api_rate_limits.requests+1 END,
+          window_started_at=excluded.window_started_at`).bind(persistentKey, windowStartedAt).run();
+      const row = await env.DB.prepare("SELECT requests FROM public_api_rate_limits WHERE ip_hash=?").bind(persistentKey).first();
+      return { allowed: Number(row?.requests || 0) <= publicApiLimit(env), retry: 60, persistent: true };
+    } catch (error) {
+      if (!/no such table/i.test(error?.message || "")) return { allowed: false, unavailable: true };
+      // Keep public routes usable until migration 0008 is installed.
+    }
+  }
+
+  const key = persistentKey || ip;
+  const previous = PUBLIC_API_FALLBACK_LIMITS.get(key);
+  const count = previous?.windowStartedAt === windowStartedAt ? previous.count + 1 : 1;
+  PUBLIC_API_FALLBACK_LIMITS.set(key, { windowStartedAt, count });
+  if (PUBLIC_API_FALLBACK_LIMITS.size > 10000) {
+    for (const [storedKey, stored] of PUBLIC_API_FALLBACK_LIMITS) {
+      if (nowMs - stored.windowStartedAt >= PUBLIC_API_WINDOW_MS) PUBLIC_API_FALLBACK_LIMITS.delete(storedKey);
+    }
+  }
+  return { allowed: count <= publicApiLimit(env), retry: 60, persistent: false };
+}
+
+const perverzijaRequestOptions = env => ({
+  db: env.DB,
+  maxRequestsPerMinute: env.PERVERZIJA_MAX_REQUESTS_PER_MINUTE,
+  maxRequestsPerHour: env.PERVERZIJA_MAX_REQUESTS_PER_HOUR
+});
+
+const OUTBOUND_CLICK_WINDOW_MS = 15 * 60 * 1000;
+const OUTBOUND_CLICK_MAX_PER_WINDOW = 30;
+const outboundClickFallbackLimits = new Map();
+
+async function checkOutboundClickRateLimit(request, env) {
+  const secret = env.FEEDBACK_RATE_SECRET || env.ADMIN_SESSION_SECRET;
+  if (!secret || secret.length < 32) return { allowed: false, configured: false };
+  const ip = request.headers.get('cf-connecting-ip') || 'unknown';
+  const key = await hashIp('outbound-click:' + ip, secret);
+  const nowMs = Date.now();
+  const now = new Date(nowMs).toISOString();
+  const windowStart = new Date(nowMs - OUTBOUND_CLICK_WINDOW_MS).toISOString();
+  if (env.DB) {
+    try {
+      const retentionCutoff = new Date(nowMs - 24 * 60 * 60 * 1000).toISOString();
+      await env.DB.prepare('DELETE FROM outbound_click_rate_limits WHERE window_started_at < ?').bind(retentionCutoff).run();
+      await env.DB.prepare(`INSERT INTO outbound_click_rate_limits (ip_hash, clicks, window_started_at) VALUES (?,1,?)
+        ON CONFLICT(ip_hash) DO UPDATE SET
+          clicks=CASE WHEN outbound_click_rate_limits.window_started_at < ? THEN 1 ELSE outbound_click_rate_limits.clicks+1 END,
+          window_started_at=CASE WHEN outbound_click_rate_limits.window_started_at < ? THEN excluded.window_started_at ELSE outbound_click_rate_limits.window_started_at END`)
+        .bind(key, now, windowStart, windowStart).run();
+      const row = await env.DB.prepare('SELECT clicks FROM outbound_click_rate_limits WHERE ip_hash=?').bind(key).first();
+      return { allowed: Number(row?.clicks || 0) <= OUTBOUND_CLICK_MAX_PER_WINDOW, persistent: true, configured: true };
+    } catch (error) {
+      if (!/no such table/i.test(error?.message || '')) throw error;
+      // Use a bounded isolate-local fallback until migration 0006 is installed.
+    }
+  }
+  let bucket = outboundClickFallbackLimits.get(key);
+  if (!bucket || nowMs - bucket.startedAt >= OUTBOUND_CLICK_WINDOW_MS) {
+    bucket = { startedAt: nowMs, count: 0 };
+    outboundClickFallbackLimits.set(key, bucket);
+  }
+  if (bucket.count >= OUTBOUND_CLICK_MAX_PER_WINDOW) return { allowed: false, persistent: false, configured: true };
+  bucket.count++;
+  if (outboundClickFallbackLimits.size > 5000) {
+    for (const [storedKey, stored] of outboundClickFallbackLimits) {
+      if (nowMs - stored.startedAt >= OUTBOUND_CLICK_WINDOW_MS) outboundClickFallbackLimits.delete(storedKey);
+    }
+  }
+  return { allowed: true, persistent: false, configured: true };
 }
 async function checkLoginRateLimit(db, ip, secret) {
   if (!db) return true;
@@ -193,7 +318,7 @@ async function submitListingFeedback(request, env, url) {
   }
 
   const ip = request.headers.get("cf-connecting-ip") || "unknown";
-  const ipHash = await hashIp(ip, rateSecret);
+  const ipHash = await hashIp(`feedback:${feedbackType}:${ip}`, rateSecret);
   const now = new Date().toISOString();
   const windowStart = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   try {
@@ -236,15 +361,73 @@ async function adminApi(request, env, url, ctx) {
     try { return jsonResponse({ saved: await saveAdCreative(env.DB, body) }); }
     catch (error) { return jsonResponse({ error: error.message || "Campaign could not be saved." }, 400); }
   }
+
+  if (request.method === "GET" && path === "/api/admin/content-blocklist") {
+    try {
+      const result = await env.DB.prepare("SELECT entity_type,entity_id,reason,source_feedback_id,created_at FROM content_blocklist ORDER BY created_at DESC LIMIT 500").all();
+      return jsonResponse({ entries: result.results || [] });
+    } catch { return jsonResponse({ error: "Content blocklist is not installed yet. Apply migration 0007_content_blocklist.sql to this D1 database." }, 503); }
+  }
+  if (request.method === "POST" && path === "/api/admin/content-blocklist/block") {
+    if (!sameOrigin(request, url)) return jsonResponse({ error: "Invalid origin" }, 403);
+    let body;
+    try { body = await requestJson(request, 2048); }
+    catch { return jsonResponse({ error: "Invalid block request." }, 400); }
+    const entityType = String(body.entity_type || "");
+    const rawId = String(body.entity_id || body.video_id || "").trim().toLowerCase();
+    const entityId = entityType === "video" ? sceneNumericId(rawId) : /^[a-z0-9-]{1,100}$/.test(rawId) ? rawId : null;
+    if (!["video","performer","studio"].includes(entityType) || !entityId) return jsonResponse({ error: "Choose a valid video, performer or studio identifier." }, 400);
+    const feedbackId = cleanText(body.feedback_id, 64);
+    let reason = cleanText(body.reason, 500);
+    if (feedbackId) {
+      try {
+        const report = await env.DB.prepare("SELECT id,video_id,feedback_type,reason FROM listing_feedback WHERE id=? LIMIT 1").bind(feedbackId).first();
+        if (!report || report.feedback_type !== "safety" || entityType !== "video" || String(report.video_id || "") !== entityId) {
+          return jsonResponse({ error: "A video can only be blocked from its matching safety report." }, 403);
+        }
+        reason = "Safety report: " + String(report.reason || reason || "review required");
+      } catch { return jsonResponse({ error: "The linked safety report could not be verified." }, 503); }
+    }
+    const now = new Date().toISOString();
+    try {
+      await env.DB.prepare("INSERT INTO content_blocklist (entity_type,entity_id,reason,source_feedback_id,created_at) VALUES (?,?,?,?,?) ON CONFLICT(entity_type,entity_id) DO UPDATE SET reason=excluded.reason,source_feedback_id=excluded.source_feedback_id,created_at=excluded.created_at")
+        .bind(entityType,entityId,reason,feedbackId || null,now).run();
+      return jsonResponse({ blocked: true, entity_type: entityType, entity_id: entityId });
+    } catch { return jsonResponse({ error: "Content blocklist is not installed yet. Apply migration 0007_content_blocklist.sql to this D1 database." }, 503); }
+  }
+  if (request.method === "POST" && path === "/api/admin/content-blocklist/unblock") {
+    if (!sameOrigin(request, url)) return jsonResponse({ error: "Invalid origin" }, 403);
+    let body;
+    try { body = await requestJson(request, 1024); }
+    catch { return jsonResponse({ error: "Invalid unblock request." }, 400); }
+    const entityType = String(body.entity_type || "");
+    const rawId = String(body.entity_id || "").trim().toLowerCase();
+    const entityId = entityType === "video" ? sceneNumericId(rawId) : /^[a-z0-9-]{1,100}$/.test(rawId) ? rawId : null;
+    if (!["video","performer","studio"].includes(entityType) || !entityId) return jsonResponse({ error: "Choose a valid blocklist entry." }, 400);
+    try {
+      await env.DB.prepare("DELETE FROM content_blocklist WHERE entity_type=? AND entity_id=?").bind(entityType,entityId).run();
+      return jsonResponse({ unblocked: true, entity_type: entityType, entity_id: entityId });
+    } catch { return jsonResponse({ error: "Content blocklist is not installed yet. Apply migration 0007_content_blocklist.sql to this D1 database." }, 503); }
+  }
   if (request.method === "GET" && path === "/api/admin/feedback") {
     const status = url.searchParams.get("status") || "all";
+    const type = url.searchParams.get("type") || "all";
     if (status !== "all" && !FEEDBACK_STATUSES.includes(status)) return jsonResponse({ error: "Invalid feedback status" }, 400);
+    if (!["all","safety","vote","correction","privacy","advertiser"].includes(type)) return jsonResponse({ error: "Invalid feedback type" }, 400);
     const limit = Math.min(100, Math.max(1, Number(url.searchParams.get("limit") || 50)));
+    const page = Math.min(10000, Math.max(1, Number(url.searchParams.get("page") || 1)));
+    const conditions = [], values = [];
+    if (status !== "all") { conditions.push("status=?"); values.push(status); }
+    if (type !== "all") { conditions.push("feedback_type=?"); values.push(type); }
+    const where = conditions.length ? " WHERE " + conditions.join(" AND ") : "";
     try {
-      const result = status === "all"
-        ? await env.DB.prepare("SELECT * FROM listing_feedback ORDER BY created_at DESC LIMIT ?").bind(limit).all()
-        : await env.DB.prepare("SELECT * FROM listing_feedback WHERE status=? ORDER BY created_at DESC LIMIT ?").bind(status, limit).all();
-      return jsonResponse({ feedback: result.results || [] });
+      const result = await env.DB.prepare("SELECT * FROM listing_feedback" + where + " ORDER BY CASE WHEN feedback_type='safety' THEN 0 ELSE 1 END, created_at DESC, id DESC LIMIT ? OFFSET ?")
+        .bind(...values, limit, (page - 1) * limit).all();
+      const totalRow = await env.DB.prepare("SELECT COUNT(*) AS total FROM listing_feedback" + where).bind(...values).first();
+      const countRows = await env.DB.prepare("SELECT status,COUNT(*) AS total FROM listing_feedback GROUP BY status").all();
+      const counts = Object.fromEntries((countRows.results || []).map(row => [row.status, Number(row.total || 0)]));
+      const total = Number(totalRow?.total || 0);
+      return jsonResponse({ feedback: result.results || [], counts, pagination: { page, limit, total, pages: Math.max(1, Math.ceil(total / limit)) } });
     } catch { return jsonResponse({ error: "Feedback tables are not installed yet. Apply migration 0003_feedback.sql to this D1 database." }, 503); }
   }
   if (request.method === "POST" && path === "/api/admin/feedback/update") {
@@ -314,7 +497,7 @@ async function page(url, env, origin) {
   const html = await htmlResponse.text();
   const publicEmail = value => typeof value === "string" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim()) ? value.trim() : "";
   const configuredEmail = publicEmail(env.CONTACT_EMAIL);
-  const publicText = value => typeof value === "string" ? value.trim().replace(/[\\r\\n\\t]/g, " ").slice(0, 300) : "";
+  const publicText = value => typeof value === "string" ? value.trim().replace(/[\r\n\t]/g, " ").slice(0, 300) : "";
   const contactConfig = {
     contactEmail: configuredEmail,
     privacyEmail: publicEmail(env.PRIVACY_EMAIL) || configuredEmail,
@@ -325,11 +508,12 @@ async function page(url, env, origin) {
     operatorEmail: publicEmail(env.LEGAL_CONTACT_EMAIL) || configuredEmail,
     operatorPhone: publicText(env.LEGAL_OPERATOR_PHONE)
   };
-  const bootScript = `<script>window.__PORNIGO_BOOTSTRAP__=${safeJson(bootstrap)};window.__PORNIGO_CONFIG__=${safeJson(contactConfig)};</script>`;
+  const nonce = base64Url(crypto.getRandomValues(new Uint8Array(16)));
+  const bootScript = `<script nonce="${nonce}">window.__PORNIGO_BOOTSTRAP__=${safeJson(bootstrap)};window.__PORNIGO_CONFIG__=${safeJson(contactConfig)};</script>`;
   const robotsMeta = noIndex ? '<meta name="robots" content="noindex,nofollow">' : '<meta name="robots" content="index,follow">';
   const output = html.replace('<meta name="robots" content="index,follow">', robotsMeta)
     .replace("<!--head-->", head).replace("<!--boot-->", bootScript);
-  return new Response(output, { status, headers: htmlHeaders() });
+  return new Response(output, { status, headers: htmlHeaders(nonce) });
 }
 
 function xmlResponse(xml) {
@@ -374,114 +558,97 @@ function sceneNumericId(value) {
   const id = String(value || "").replace(/^pvdb-/, "");
   return /^\d{1,12}$/.test(id) ? id : null;
 }
-function simulatedViews(item) {
-  // Conservative, stable per-scene estimate for a new catalogue.
-  // It does not change on refresh or by visitor; real source counts take precedence.
-  const key = String(item?.id || item?.title || "scene");
-  let hash = 2166136261;
-  for (let i = 0; i < key.length; i++) {
-    hash ^= key.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  const score = (hash >>> 0) / 4294967295;
-  const dateValue = item?.release_date || item?.published_at || item?.added_date || item?.created_at;
-  const timestamp = dateValue ? Date.parse(dateValue) : NaN;
-  const ageDays = Number.isFinite(timestamp) ? Math.max(0, Math.min(3650, Math.floor((Date.now() - timestamp) / 86400000))) : 180;
-  const base = 250 + Math.pow(score, 2.2) * 30000;
-  const dailyGrowth = 0.5 + score * 3;
-  return Math.min(50000, Math.round(base + ageDays * dailyGrowth));
+function outboundSceneMetadata(scene) {
+  const videoId = sceneNumericId(scene?.external_id || scene?.id);
+  const source = safeOutboundSource(scene?.source_url);
+  const thumbnail = safeOutboundThumbnail(scene?.thumbnail);
+  if (!videoId || !source || !thumbnail) return null;
+  return {
+    videoId,
+    title: cleanOutboundText(scene.title, 500),
+    thumbnail,
+    duration: cleanOutboundText(scene.duration, 20),
+    sourceSite: cleanOutboundText(scene.source_site, 100),
+    source,
+    sourceViews: cleanSourceViews(scene.views)
+  };
 }
-async function recordOutboundClick(db, body, countryCode = "XX") {
-  if (!db) throw new Error("D1 database binding DB is not configured");
-  const videoId = sceneNumericId(body.video_id);
-  const source = safeOutboundSource(body.source_url);
-  if (!videoId || !source) throw new Error("Invalid video or source link.");
-  const title = cleanOutboundText(body.title, 500);
-  const thumbnail = safeOutboundThumbnail(body.thumbnail_url);
-  const duration = cleanOutboundText(body.duration, 20);
-  const sourceSite = cleanOutboundText(body.source_site, 100);
-  const sourceViews = cleanSourceViews(body.source_views);
-  const country = /^[A-Z]{2}$/.test(String(countryCode || "").toUpperCase())
-    ? String(countryCode).toUpperCase() : "XX";
+
+async function resolveCanonicalOutboundVideo(value, options = {}) {
+  const id = sceneNumericId(value);
+  if (!id) return null;
+  const response = await getPerverzijaScene(id, options);
+  if (response.status !== 200 || !response.body) return null;
+  const metadata = outboundSceneMetadata(response.body);
+  if (!metadata || metadata.videoId !== id) return null;
+  const sourceViews = metadata.sourceViews;
+  return { ...response.body, source_views: sourceViews, views: sourceViews, views_estimated: false, source_link_type: 'watch' };
+}
+
+async function resolveCanonicalOutboundVideos(ids, concurrency = 4, options = {}) {
+  const results = [];
+  for (let index = 0; index < ids.length; index += concurrency) {
+    const batch = await Promise.all(ids.slice(index, index + concurrency).map(id => resolveCanonicalOutboundVideo(id, options)));
+    results.push(...batch.filter(Boolean));
+  }
+  return results;
+}
+
+async function recordOutboundClick(db, scene, countryCode = 'XX') {
+  if (!db) throw new Error('D1 database binding DB is not configured');
+  const metadata = outboundSceneMetadata(scene);
+  if (!metadata) throw new Error('The source video could not be verified.');
+  const { videoId, title, thumbnail, duration, sourceSite, source, sourceViews } = metadata;
+  const country = /^[A-Z]{2}$/.test(String(countryCode || '').toUpperCase())
+    ? String(countryCode).toUpperCase() : 'XX';
   const now = new Date().toISOString();
   await db.batch([
     db.prepare(`INSERT INTO video_outbound_stats
       (video_id,title,thumbnail_url,duration,source_site,source_host,source_views,clicks_total,created_at,updated_at,last_clicked_at)
       VALUES (?,?,?,?,?,?,?,1,?,?,?)
       ON CONFLICT(video_id) DO UPDATE SET
-        title=CASE WHEN excluded.title<>'' THEN excluded.title ELSE video_outbound_stats.title END,
-        thumbnail_url=COALESCE(excluded.thumbnail_url,video_outbound_stats.thumbnail_url),
-        duration=CASE WHEN excluded.duration<>'' THEN excluded.duration ELSE video_outbound_stats.duration END,
-        source_site=CASE WHEN excluded.source_site<>'' THEN excluded.source_site ELSE video_outbound_stats.source_site END,
-        source_host=excluded.source_host,
-        source_views=COALESCE(excluded.source_views,video_outbound_stats.source_views),
-        clicks_total=video_outbound_stats.clicks_total+1,
-        updated_at=excluded.updated_at,last_clicked_at=excluded.last_clicked_at`)
+        title=excluded.title, thumbnail_url=excluded.thumbnail_url, duration=excluded.duration,
+        source_site=excluded.source_site, source_host=excluded.source_host, source_views=excluded.source_views,
+        clicks_total=video_outbound_stats.clicks_total+1, updated_at=excluded.updated_at,last_clicked_at=excluded.last_clicked_at`)
       .bind(videoId,title,thumbnail,duration,sourceSite,source.host,sourceViews,now,now,now),
     db.prepare(`INSERT INTO video_outbound_click_events (video_id,source_host,country_code,created_at)
       VALUES (?,?,?,?)`).bind(videoId,source.host,country,now)
   ]);
   return { recorded: true };
 }
-async function keepSourceMetadataOnly(result, db) {
-  // Perverzija does not publish provider view counts. Use a stable,
-  // deterministic estimated baseline until a real source count is available.
-  // Keep the estimate marked internally; real outbound clicks remain separate.
+
+async function keepSourceMetadataOnly(result) {
+  // Public view counts come only from the source record. Unknown counts stay hidden;
+  // referral clicks are analytics and never become provider view counts.
   if (!result || result.status !== 200 || !result.body) return result;
   const body = result.body;
-  const items = Array.isArray(body.results) ? body.results : body.id ? [body] : [];
-  if (!items.length) return result;
-  const applyCounts = stats => {
-    const merge = item => {
-      const id = sceneNumericId(item?.id);
-      const statsRow = id ? stats.get(id) : null;
-      const realSourceViews = cleanSourceViews(item?.views) ?? cleanSourceViews(statsRow?.source_views);
-      const estimate = realSourceViews === null ? simulatedViews(item) : realSourceViews;
-      const clicks = Number(statsRow?.clicks_total || 0);
-      return { ...item, source_views: realSourceViews, simulated_views: realSourceViews === null ? estimate : null,
-        views_estimated: realSourceViews === null, views: estimate + clicks };
-    };
-    return { ...result, body: Array.isArray(body.results) ? { ...body, results: body.results.map(merge) } : merge(body) };
+  const merge = item => {
+    const sourceViews = cleanSourceViews(item?.views);
+    return { ...item, source_views: sourceViews, views: sourceViews, views_estimated: false };
   };
-  if (!db) return applyCounts(new Map());
-  const ids = [...new Set(items.map(item => sceneNumericId(item?.id)).filter(Boolean))];
-  if (!ids.length) return applyCounts(new Map());
-  try {
-    const placeholders = ids.map(() => "?").join(",");
-    const rows = await db.prepare(`SELECT video_id,source_views,clicks_total FROM video_outbound_stats WHERE video_id IN (${placeholders})`).bind(...ids).all();
-    return applyCounts(new Map((rows.results || []).map(row => [String(row.video_id), row])));
-  } catch (error) {
-    // Keep the catalogue usable and still show a numeric baseline if analytics is unavailable.
-    if (!/no such table/i.test(error?.message || "")) console.warn("Could not combine public video views:", error);
-    return applyCounts(new Map());
-  }
+  return { ...result, body: Array.isArray(body.results) ? { ...body, results: body.results.map(merge) } : merge(body) };
 }
-async function getMostClickedVideos(db, limit = 24) {
+
+async function getMostClickedVideos(db, limit = 24, options = {}) {
   const size = Math.min(100, Math.max(1, Number(limit) || 24));
-  const result = await db.prepare(`SELECT video_id,title,thumbnail_url AS thumbnail,duration,source_site,source_views,clicks_total
+  const result = await db.prepare(`SELECT video_id,clicks_total
     FROM video_outbound_stats WHERE clicks_total>0
     ORDER BY clicks_total DESC,last_clicked_at DESC LIMIT ?`).bind(size).all();
-  return (result.results || []).map(item => {
-    const id = "pvdb-" + item.video_id;
-    const realSourceViews = cleanSourceViews(item.source_views);
-    const estimate = realSourceViews === null ? simulatedViews({ ...item, id }) : realSourceViews;
-    return { ...item, id, source_views: realSourceViews, simulated_views: realSourceViews === null ? estimate : null,
-      views_estimated: realSourceViews === null, views: estimate + Number(item.clicks_total || 0), source_link_type: "watch" };
-  });
+  return resolveCanonicalOutboundVideos((result.results || []).map(item => item.video_id), 4, { ...options, db });
 }
-async function getTrendingVideos(db, limit = 24) {
+async function getTrendingVideos(db, limit = 24, options = {}) {
   const size = Math.min(100, Math.max(1, Number(limit) || 24));
   const cutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
   let popular = [];
   if (db) {
-    const rows = await db.prepare(`SELECT s.video_id,s.title,s.thumbnail_url AS thumbnail,s.duration,s.source_site
+    const rows = await db.prepare(`SELECT s.video_id,COUNT(e.id) AS clicks_period,MAX(e.created_at) AS last_clicked_at
       FROM video_outbound_click_events e JOIN video_outbound_stats s ON s.video_id=e.video_id
       WHERE e.created_at>=? GROUP BY s.video_id
       ORDER BY COUNT(e.id) DESC,MAX(e.created_at) DESC LIMIT ?`).bind(cutoff,size).all();
-    popular = (rows.results || []).map(item => ({ ...item, id: "pvdb-" + item.video_id, source_link_type: "watch" }));
+    popular = await resolveCanonicalOutboundVideos((rows.results || []).map(item => item.video_id), 4, { ...options, db });
   }
   if (popular.length >= size) return { status: 200, body: { page: 1, per_page: size, total: popular.length, pages: 1, next_page: null, results: popular, ranking_basis: "Pornigo referrals in the last 7 days" } };
-  const freshResponse = await listPerverzijaScenes(new URLSearchParams({ sort: "newest", per_page: String(Math.min(100, size * 3)) }));
+  const freshResponse = await listPerverzijaScenes(new URLSearchParams({ sort: "newest", per_page: String(Math.min(100, size * 3)) }), { ...options, db });
   if (freshResponse.status !== 200) return freshResponse;
   const seen = new Set(popular.map(item => sceneNumericId(item.id)));
   for (const item of freshResponse.body.results || []) {
@@ -523,251 +690,45 @@ async function videoOutboundAnalytics(db, days = 30) {
 }
 
 
-const TITLE_TRANSLATION_LANGUAGES = new Set(["en","de","es","fr","pt","it","ru","nl","pl","tr","ja","zh","ar","hi","ko"]);
-const TITLE_TRANSLATION_MODEL = "@cf/meta/m2m100-1.2b";
-const TITLE_TRANSLATION_LANGUAGE_NAMES = {
-  en:"English",de:"German",es:"Spanish",fr:"French",pt:"Portuguese",it:"Italian",
-  ru:"Russian",nl:"Dutch",pl:"Polish",tr:"Turkish",ja:"Japanese",zh:"Chinese",
-  ar:"Arabic",hi:"Hindi",ko:"Korean"
-};
-function translationFailure(code, diagnostic = "") {
-  const error = new Error(code);
-  error.code = code;
-  error.diagnostic = String(diagnostic || "").replace(/[\\r\\n\\t]+/g, " ").slice(0, 240);
-  return error;
-}
-async function hashTitle(text) {
-  // Version the cache namespace so legacy rows that stored untranslated source
-  // titles as successful translations are never returned as valid translations.
-  const cacheInput = `pornigo-title-translation-v2\\0${TITLE_TRANSLATION_MODEL}\\0${text}`;
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(cacheInput)));
-  return [...digest].map(byte => byte.toString(16).padStart(2,"0")).join("");
-}
-function detectTitleSourceLanguage(title, hint, targetLanguage) {
-  const cleanHint = String(hint || "").toLowerCase().split("-")[0];
-  const text = String(title || "");
-  // Non-Latin scripts are strong evidence and take precedence over metadata hints.
-  if (/[ぁ-ゟ゠-ヿ]/u.test(text)) return "ja";
-  if (/[\u4e00-\u9fff]/u.test(text)) return "zh";
-  if (/[\u0600-\u06ff]/u.test(text)) return "ar";
-  if (/[\u0900-\u097f]/u.test(text)) return "hi";
-  if (/[\uac00-\ud7af]/u.test(text)) return "ko";
-  if (/[\u0400-\u04ff]/u.test(text)) return "ru";
-  // For Latin-script titles, trust a supported source-language hint before
-  // guessing from isolated words. Provider hints prevent names/adjectives such
-  // as "petite" or "grande" in English titles from being mistaken for French.
-  if (TITLE_TRANSLATION_LANGUAGES.has(cleanHint)) return cleanHint;
-  const lower = " " + text.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ") + " ";
-  const includesAny = words => words.some(word => lower.includes(word));
-  if (/[ğışİı]/u.test(text) || includesAny([" ve "," için "," değil "," çok "])) return "tr";
-  if (/[äöüß]/u.test(text) || includesAny([" der "," die "," das "," und "," mit "," für "," nicht "," ein "," eine "," ist "])) return "de";
-  if (/[ãõ]/u.test(text) || includesAny([" não "," você "," muito "," dos "," das "," está "," noite "," mulher "," homem "])) return "pt";
-  if (/[ñ¿¡]/u.test(text) || includesAny([" los "," las "," que "," para "," con "," del "," por "," está "," muy "," noche "," mujer "," chica "," hombre "])) return "es";
-  if (/[àâçéèêëîïôùûüÿœ]/iu.test(text) || includesAny([" le "," les "," des "," une "," avec "," pour "," pas "," dans "," belle "," femme "," journée "," chez "])) return "fr";
-  if (/[àèìòù]/iu.test(text) || includesAny([" il "," lo "," gli "," che "," per "," notte "," speciale "," della "," nel "," sono "," donna "," uomo "," ragazza "])) return "it";
-  if (includesAny([" het "," een "," van "," voor "," met "," niet "," zijn "," mooie "])) return "nl";
-  if (/[ąćęłńóśźż]/iu.test(text) || includesAny([" oraz "," jest "," nie "," dla "," się "," kobieta "," dziewczyna "])) return "pl";
-  if (includesAny([" the "," and "," with "," for "," from "," about "," she "," he "," her "," his "," my "," your "," me "," is "," are "," was "," were "," in "," on "," to "," of "," a "," an "])) return "en";
-  return "en";
-}
-function protectTitleNames(title, names) {
-  let text = title;
-  const protectedNames = [];
-  const unique = [...new Set((Array.isArray(names) ? names : [])
-    .map(value => cleanOutboundText(value, 120)).filter(value => value.length >= 2))]
-    .sort((a,b) => b.length-a.length).slice(0,12);
-  for (const name of unique) {
-    const lowerName = name.toLocaleLowerCase();
-    let lowerText = text.toLocaleLowerCase();
-    let index = lowerText.indexOf(lowerName);
-    if (index < 0) continue;
-    const token = "ZXQPN" + protectedNames.length + "TOKEN";
-    while (index >= 0) {
-      text = text.slice(0,index) + token + text.slice(index + name.length);
-      lowerText = text.toLocaleLowerCase();
-      index = lowerText.indexOf(lowerName, index + token.length);
-    }
-    protectedNames.push({ token, name });
-  }
-  return { text, protectedNames };
-}
-function extractGeneratedText(result) {
-  const content = result?.translated_text ?? result?.choices?.[0]?.message?.content
-    ?? result?.response ?? result?.output_text ?? result?.translation ?? "";
-  if (typeof content === "string") return content;
-  if (Array.isArray(content)) return content.map(part => typeof part === "string" ? part : part?.text || "").join("");
-  return "";
-}
-async function translateOneSceneTitle(env, item, language) {
-  const id = String(item.id || "").replace(/^pvdb-/, "");
-  if (!/^\d{1,12}$/.test(id)) throw translationFailure("INVALID_SCENE_ID");
-  const title = cleanOutboundText(item.title, 1200);
-  if (!title) throw translationFailure("EMPTY_SOURCE_TEXT");
-  const sourceLanguage = detectTitleSourceLanguage(title, item.source_language, language);
-  if (sourceLanguage === language) return title;
-  // Use the versioned cache namespace: legacy rows may contain untranslated source text.
-  const sourceHash = await hashTitle(title);
-  try {
-    const cached = await env.DB?.prepare("SELECT translated_title FROM scene_title_translations WHERE scene_id=? AND language_code=? AND source_hash=?").bind(id,language,sourceHash).first();
-    if (cached?.translated_title) return cached.translated_title;
-  } catch {}
-  if (!env.AI || typeof env.AI.run !== "function") throw translationFailure("AI_BINDING_MISSING");
-
-  const protectedTitle = protectTitleNames(title, item.preserve);
-  const comparable = value => cleanOutboundText(value, 1600)
-    .normalize("NFKC").toLocaleLowerCase()
-    .replace(/[\p{P}\p{S}\s]/gu, "");
-  let translated = "";
-  let lastFailure = null;
-  // Retry one model/format failure. Failed results are never written to D1.
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      let result;
-      try {
-        result = await env.AI.run(TITLE_TRANSLATION_MODEL, {
-          text: protectedTitle.text,
-          source_lang: sourceLanguage,
-          target_lang: language
-        });
-      } catch (error) {
-        throw translationFailure("AI_MODEL_ERROR", error?.message || error);
-      }
-      translated = cleanOutboundText(extractGeneratedText(result), 1600);
-      if (!translated) throw translationFailure("AI_EMPTY_RESPONSE");
-      for (const protectedName of protectedTitle.protectedNames) {
-        const tokenPattern = new RegExp(protectedName.token, "i");
-        if (!tokenPattern.test(translated)) throw translationFailure("AI_PROTECTED_NAME_MISSING");
-        translated = translated.replace(tokenPattern, protectedName.name);
-      }
-      if (!translated || translated.length < 2 || /ZXQPN/i.test(translated)) {
-        throw translationFailure("AI_INVALID_RESPONSE");
-      }
-      if (comparable(translated) === comparable(title)) {
-        throw translationFailure("AI_UNTRANSLATED_RESPONSE");
-      }
-      lastFailure = null;
-      break;
-    } catch (error) {
-      lastFailure = error?.code ? error : translationFailure("AI_MODEL_ERROR", error?.message || error);
-      if (attempt === 0) {
-        await new Promise(resolve => setTimeout(resolve, 120));
-        continue;
-      }
-    }
-  }
-  if (lastFailure) {
-    if (lastFailure.code === "AI_MODEL_ERROR") {
-      console.error("Pornigo Workers AI M2M100 title translation failed after retry:", lastFailure.diagnostic || lastFailure.message);
-    }
-    throw lastFailure;
-  }
-  try {
-    await env.DB?.prepare("INSERT OR REPLACE INTO scene_title_translations (scene_id,language_code,source_hash,translated_title,created_at) VALUES (?,?,?,?,?)").bind(id,language,sourceHash,translated,new Date().toISOString()).run();
-  } catch {}
-  return translated;
-}
-
-async function handleTitleTranslations(request, env, url) {
-  if (!sameOrigin(request, url)) return jsonResponse({ error: "Invalid origin", code: "INVALID_ORIGIN" }, 403);
-  let body;
-  try { body = await requestJson(request, 65536); }
-  catch { return jsonResponse({ error: "Invalid title translation request", code: "INVALID_REQUEST" }, 400); }
-  const language = String(body?.language || "").toLowerCase();
-  if (!TITLE_TRANSLATION_LANGUAGES.has(language)) return jsonResponse({ error: "Unsupported language", code: "UNSUPPORTED_LANGUAGE" }, 400);
-  const items = Array.isArray(body?.items) ? body.items.slice(0,12) : [];
-  const translations = {};
-  const descriptions = {};
-  const failedTitles = [];
-  const failedDescriptions = [];
-  const diagnostics = {
-    stage: "worker",
-    items_received: items.length,
-    ai_binding_available: Boolean(env.AI && typeof env.AI.run === "function"),
-    model: TITLE_TRANSLATION_MODEL,
-    processed_titles: 0,
-    already_target_language: 0,
-    source_languages: {},
-    translated_titles: 0,
-    failed_titles: 0,
-    invalid_items: 0
-  };
-  const TITLE_TRANSLATION_ITEM_CONCURRENCY = 4;
-  for (let i=0;i<items.length;i+=TITLE_TRANSLATION_ITEM_CONCURRENCY) {
-    const batch = items.slice(i,i+TITLE_TRANSLATION_ITEM_CONCURRENCY);
-    // Four scenes can run at once (up to eight model calls when descriptions are included).
-    // This removes the old one-scene-at-a-time wait without creating an unbounded AI fan-out.
-    const results = await Promise.all(batch.map(async item => {
-      const id = String(item?.id || "").replace(/^pvdb-/, "");
-      if (!/^\d{1,12}$/.test(id)) { diagnostics.invalid_items += 1; return null; }
-      diagnostics.processed_titles += 1;
-      const detectedSourceLanguage = detectTitleSourceLanguage(cleanOutboundText(item.title, 1200), item.source_language, language);
-      diagnostics.source_languages[detectedSourceLanguage] = (diagnostics.source_languages[detectedSourceLanguage] || 0) + 1;
-      if (detectedSourceLanguage === language) diagnostics.already_target_language += 1;
-      const preserve = Array.isArray(item.preserve) ? item.preserve : [];
-      const [title, description] = await Promise.all([
-        translateOneSceneTitle(env, { id, title: item.title, preserve, source_language: item.source_language }, language)
-          .then(value => ({ value }), error => ({ error: error?.code || "AI_MODEL_ERROR", diagnostic: error?.diagnostic || "" })),
-        item.description
-          ? translateOneSceneTitle(env, { id, title: item.description, preserve, source_language: item.source_language }, language)
-              .then(value => ({ value }), error => ({ error: error?.code || "AI_MODEL_ERROR" }))
-          : Promise.resolve({ value: null })
-      ]);
-      return { id, title, description };
-    }));
-    for (const result of results) {
-      if (!result) continue;
-      if (result.title?.value) translations[result.id] = result.title.value;
-      else failedTitles.push({ id: result.id, code: result.title?.error || "AI_MODEL_ERROR", diagnostic: result.title?.diagnostic || "" });
-      if (result.description?.value) descriptions[result.id] = result.description.value;
-      else if (result.description?.error) failedDescriptions.push({ id: result.id, code: result.description.error });
-    }
-  }
-  diagnostics.translated_titles = Object.keys(translations).length;
-  diagnostics.failed_titles = failedTitles.length;
-  const responseBody = {
-    language, translations, descriptions,
-    failed_titles: failedTitles,
-    failed_descriptions: failedDescriptions,
-    model: TITLE_TRANSLATION_MODEL,
-    diagnostics
-  };
-  console.info("[PORNIGO_TITLE_TRANSLATION]", {
-    ...diagnostics, language, response_status: failedTitles.length === items.length && items.length ? 503 : 200
-  });
-  if (items.length && failedTitles.length === items.length && Object.keys(translations).length === 0) {
-    return jsonResponse({
-      ...responseBody,
-      error: "The translation service could not translate these titles. Check the Workers AI binding and model availability.",
-      code: failedTitles[0]?.code || "AI_MODEL_ERROR"
-    }, 503);
-  }
-  return jsonResponse(responseBody);
-}
-
 async function publicApi(request, env, url) {
+  // Campaign tags and click identifiers are metadata, not catalogue filters.
+  // Strip them before any strict public API query validation or upstream call.
+  const trackingParameter = /^(?:utm_[a-z0-9_]+|fbclid|gclid|dclid|gclsrc|gbraid|wbraid|msclkid|ttclid|twclid|yclid|igshid|mc_cid|mc_eid|vero_id|_ga|_gl)$/i;
+  for (const key of [...url.searchParams.keys()]) {
+    if (trackingParameter.test(key)) url.searchParams.delete(key);
+  }
   const path = url.pathname.slice(4);
-  if (path === "/translate-titles" && request.method === "POST") return handleTitleTranslations(request, env, url);
-  if (path === "/locale" && request.method === "GET") {
-    const country = String(request.cf?.country || request.headers.get("cf-ipcountry") || "XX").toUpperCase();
-    const countryLanguage = {
-      AT:"de",DE:"de",CH:"de",LI:"de",LU:"de",FR:"fr",BE:"fr",MC:"fr",ES:"es",MX:"es",AR:"es",CO:"es",
-      PT:"pt",BR:"pt",IT:"it",RU:"ru",NL:"nl",PL:"pl",TR:"tr",JP:"ja",CN:"zh",TW:"zh",HK:"zh",
-      KR:"ko",IN:"hi",SA:"ar",AE:"ar",EG:"ar",MA:"ar"
-    };
-    return jsonResponse({ country, language: countryLanguage[country] || "en" });
+  const apiRate = await checkPublicApiRateLimit(request, env);
+  if (!apiRate.allowed) {
+    return apiRate.unavailable
+      ? jsonResponse({ error: "Public API protection is temporarily unavailable." }, 503)
+      : jsonResponse({ error: "Too many requests. Please retry in a minute." }, 429, { "retry-after": String(apiRate.retry || 60) });
   }
   if (path === "/feedback" && request.method === "POST") return submitListingFeedback(request, env, url);
   if (path === "/outbound-click" && request.method === "POST") {
     if (!sameOrigin(request, url)) return jsonResponse({ error: "Invalid origin" }, 403);
+    if (!env.DB) return jsonResponse({ error: "Outbound click tracking is not configured." }, 503);
     let body;
-    try { body = await requestJson(request, 4096); }
+    try { body = await requestJson(request, 1024); }
     catch { return jsonResponse({ error: "Invalid outbound click request" }, 400); }
+    const videoId = sceneNumericId(body?.video_id);
+    if (!videoId) return jsonResponse({ error: "Invalid video identifier." }, 400);
+    let rate;
+    try { rate = await checkOutboundClickRateLimit(request, env); }
+    catch { return jsonResponse({ error: "Outbound click tracking is temporarily unavailable." }, 503); }
+    if (!rate.configured) return jsonResponse({ error: "Outbound click protection is not configured." }, 503);
+    if (!rate.allowed) return jsonResponse({ error: "Too many outbound clicks. Please try again later." }, 429);
+    const sourceRecord = await getPerverzijaScene(videoId, perverzijaRequestOptions(env));
+    if (sourceRecord.status !== 200 || !sourceRecord.body || sceneNumericId(sourceRecord.body.id) !== videoId) {
+      const status = sourceRecord.status === 404 ? 404 : sourceRecord.status === 429 ? 429 : 503;
+      return jsonResponse({ error: "The source video could not be verified." }, status,
+        status === 429 ? { "retry-after": String(sourceRecord.retry || 60) } : {});
+    }
     try {
-      await recordOutboundClick(env.DB, body, request.cf?.country || request.headers.get("cf-ipcountry") || "XX");
+      await recordOutboundClick(env.DB, sourceRecord.body, request.cf?.country || request.headers.get("cf-ipcountry") || "XX");
       return jsonResponse({ recorded: true }, 202);
-    } catch (error) {
-      const status = !env.DB ? 503 : /no such table/i.test(error.message || "") ? 503 : 400;
-      return jsonResponse({ error: status === 503 ? "Outbound click tracking is not installed yet. Apply migration 0004_outbound_clicks.sql to this D1 database." : error.message }, status);
+    } catch {
+      return jsonResponse({ error: "Outbound click tracking is temporarily unavailable." }, 503);
     }
   }
   if (path === "/ad-events" && request.method === "POST") {
@@ -787,18 +748,25 @@ async function publicApi(request, env, url) {
     return jsonResponse({ ads });
   }
   if (request.method !== "GET" && request.method !== "HEAD") return jsonResponse({ error: "Method not allowed" }, 405, { allow: "GET, HEAD" });
+  let blocked;
+  try { blocked = await loadContentBlocklist(env.DB); }
+  catch { return jsonResponse({ error: "Content moderation is temporarily unavailable." }, 503); }
   // Public discovery now reads from the global Perverzija DB scene index.
   // Records carry their own watch URL; playback stays on that source instead of
   // embedding an unverified third-party player.
   const sceneMatch = path.match(/^\/scene\/(\d{1,12})$/);
-  if (sceneMatch) return proxyResponse(await keepSourceMetadataOnly(await getPerverzijaScene(sceneMatch[1]), env.DB));
+  if (sceneMatch) {
+    const result = await getPerverzijaScene(sceneMatch[1], perverzijaRequestOptions(env));
+    if (result.status === 200 && sceneIsBlocked(result.body, blocked)) return jsonResponse({ error: "Video is unavailable." }, 404);
+    return proxyResponse(await keepSourceMetadataOnly(result, env.DB));
+  }
   const categoryScenesMatch = path.match(/^\/catalogue\/categories\/([a-z0-9-]{1,100})\/videos$/i);
-  if (categoryScenesMatch) return proxyResponse(await keepSourceMetadataOnly(await listPerverzijaTagScenes(categoryScenesMatch[1], new URLSearchParams(url.searchParams), { category: true }), env.DB));
+  if (categoryScenesMatch) return proxyResponse(await keepSourceMetadataOnly(await listPerverzijaTagScenes(categoryScenesMatch[1], new URLSearchParams(url.searchParams), { ...perverzijaRequestOptions(env), category: true, blocked }), env.DB));
   const tagScenesMatch = path.match(/^\/catalogue\/tags\/([a-z0-9-]{1,100})\/videos$/i);
-  if (tagScenesMatch) return proxyResponse(await keepSourceMetadataOnly(await listPerverzijaTagScenes(tagScenesMatch[1], new URLSearchParams(url.searchParams)), env.DB));
+  if (tagScenesMatch) return proxyResponse(await keepSourceMetadataOnly(await listPerverzijaTagScenes(tagScenesMatch[1], new URLSearchParams(url.searchParams), { ...perverzijaRequestOptions(env), blocked }), env.DB));
   if (path === "/videos/most-clicked") {
     try {
-      const results = await getMostClickedVideos(env.DB, url.searchParams.get("per_page") || 24);
+      const results = (await getMostClickedVideos(env.DB, url.searchParams.get("per_page") || 24, perverzijaRequestOptions(env))).filter(item => !sceneIsBlocked(item, blocked));
       return jsonResponse({ results, total: results.length, source: "Pornigo outbound referrals" });
     } catch {
       // Do not expose database setup details to visitors; the admin migration checklist handles setup.
@@ -807,32 +775,41 @@ async function publicApi(request, env, url) {
   }
   if (path === "/videos/trending") {
     try {
-      const result = await getTrendingVideos(env.DB, url.searchParams.get("per_page") || 24);
-      return proxyResponse(await keepSourceMetadataOnly(result, env.DB));
+      const result = await getTrendingVideos(env.DB, url.searchParams.get("per_page") || 24, perverzijaRequestOptions(env));
+      return proxyResponse(await keepSourceMetadataOnly(filterBlockedSceneResult(result, blocked), env.DB));
     } catch {
       // Graceful fallback while the referral tables are not installed or temporarily unavailable.
-      return proxyResponse(await keepSourceMetadataOnly(await listPerverzijaScenes(new URLSearchParams({ sort: "newest", per_page: url.searchParams.get("per_page") || "24" })), env.DB));
+      return proxyResponse(await keepSourceMetadataOnly(await listPerverzijaScenes(new URLSearchParams({ sort: "newest", per_page: url.searchParams.get("per_page") || "24" }), { ...perverzijaRequestOptions(env), blocked }), env.DB));
     }
   }
   if (path === "/catalogue/videos" || path === "/search") {
     const params = new URLSearchParams(url.searchParams);
     if (!params.has("per_page")) params.set("per_page", "24");
-    return proxyResponse(await keepSourceMetadataOnly(await listPerverzijaScenes(params), env.DB));
+    return proxyResponse(await keepSourceMetadataOnly(await listPerverzijaScenes(params, { ...perverzijaRequestOptions(env), blocked }), env.DB));
   }
   if (path === "/catalogue/taxonomy") {
     const type = url.searchParams.get("type");
     if (!["categories", "tags", "performers", "studios", "platforms"].includes(type)) return jsonResponse({ error: "Invalid taxonomy type" }, 400);
     const params = new URLSearchParams(url.searchParams);
     params.delete("type");
-    return proxyResponse(await listPerverzijaTaxonomy(type, params));
+    const result = await listPerverzijaTaxonomy(type, params, perverzijaRequestOptions(env));
+    if (result.status === 200 && Array.isArray(result.body?.results)) {
+      const entitySet = type === "performers" ? blocked.performers : type === "studios" ? blocked.studios : null;
+      if (entitySet) {
+        const results = result.body.results.filter(item => !entitySet.has(String(item.slug || "").toLowerCase()));
+        const removed = result.body.results.length - results.length;
+        return proxyResponse({ ...result, body: { ...result.body, results, total: Math.max(0, Number(result.body.total ?? results.length) - removed) } });
+      }
+    }
+    return proxyResponse(result);
   }
   if (path === "/suggest") {
     const q = url.searchParams.get("q") || "";
     if (q.length < 2 || q.length > 60) return jsonResponse({ error: "Invalid query" }, 400);
     const params = new URLSearchParams({ q, per_page: "100" });
     const [performers, tags] = await Promise.all([
-      listPerverzijaTaxonomy("performers", params),
-      listPerverzijaTaxonomy("tags", params)
+      listPerverzijaTaxonomy("performers", params, perverzijaRequestOptions(env)),
+      listPerverzijaTaxonomy("tags", params, perverzijaRequestOptions(env))
     ]);
     const needle = q.toLocaleLowerCase().trim();
     const matches = values => (Array.isArray(values) ? values : []).filter(item => {
@@ -843,13 +820,16 @@ async function publicApi(request, env, url) {
         || tokens.some(token => token.startsWith(needle));
     }).slice(0, 6);
     return jsonResponse({
-      performers: performers.status === 200 ? matches(performers.body.results) : [],
+      performers: performers.status === 200 ? matches((performers.body.results || []).filter(item => !blocked.performers.has(String(item.slug || "").toLowerCase()))) : [],
       categories: tags.status === 200 ? matches(tags.body.results) : [],
       source: "perverzija"
     });
   }
   const performerMatch = path.match(/^\/performers\/([a-z0-9-]{1,100})$/i);
-  if (performerMatch) return proxyResponse(await getPerverzijaPerformer(performerMatch[1]));
+  if (performerMatch) {
+    if (blocked.performers.has(performerMatch[1].toLowerCase())) return jsonResponse({ error: "Performer is unavailable." }, 404);
+    return proxyResponse(await getPerverzijaPerformer(performerMatch[1], perverzijaRequestOptions(env)));
+  }
   return jsonResponse({ error: "Not found" }, 404);
 }
 
@@ -871,7 +851,6 @@ export default {
     const response = assetRequest ? await env.ASSETS.fetch(request) : await page(url, env, url.origin);
     const headers = new Headers(response.headers);
     for (const [key, value] of Object.entries(htmlHeaders())) if (!headers.has(key)) headers.set(key, value);
-    headers.set("content-security-policy", CSP);
     return new Response(response.body, { status: response.status, headers });
   },
   async scheduled(_controller, env) {
@@ -893,6 +872,15 @@ export default {
       ]);
     } catch (error) {
       console.error("Feedback retention cleanup is waiting for migration 0003:", error);
+    }
+    try {
+      const rateLimitCutoff = now - 24 * 60 * 60 * 1000;
+      await Promise.all([
+        env.DB.prepare("DELETE FROM public_api_rate_limits WHERE window_started_at < ?").bind(rateLimitCutoff).run(),
+        env.DB.prepare("DELETE FROM source_api_budget WHERE window_started_at < ?").bind(rateLimitCutoff).run()
+      ]);
+    } catch (error) {
+      console.error("Public/source API budget cleanup is waiting for migration 0008:", error);
     }
   }
 };

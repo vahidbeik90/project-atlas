@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import worker from "../src/worker.js";
 import { adultembed, video, getApiBase } from "../src/adultembed.js";
 import { runCatalogueSync } from "../src/sync.js";
@@ -43,11 +42,10 @@ assert.equal(sourceNormalized.thumbnail, sourceScene.cover);
 assert.equal(normalizeScene({ ...sourceScene, cover: "https://delivery.kickass.com/covers/scene.jpg" }).thumbnail, "https://delivery.kickass.com/covers/scene.jpg", "documented studio CDN cover images must remain visible");
 assert.equal(sourceNormalized.duration, "30:49");
 assert.equal(sourceNormalized.tag_slugs[0], "romance");
-assert.equal(sourceNormalized.description, "A source-provided scene synopsis.", "source scene descriptions should be kept for localized display");
+assert.equal(sourceNormalized.description, "A source-provided scene synopsis.", "source scene descriptions should be kept for display");
 assert.equal(sourceNormalized.views, null, "unknown source views must remain unreported");
 assert.equal(normalizeScene({ ...sourceScene, views: 24500 }).views, 24500, "a source-reported view count should be preserved when explicitly supplied");
 assert.equal(normalizeScene({ ...sourceScene, views: "not-a-number" }).views, null, "invalid source view values must be ignored");
-assert.equal(normalizeScene({ ...sourceScene, language: "German" }).original_language, "de", "source-language metadata should be preserved for title translation");
 assert.equal(normalizeScene({ ...sourceScene, duration: null }).duration_seconds, null, "null durations must remain unknown instead of becoming 0:00");
 assert.equal(normalizeScene({ ...sourceScene, duration: null }).duration, "", "unknown durations must not render as 0:00");
 assert.equal(normalizeScene({ ...sourceScene, urls: { watch: null, official: null, page: "https://db.perverzija.com/scene/1611928" } }), null,
@@ -143,6 +141,8 @@ const sourceListing = await listPerverzijaScenes(new URLSearchParams("query=samp
 assert.equal(sourceListing.status, 200);
 assert.equal(sourceListing.body.results[0].id, "pvdb-1611928");
 assert.equal(sourceListing.body.source, "perverzija");
+const rejectedDeepPage = await listPerverzijaScenes(new URLSearchParams("page=51"));
+assert.equal(rejectedDeepPage.status, 400, "catalogue API requests beyond page 50 must be rejected before contacting the source");
 assert.ok(perverzijaRequest.startsWith("https://api.perverzija.com/v1/scenes?"));
 assert.equal(new URL(perverzijaRequest).searchParams.get("q"), "sample");
 await listPerverzijaScenes(new URLSearchParams("categories=toys"));
@@ -219,6 +219,26 @@ assert.equal(performer.body.costars[0], "Other Performer");
 assert.equal(performer.body.top_tags[0], "Romance");
 assert.equal(performer.body.links["Watch page"], "https://tube.perverzija.com/stars/sample-performer/");
 assert.equal(performer.body.links["Database record"], "https://db.perverzija.com/performer/sample-performer");
+
+// The provider budget must stop additional upstream calls across D1-backed requests.
+const sourceBudgetDb = new FakeD1();
+let sourceBudgetFetches = 0;
+const priorBudgetFetch = globalThis.fetch;
+globalThis.fetch = async () => {
+  sourceBudgetFetches++;
+  return Response.json({ data: [sourceScene], meta: { total: 1, page: 1, per_page: 100, pages: 1 }, links: { next: null } });
+};
+const sourceBudgetFirst = await listPerverzijaScenes(new URLSearchParams("page=1"), {
+  db: sourceBudgetDb, maxRequestsPerMinute: 1, maxRequestsPerHour: 10
+});
+const sourceBudgetSecond = await listPerverzijaScenes(new URLSearchParams("page=1"), {
+  db: sourceBudgetDb, maxRequestsPerMinute: 1, maxRequestsPerHour: 10
+});
+assert.equal(sourceBudgetFirst.status, 200);
+assert.equal(sourceBudgetSecond.status, 429, "source API calls beyond the shared minute budget must be rejected");
+assert.equal(sourceBudgetFetches, 1, "a rejected source request must not reach the upstream provider");
+assert.equal(sourceBudgetDb.sourceApiBudget.get("perverzija:minute").requests, 2, "the D1 counter must record requests even when over budget");
+globalThis.fetch = priorBudgetFetch;
 globalThis.fetch = originalFetchForSource;
 
 // Public Worker routes use only the global Perverzija metadata source.
@@ -234,7 +254,7 @@ globalThis.fetch = async (url, options) => {
   return new Response("", { status: 404 });
 };
 const apiCases = [
-  ["/api/search?query=a&page=2", 200], ["/api/search?page=0", 400], ["/api/search?evil=1", 400],
+  ["/api/search?query=a&page=2", 200], ["/api/search?query=a&utm_source=newsletter&fbclid=click-id&gclid=ad-id", 200], ["/api/search?page=0", 400], ["/api/search?page=51", 400], ["/api/catalogue/categories/anal/videos?page=51", 400], ["/api/search?evil=1", 400],
   ["/api/search?constructor=1", 400], ["/api/videos/trending?page=51", 200], ["/api/search?page=10001", 400], ["/api/videos/removed?since=2026-12-01", 404],
   ["/api/videos/1/status", 404], ["/api/videos/1/embed", 404], ["/api/suggest?q=a", 400], ["/api/nope", 404], ["/api/videos/404", 404],
   ["/api/videos/429", 404], ["/api/videos/500", 404], ["/api/scene/1611928", 200], ["/api/catalogue/categories/anal/videos?page=1", 200], ["/api/catalogue/tags/anal/videos?page=1", 200], ["/video/1611928-studio-performer-scene", 200], ["/video/404", 404], ["/advertise", 200], ["/impressum", 200], ["/nothing", 404],
@@ -242,6 +262,43 @@ const apiCases = [
 ];
 const get = path => worker.fetch(new Request(`https://x.dev${path}`), assetEnv);
 for (const [path, status] of apiCases) assert.equal((await get(path)).status, status, path);
+
+// Public API limits are keyed by an HMAC of the client IP and persisted in D1.
+const publicApiLimitDb = new FakeD1();
+const publicApiLimitEnv = {
+  ...assetEnv, DB: publicApiLimitDb, ADMIN_SESSION_SECRET: "public-api-test-secret-0123456789-abcdefgh",
+  PUBLIC_API_RATE_LIMIT_PER_MINUTE: "2"
+};
+const publicApiLimitedRequest = () => worker.fetch(new Request("https://x.dev/api/scene/1611928", {
+  headers: { "cf-connecting-ip": "203.0.113.44" }
+}), publicApiLimitEnv);
+assert.equal((await publicApiLimitedRequest()).status, 200);
+assert.equal((await publicApiLimitedRequest()).status, 200);
+const publicApiLimitResponse = await publicApiLimitedRequest();
+assert.equal(publicApiLimitResponse.status, 429, "public API calls above the per-IP minute budget must be rejected");
+assert.equal(publicApiLimitResponse.headers.get("retry-after"), "60");
+assert.equal(publicApiLimitDb.publicApiRateLimits.size, 1, "the public API limiter must use one pseudonymous D1 row per client");
+assert.equal([...publicApiLimitDb.publicApiRateLimits.values()][0].requests, 3);
+
+// Before migration 0008 is installed, missing-table errors must use the bounded memory fallback.
+const legacyRateLimitDb = new FakeD1();
+const legacyExecute = legacyRateLimitDb.execute.bind(legacyRateLimitDb);
+legacyRateLimitDb.execute = async (sql, values, mode) => {
+  if (/public_api_rate_limits|source_api_budget/i.test(sql)) throw new Error("D1_ERROR: no such table: request budget");
+  return legacyExecute(sql, values, mode);
+};
+const legacyRateLimitEnv = {
+  ...assetEnv, DB: legacyRateLimitDb, ADMIN_SESSION_SECRET: "legacy-fallback-test-secret-0123456789-abcdefgh",
+  PUBLIC_API_RATE_LIMIT_PER_MINUTE: "1"
+};
+const legacyRateLimitRequest = () => worker.fetch(new Request("https://x.dev/api/scene/1611928", {
+  headers: { "cf-connecting-ip": "203.0.113.45" }
+}), legacyRateLimitEnv);
+assert.equal((await legacyRateLimitRequest()).status, 200, "a missing 0008 table must not break public catalogue reads");
+assert.equal((await legacyRateLimitRequest()).status, 429, "the temporary fallback must still enforce the configured public request ceiling");
+assert.equal(legacyRateLimitDb.publicApiRateLimits.size, 0, "missing migration fallback must not persist a raw client identifier");
+assert.ok(calls.some(value => value.includes("q=a")), "tracking parameters must not alter the actual search term");
+assert.ok(!calls.some(value => /utm_|fbclid|gclid/i.test(value)), "campaign tracking parameters must be removed before requests reach the source API");
 const suggestionsResponse = await get("/api/suggest?q=ass");
 assert.equal(suggestionsResponse.status, 200);
 const suggestionsData = await suggestionsResponse.json();
@@ -256,7 +313,7 @@ const callsBeforeLocal = calls.length;
 const localSearch = await worker.fetch(new Request("https://x.dev/api/search?query=fixture"), { ...assetEnv, DB: new FakeD1() });
 assert.equal(localSearch.status, 200);
 assert.equal((await localSearch.json()).source, "perverzija", "public search must use the active global metadata source even when legacy D1 records exist");
-const localTrending = await worker.fetch(new Request("https://x.dev/api/videos/trending?per_page=8"), { ...assetEnv, DB: new FakeD1() });
+const localTrending = await worker.fetch(new Request("https://x.dev/api/videos/trending?per_page=1"), { ...assetEnv, DB: new FakeD1() });
 assert.equal((await localTrending.json()).source, "perverzija", "trending must use the active global metadata source");
 assert.ok(calls.slice(callsBeforeLocal).every(value => value.startsWith("https://api.perverzija.com/")), "D1-backed discovery must query only the approved metadata source, never the legacy AdultEmbed search");
 const html = await (await get("/terms")).text();
@@ -264,6 +321,19 @@ assert.ok(html.includes('rel="canonical" href="https://x.dev/terms"'));
 assert.ok(html.includes("__PORNIGO_BOOTSTRAP__"), "the server bootstrap slot must remain safely initialized on public pages");
 const reportConfig = await (await worker.fetch(new Request("https://x.dev/terms"), { ...assetEnv, CONTACT_EMAIL: "reports@example.com" })).text();
 assert.ok(reportConfig.includes('"contactEmail":"reports@example.com"'), "configured report email should be injected server-side");
+const legalConfigResponse = await worker.fetch(new Request("https://x.dev/impressum"), {
+  ...assetEnv, LEGAL_OPERATOR_NAME: "Martin Beik", LEGAL_OPERATOR_ADDRESS: "Example Street 1",
+  LEGAL_CONTACT_EMAIL: "legal@example.com", LEGAL_OPERATOR_PHONE: "+43 1 555 0100"
+});
+const legalConfigBody = await legalConfigResponse.text();
+const bootNonce = legalConfigBody.match(/<script nonce="([^"]+)">/);
+const legalCsp = legalConfigResponse.headers.get("content-security-policy") || "";
+assert.ok(bootNonce, "the public configuration bootstrap must receive a per-response nonce");
+assert.ok(legalCsp.includes("'nonce-" + bootNonce[1] + "'"), "the Content Security Policy must explicitly allow the matching bootstrap nonce");
+assert.ok(legalConfigBody.includes('"operatorName":"Martin Beik"'), "operator names must not lose the letters r, n or t during sanitization");
+assert.ok(legalConfigBody.includes('"operatorEmail":"legal@example.com"') && legalConfigBody.includes('"operatorPhone":"+43 1 555 0100"'), "configured Impressum contact fields must reach the client bootstrap");
+const scriptPolicy = legalCsp.split(";").map(value => value.trim()).find(value => value.startsWith("script-src")) || "";
+assert.ok(!scriptPolicy.includes("'unsafe-inline'"), "inline scripts must be allowed only by nonce, not unsafe-inline");
 const invalidReportConfig = await (await worker.fetch(new Request("https://x.dev/terms"), { ...assetEnv, CONTACT_EMAIL: "bad\r\nvalue" })).text();
 assert.ok(invalidReportConfig.includes('"contactEmail":""'), "invalid report email must not be exposed to the client");
 const roleContactConfig = await (await worker.fetch(new Request("https://x.dev/advertise"), {
@@ -319,8 +389,20 @@ assert.equal(feedbackVote.status, 201, "accurate/inaccurate votes should be acce
 const feedbackVoteBody = await feedbackVote.json();
 assert.ok(feedbackVoteBody.reference);
 assert.equal(feedbackDb.feedback[0].video_id, "1611928");
+for (let index = 0; index < 7; index++) {
+  const additionalVote = await worker.fetch(new Request("https://x.dev/api/feedback", {
+    method: "POST", headers: { origin: "https://x.dev", "cf-connecting-ip": "203.0.113.10", "content-type": "application/json" },
+    body: JSON.stringify({ video_id: "1611928", feedback_type: "vote", vote: "accurate" })
+  }), feedbackEnv);
+  assert.equal(additionalVote.status, 201, "the same visitor may submit up to eight accuracy votes per day");
+}
+const voteRateLimited = await worker.fetch(new Request("https://x.dev/api/feedback", {
+  method: "POST", headers: { origin: "https://x.dev", "cf-connecting-ip": "203.0.113.10", "content-type": "application/json" },
+  body: JSON.stringify({ video_id: "1611928", feedback_type: "vote", vote: "accurate" })
+}), feedbackEnv);
+assert.equal(voteRateLimited.status, 429, "accuracy votes must have their own daily rate limit");
 const safetyReport = await worker.fetch(new Request("https://x.dev/api/feedback", {
-  method: "POST", headers: { origin: "https://x.dev", "cf-connecting-ip": "203.0.113.11", "content-type": "application/json" },
+  method: "POST", headers: { origin: "https://x.dev", "cf-connecting-ip": "203.0.113.10", "content-type": "application/json" },
   body: JSON.stringify({
     video_id: "1611928", listing_url: "https://x.dev/video/1611928", source_url: "https://tube.example/watch/1",
     feedback_type: "safety", reason: "copyright", reporter_name: "Rights Holder",
@@ -328,7 +410,8 @@ const safetyReport = await worker.fetch(new Request("https://x.dev/api/feedback"
     good_faith: true
   })
 }), feedbackEnv);
-assert.equal(safetyReport.status, 201, "good-faith safety and rights notices should be accepted");
+assert.equal(safetyReport.status, 201, "safety reports must have a separate daily limit from accuracy votes");
+const safetyReportBody = await safetyReport.json();
 const privacyRequest = await worker.fetch(new Request("https://x.dev/api/feedback", {
   method: "POST", headers: { origin: "https://x.dev", "cf-connecting-ip": "203.0.113.12", "content-type": "application/json" },
   body: JSON.stringify({ feedback_type: "privacy", reason: "access", reporter_name: "Data Subject", reporter_email: "data@example.com", details: "Please tell me what personal data is held about this email address." })
@@ -346,13 +429,51 @@ const feedbackQueue = await worker.fetch(new Request("https://x.dev/api/admin/fe
 }), feedbackEnv);
 assert.equal(feedbackQueue.status, 200);
 const feedbackQueueBody = await feedbackQueue.json();
-assert.equal(feedbackQueueBody.feedback.length, 4);
+assert.equal(feedbackQueueBody.feedback.length, 11);
+assert.equal(feedbackQueueBody.feedback[0].feedback_type, "safety", "safety reports must be prioritised before other feedback in the server queue");
+assert.equal(feedbackQueueBody.pagination.total, 11, "the feedback queue must return a server-side total");
+assert.equal(feedbackQueueBody.pagination.page, 1);
+const safetyOnlyQueue = await worker.fetch(new Request("https://x.dev/api/admin/feedback?type=safety&limit=10&page=1", {
+  headers: { cookie: sessionCookie.split(";")[0] }
+}), feedbackEnv);
+const safetyOnlyBody = await safetyOnlyQueue.json();
+assert.equal(safetyOnlyQueue.status, 200);
+assert.ok(safetyOnlyBody.feedback.every(item => item.feedback_type === "safety"), "the admin API must filter safety reports on the server");
 const feedbackUpdate = await worker.fetch(new Request("https://x.dev/api/admin/feedback/update", {
   method: "POST",
   headers: { origin: "https://x.dev", cookie: sessionCookie.split(";")[0], "content-type": "application/json" },
   body: JSON.stringify({ id: feedbackQueueBody.feedback.find(item => item.feedback_type === "safety").id, status: "reviewing", admin_note: "Under review" })
 }), feedbackEnv);
 assert.equal(feedbackUpdate.status, 200, "an authenticated administrator should be able to update report status");
+const blockedVideo = await worker.fetch(new Request("https://x.dev/api/admin/content-blocklist/block", {
+  method: "POST", headers: { origin: "https://x.dev", cookie: sessionCookie.split(";")[0], "content-type": "application/json" },
+  body: JSON.stringify({ entity_type: "video", entity_id: "1611928", feedback_id: safetyReportBody.reference })
+}), feedbackEnv);
+assert.equal(blockedVideo.status, 200, "an administrator must be able to block a video from its linked safety report");
+const blocklistResponse = await worker.fetch(new Request("https://x.dev/api/admin/content-blocklist", {
+  headers: { cookie: sessionCookie.split(";")[0] }
+}), feedbackEnv);
+assert.equal(blocklistResponse.status, 200);
+assert.equal((await blocklistResponse.json()).entries.length, 1);
+const blockSceneFixture = { id: 1611928, title: "Canonical Scene", cover: "https://cdn.perverzija.com/cover.jpg",
+  duration: 100, views: 24500, urls: { watch: "https://tube.perverzija.com/watch/1611928" },
+  performers: [{ name: "Test Performer", slug: "test-performer" }], studio: { name: "Test Studio", slug: "test-studio" }, tags: [] };
+const previousBlockFetch = globalThis.fetch;
+globalThis.fetch = async input => {
+  const parsed = new URL(input);
+  if (parsed.pathname === "/v1/scenes/1611928") return Response.json({ data: blockSceneFixture });
+  return new Response("not found", { status: 404 });
+};
+const blockedPublicScene = await worker.fetch(new Request("https://x.dev/api/scene/1611928"), feedbackEnv);
+assert.equal(blockedPublicScene.status, 404, "a blocked video must be hidden from the public detail API");
+const unblockedVideo = await worker.fetch(new Request("https://x.dev/api/admin/content-blocklist/unblock", {
+  method: "POST", headers: { origin: "https://x.dev", cookie: sessionCookie.split(";")[0], "content-type": "application/json" },
+  body: JSON.stringify({ entity_type: "video", entity_id: "1611928" })
+}), feedbackEnv);
+assert.equal(unblockedVideo.status, 200);
+const availablePublicScene = await worker.fetch(new Request("https://x.dev/api/scene/1611928"), feedbackEnv);
+assert.equal(availablePublicScene.status, 200, "an unblocked video should be visible again");
+globalThis.fetch = previousBlockFetch;
 
 
 const emptyPublicAds = await worker.fetch(new Request("https://x.dev/api/ads?placement=preroll"), assetEnv);
@@ -471,233 +592,69 @@ assert.ok(providerCalls.some(url => url.searchParams.get("updated_since")), "inc
 assert.ok(db.runs.length >= 4);
 assert.ok([...db.videos.values()].every(row => row.metadata_json && row.embed_url?.startsWith("https://adultembed.com/player/embed/")));
 
+// A crawler run must share one request ceiling across catalogue and removal checks.
+const limitedSyncDb = new FakeD1();
+let limitedSyncFetches = 0;
+const priorLimitedSyncFetch = globalThis.fetch;
+globalThis.fetch = async url => {
+  limitedSyncFetches++;
+  const parsed = new URL(url);
+  if (parsed.pathname.endsWith("/search")) {
+    return Response.json(searchData(1, [syncVideo(51, "Budget limited")], 2, 2));
+  }
+  if (parsed.pathname.endsWith("/videos/removed")) {
+    return Response.json({ page: 1, pages: 1, next_page: null, results: [] });
+  }
+  return new Response("not found", { status: 404 });
+};
+const limitedSyncRun = await runCatalogueSync({
+  DB: limitedSyncDb, SYNC_MAX_PAGES_PER_RUN: "10", SYNC_MAX_REQUESTS_PER_RUN: "1",
+  SYNC_BOOTSTRAP_MAX_PAGES: "20", ADULT_EMBED_API_BASE_URL: "https://adultembed.com/api/v1"
+}, "budget-test");
+assert.equal(limitedSyncRun.status, "partial", "catalogue work must pause when the crawler request ceiling is reached");
+assert.equal(limitedSyncRun.requests_used, 1);
+assert.equal(limitedSyncRun.requests_budget, 1);
+assert.equal(limitedSyncFetches, 1, "the removal crawler must not make an extra upstream call after the shared budget is exhausted");
+assert.equal(limitedSyncDb.state.next_page, 2, "the interrupted crawl must retain its next page checkpoint");
+globalThis.fetch = priorLimitedSyncFetch;
+
 // Outbound referrals are counted separately from source-provided view baselines.
 const outboundDb = new FakeD1();
-const outboundPayload = {
-  video_id: "1611928", title: sourceNormalized.title, thumbnail_url: sourceNormalized.thumbnail,
-  duration: sourceNormalized.duration, source_site: sourceNormalized.source_site,
-  source_url: sourceNormalized.source_url, source_views: 24500
+const priorOutboundFetch = globalThis.fetch;
+globalThis.fetch = async input => {
+  const parsed = new URL(input);
+  if (parsed.pathname === "/v1/scenes/1611928") return Response.json({ data: { ...sourceScene, views: 24500 } });
+  return new Response("not found", { status: 404 });
 };
-const outboundRequest = () => worker.fetch(new Request("https://x.dev/api/outbound-click", {
-  method: "POST", headers: { origin: "https://x.dev", "content-type": "application/json" },
+const outboundPayload = {
+  video_id: "1611928",
+  title: "FORGED SPAM TITLE — 1000000000000 views",
+  thumbnail_url: "https://cdn.perverzija.com/forged-cover.webp",
+  duration: "99:99",
+  source_site: "Fake Advertiser",
+  source_url: "https://tube.perverzija.com/watch/999999",
+  source_views: 1000000000000
+};
+const outboundRequest = (ip = "unknown") => worker.fetch(new Request("https://x.dev/api/outbound-click", {
+  method: "POST", headers: { origin: "https://x.dev", "cf-connecting-ip": ip, "content-type": "application/json" },
   body: JSON.stringify(outboundPayload)
-}), { ...assetEnv, DB: outboundDb });
+}), { ...assetEnv, DB: outboundDb, ADMIN_SESSION_SECRET: "x".repeat(40) });
 const firstOutbound = await outboundRequest();
 assert.equal(firstOutbound.status, 202);
 const secondOutbound = await outboundRequest();
 assert.equal(secondOutbound.status, 202);
 assert.equal(outboundDb.videoOutboundStats.get("1611928").clicks_total, 2, "outbound referrals should increment the aggregate counter");
 assert.equal(outboundDb.videoOutboundClickEvents.length, 2, "each source handoff should create one analytics event");
-// Multilingual video-title translation auto-detects source language and targets all 15 site locales.
-const titleDb = new FakeD1();
-let titleTranslationCalls = 0;
-const titleSourceLanguages = [];
-const titleLanguageNames = {
-  en:"English",de:"German",es:"Spanish",fr:"French",pt:"Portuguese",it:"Italian",
-  ru:"Russian",nl:"Dutch",pl:"Polish",tr:"Turkish",ja:"Japanese",zh:"Chinese",
-  ar:"Arabic",hi:"Hindi",ko:"Korean"
-};
-const titleAI = {
-  async run(model, input) {
-    titleTranslationCalls++;
-    titleSourceLanguages.push(input.source_lang);
-    assert.equal(model, "@cf/meta/m2m100-1.2b");
-    assert.ok(titleLanguageNames[input.source_lang], "M2M100 must receive a supported source language code");
-    assert.ok(titleLanguageNames[input.target_lang], "M2M100 must receive a supported target language code");
-    const target = input.target_lang;
-    let generated = input.text;
-    if (target === "de") {
-      generated = generated
-        .replace(/\bmeets\b/gi, "trifft")
-        .replace(/\bin a scene\b/gi, "in einer Szene")
-        .replace(/\bA source synopsis starring\b/gi, "Eine Beschreibung mit")
-        .replace(/An English catalogue title/g, "Ein englischer Katalogtitel")
-        .replace(/A Beautiful Summer Morning/g, "Ein schöner Sommermorgen");
-    } else {
-      generated = titleLanguageNames[target] + " translation: " + generated;
-    }
-    return { translated_text: generated };
-  }
-};
-const titleTranslationPayload = {
-  language: "de",
-  items: [{
-    id: "1611928",
-    title: "Sample Studio meets Sample Performer in a scene",
-    description: "A source synopsis starring Sample Performer.",
-    source_language: "de",
-    preserve: ["Sample Studio", "Sample Performer"]
-  }]
-};
-const translateRequest = (payload = titleTranslationPayload, env = { ...assetEnv, DB: titleDb, AI: titleAI }) => worker.fetch(new Request("https://x.dev/api/translate-titles", {
-  method: "POST", headers: { origin: "https://x.dev", "content-type": "application/json" },
-  body: JSON.stringify(payload)
-}), env);
-// Seed the exact legacy cache key with the old bad behavior: the untranslated
-// English source was saved as a successful German translation. The v2 cache namespace must bypass it.
-const legacyTitleHash = createHash("sha256")
-  .update(titleTranslationPayload.items[0].title)
-  .digest("hex");
-titleDb.sceneTitleTranslations.set(
-  ["1611928","de",legacyTitleHash].join("|"),
-  { scene_id:"1611928",language_code:"de",source_hash:legacyTitleHash,
-    translated_title:titleTranslationPayload.items[0].title,created_at:"2026-12-24T00:00:00.000Z" }
-);
-const translatedResponse = await translateRequest();
-assert.equal(translatedResponse.status, 200);
-const translatedBody = await translatedResponse.json();
-assert.ok(translatedBody.translations["1611928"].includes("Sample Studio"));
-assert.ok(translatedBody.translations["1611928"].includes("Sample Performer"));
-assert.ok(translatedBody.translations["1611928"].includes("trifft") && translatedBody.translations["1611928"].endsWith("in einer Szene"),
-  "an ASCII title with misleading provider metadata must be auto-detected and translated to German");
-assert.ok(translatedBody.descriptions["1611928"].includes("Sample Performer"), "source-provided video descriptions should be translated and preserve performer names");
-assert.equal(translatedBody.model, "@cf/meta/m2m100-1.2b");
-assert.equal(titleTranslationCalls, 2, "title and description should each be translated once");
-const cachedTranslatedResponse = await translateRequest();
-assert.equal(cachedTranslatedResponse.status, 200);
-assert.equal(titleTranslationCalls, 2, "cached titles and descriptions must not invoke Workers AI again");
-
-// A batch is processed with bounded concurrency instead of waiting for each title in sequence.
-const parallelDb = new FakeD1();
-let activeTitleCalls = 0;
-let peakTitleCalls = 0;
-const parallelAI = {
-  async run(_model, input) {
-    activeTitleCalls++;
-    peakTitleCalls = Math.max(peakTitleCalls, activeTitleCalls);
-    await new Promise(resolve => setTimeout(resolve, 8));
-    activeTitleCalls--;
-    return { translated_text: input.text.replace("An English catalogue title", "Ein englischer Katalogtitel") };
-  }
-};
-const parallelPayload = {
-  language: "de",
-  items: Array.from({ length: 7 }, (_, index) => ({
-    id: String(1614000 + index),
-    title: "An English catalogue title number " + index,
-    source_language: "en",
-    preserve: []
-  }))
-};
-const parallelResponse = await translateRequest(parallelPayload, { ...assetEnv, DB: parallelDb, AI: parallelAI });
-assert.equal(parallelResponse.status, 200);
-const parallelBody = await parallelResponse.json();
-assert.equal(Object.keys(parallelBody.translations).length, 7);
-assert.equal(peakTitleCalls, 4, "up to four independent video titles should translate concurrently");
-const cachedWithoutAi = await translateRequest(parallelPayload, { ...assetEnv, DB: parallelDb, AI: undefined });
-assert.equal(cachedWithoutAi.status, 200, "D1 cache hits should still work when the AI binding is temporarily unavailable");
-assert.equal((await cachedWithoutAi.json()).diagnostics.translated_titles, 7);
-
-// A transient AI exception receives one bounded retry and only the successful result is cached.
-const retryDb = new FakeD1();
-let retryCalls = 0;
-const retryAI = {
-  async run(_model, input) {
-    retryCalls++;
-    if (retryCalls === 1) throw new Error("temporary inference interruption");
-    return { translated_text: input.text.replace("An English catalogue title", "Ein englischer Katalogtitel") };
-  }
-};
-const retryResponse = await translateRequest({
-  language: "de",
-  items: [{ id: "1614100", title: "An English catalogue title for retry", source_language: "en", preserve: [] }]
-}, { ...assetEnv, DB: retryDb, AI: retryAI });
-assert.equal(retryResponse.status, 200);
-assert.equal(retryCalls, 2, "a transient model error should be retried exactly once");
-
-const misleadingFrenchHintResponse = await translateRequest({
-  language: "fr",
-  items: [{ id: "1612200", title: "But What About Me! the Stepbro Did It with Her", source_language: "fr", preserve: [] }]
-}, { ...assetEnv, DB: new FakeD1(), AI: titleAI });
-assert.equal(misleadingFrenchHintResponse.status, 200);
-const misleadingFrenchHintBody = await misleadingFrenchHintResponse.json();
-assert.ok(misleadingFrenchHintBody.translations["1612200"].startsWith("French translation:"));
-assert.equal(titleSourceLanguages.at(-1), "en",
-  "an English title must not be skipped just because provider metadata matches the selected French language");
-
-const alreadyFrenchResponse = await translateRequest({
-  language: "fr",
-  items: [{ id: "1612201", title: "La belle femme avec une jolie robe", source_language: "fr", preserve: [] }]
-}, { ...assetEnv, DB: new FakeD1(), AI: { async run() { throw new Error("already-French title should not call Workers AI"); } } });
-assert.equal(alreadyFrenchResponse.status, 200);
-assert.equal((await alreadyFrenchResponse.json()).translations["1612201"], "La belle femme avec une jolie robe");
-
-const supportedTranslationLanguages = ["en","de","es","fr","pt","it","ru","nl","pl","tr","ja","zh","ar","hi","ko"];
-for (let index=0;index<supportedTranslationLanguages.length;index++) {
-  const language = supportedTranslationLanguages[index];
-  const response = await translateRequest({
-    language,
-    items: [{ id: String(1613000 + index), title: "An English catalogue title", source_language: null, preserve: [] }]
-  }, { ...assetEnv, DB: new FakeD1(), AI: titleAI });
-  assert.equal(response.status, 200, `title translation should accept the supported locale ${language}`);
-  const body = await response.json();
-  if (language === "en") {
-    assert.equal(body.translations[String(1613000 + index)], "An English catalogue title");
-  } else if (language === "de") {
-    assert.equal(body.translations[String(1613000 + index)], "Ein englischer Katalogtitel");
-  } else {
-    assert.ok(body.translations[String(1613000 + index)].startsWith(titleLanguageNames[language] + " translation:"),
-      `the ${language} target should be passed as a valid M2M100 language code`);
-  }
-}
-
-const sameLanguageResponse = await translateRequest(
-  { language:"ar", items:[{ id:"1613500", title:"عنوان فيديو عربي", preserve:[] }] },
-  { ...assetEnv, DB:new FakeD1(), AI:{ async run(){ throw new Error("same-language titles must not invoke AI"); } } }
-);
-assert.equal(sameLanguageResponse.status, 200, "titles already written in the selected script should be returned without unnecessary model calls");
-assert.equal((await sameLanguageResponse.json()).translations["1613500"], "عنوان فيديو عربي");
-
-const hintedGermanSameLanguage = await translateRequest(
-  { language:"de", items:[{ id:"1613501", title:"Junge Frau sucht Abenteuer", source_language:"de", preserve:[] }] },
-  { ...assetEnv, DB:new FakeD1(), AI:{ async run(){ throw new Error("German source text must not be sent for German translation"); } } }
-);
-assert.equal(hintedGermanSameLanguage.status, 200, "a valid source-language hint matching the selected locale must be honored when heuristics are inconclusive");
-const hintedGermanBody = await hintedGermanSameLanguage.json();
-assert.equal(hintedGermanBody.translations["1613501"], "Junge Frau sucht Abenteuer");
-assert.equal(hintedGermanBody.diagnostics.already_target_language, 1);
-
-const alternateModelShapeResponse = await translateRequest(
-  { language:"de", items:[{ id:"1613502", title:"An English catalogue title", source_language:"en", preserve:[] }] },
-  { ...assetEnv, DB:new FakeD1(), AI:{ async run(){ return { choices:[{ message:{ content:"Ein englischer Katalogtitel" } }] }; } } }
-);
-assert.equal(alternateModelShapeResponse.status, 200, "the shared output extractor must accept supported text-generation response shapes");
-assert.equal((await alternateModelShapeResponse.json()).translations["1613502"], "Ein englischer Katalogtitel");
-
-const missingAiResponse = await translateRequest(
-  titleTranslationPayload,
-  { ...assetEnv, DB: new FakeD1() }
-);
-assert.equal(missingAiResponse.status, 503, "missing Workers AI binding must produce a visible server error instead of silently returning source titles");
-assert.equal((await missingAiResponse.json()).code, "AI_BINDING_MISSING");
-
-const failedAiResponse = await translateRequest(
-  titleTranslationPayload,
-  { ...assetEnv, DB: new FakeD1(), AI: { async run() { throw new Error("simulated model outage"); } } }
-);
-assert.equal(failedAiResponse.status, 503, "a model outage must not be reported as a successful empty translation");
-const failedAiBody = await failedAiResponse.json();
-assert.equal(failedAiBody.code, "AI_MODEL_ERROR");
-assert.equal(failedAiBody.failed_titles[0].id, "1611928");
-
-const untranslatedResponse = await translateRequest(
-  { language:"de", items:[{ id:"1614000", title:"Une très belle journée", source_language:"en", preserve:[] }] },
-  { ...assetEnv, DB:new FakeD1(), AI:{ async run(_model,input) { return { translated_text: input.text }; } } }
-);
-assert.equal(untranslatedResponse.status,503,"an unchanged French response must be rejected rather than cached as German");
-assert.equal((await untranslatedResponse.json()).code,"AI_UNTRANSLATED_RESPONSE");
-
-const invalidTranslationLanguage = await worker.fetch(new Request("https://x.dev/api/translate-titles", {
-  method: "POST", headers: { origin: "https://x.dev", "content-type": "application/json" },
-  body: JSON.stringify({ language: "fa", items: titleTranslationPayload.items })
-}), { ...assetEnv, DB: titleDb, AI: titleAI });
-assert.equal(invalidTranslationLanguage.status, 400, "unsupported and Persian languages must not be accepted by title translation");
-
+assert.equal(outboundDb.videoOutboundStats.get("1611928").title, sourceNormalized.title, "stored titles must come from the canonical source record, never the visitor payload");
+assert.equal(outboundDb.videoOutboundStats.get("1611928").thumbnail_url, sourceNormalized.thumbnail, "stored covers must come from the canonical source record");
+assert.equal(outboundDb.videoOutboundStats.get("1611928").source_views, 24500, "stored source views must come from the canonical source record, never the visitor payload");
 const outboundTop = await worker.fetch(new Request("https://x.dev/api/videos/most-clicked"), { ...assetEnv, DB: outboundDb });
 assert.equal(outboundTop.status, 200);
 const outboundTopData = await outboundTop.json();
 assert.equal(outboundTopData.results[0].outbound_clicks, undefined, "public Most Clicked listings must not expose referral totals");
-assert.equal(outboundTopData.results[0].source_views, undefined, "visitor-submitted referral snapshots must not be exposed as source views");
+assert.equal(outboundTopData.results[0].source_views, 24500, "Most Clicked must use canonical provider metadata");
+assert.equal(outboundTopData.results[0].title, sourceNormalized.title, "Most Clicked must never expose a forged stored title");
+assert.equal(outboundTopData.results[0].thumbnail, sourceNormalized.thumbnail, "Most Clicked must never expose a forged stored cover");
 const outboundAdminStats = await worker.fetch(new Request("https://x.dev/api/admin/video-analytics?days=30", {
   headers: { cookie: sessionCookie.split(";")[0] }
 }), { ...assetEnv, DB: outboundDb, ADMIN_SESSION_SECRET: "x".repeat(40) });
@@ -705,23 +662,28 @@ assert.equal(outboundAdminStats.status, 200, "only authenticated administrators 
 const outboundAdminData = await outboundAdminStats.json();
 assert.equal(outboundAdminData.summary.clicks_all_time, 2, "admin analytics must retain the real all-time outbound click count");
 assert.equal(outboundAdminData.top[0].clicks_period, 2, "admin top-video statistics must count actual source handoffs");
-const publicTrending = await worker.fetch(new Request("https://x.dev/api/videos/trending?per_page=8"), { ...assetEnv, DB: outboundDb });
+const publicTrending = await worker.fetch(new Request("https://x.dev/api/videos/trending?per_page=1"), { ...assetEnv, DB: outboundDb });
 assert.equal(publicTrending.status, 200);
 const publicTrendingData = await publicTrending.json();
 assert.equal(publicTrendingData.results[0].outbound_clicks, undefined, "public Trending results must not expose referral totals");
-assert.equal(publicTrendingData.results[0].source_views, undefined, "Trending must not expose visitor-submitted view snapshots");
+assert.equal(publicTrendingData.results[0].source_views, 24500, "Trending must use canonical provider views");
+assert.equal(publicTrendingData.results[0].title, sourceNormalized.title, "Trending must never expose forged stored titles");
 const blockedOutbound = await worker.fetch(new Request("https://x.dev/api/outbound-click", {
   method: "POST", headers: { origin: "https://evil.dev", "content-type": "application/json" }, body: JSON.stringify(outboundPayload)
 }), { ...assetEnv, DB: outboundDb });
 assert.equal(blockedOutbound.status, 403, "cross-origin outbound tracking must be rejected");
+let finalRateLimitedResponse;
+for (let index = 0; index < 31; index++) finalRateLimitedResponse = await outboundRequest("198.51.100.77");
+assert.equal(finalRateLimitedResponse.status, 429, "outbound clicks must be rate-limited per visitor");
+globalThis.fetch = priorOutboundFetch;
 
 // Client regression guards: internal scene pages, hover previews and clean browser history.
 const { readFile } = await import("node:fs/promises");
 const appSource = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
 const publicHtmlSource = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
 assert.ok(appSource.includes("routeController.abort()"));
-assert.ok(appSource.includes('section(ctx, tr("recentTitle"), "/catalogue/videos"'));
-assert.ok(appSource.includes('section(ctx, tr("trendingTitle"), "/videos/trending"') && appSource.includes('section(ctx, tr("mostClickedTitle"), "/videos/most-clicked"'));
+assert.ok(appSource.includes('section(ctx, copyText("recentTitle"), "/catalogue/videos"'));
+assert.ok(appSource.includes('section(ctx, copyText("trendingTitle"), "/videos/trending"') && appSource.includes('section(ctx, copyText("mostClickedTitle"), "/videos/most-clicked"'));
 assert.ok(appSource.includes("suggestionController.abort()"));
 assert.ok(appSource.includes("routeVersion"));
 assert.ok(appSource.includes("if (!current(ctx)) return"));
@@ -734,43 +696,32 @@ assert.ok(appSource.includes('if (!/^\\d{1,12}$/.test(id))'), "numeric scene IDs
 assert.ok(appSource.includes('control.addEventListener("change", () => applyFilters())'), "catalogue filters must auto-apply when a selection changes");
 assert.ok(appSource.includes("section-more"), "homepage catalogue sections should link to their full listings");
 assert.ok(appSource.includes("function saveVideoButton") && appSource.includes("function renderSavedPage"), "saved videos should be stored locally and have a dedicated page");
-assert.ok(appSource.includes("pornigo-saved-videos-v1") && appSource.includes("pornigo-language"), "saved videos and language preferences must stay in browser storage");
+assert.ok(appSource.includes("pornigo-saved-videos-v1"), "saved videos should remain stored locally");
 assert.ok(appSource.includes("Outbound source referral analytics") && appSource.includes("source hostname"), "the privacy page must disclose outbound referral event data and purpose");
 assert.ok(appSource.includes("function recordOutboundClick") || appSource.includes("function trackOutboundClick"), "source handoffs must trigger outbound click tracking");
 assert.ok(appSource.includes("function sourceViewsElement") && appSource.includes("Source-reported views from"), "public cards and details must show only provider-reported view counts");
 assert.ok(!appSource.includes("Source-reported views plus Pornigo referrals") && !appSource.includes("item?.outbound_clicks"), "public pages must not combine or display Pornigo referral totals");
 assert.ok(appSource.includes("not added to public view totals or displayed as public counters"), "the privacy notice must explain that referral totals remain private");
 assert.ok(appSource.includes('"/videos/trending"') && appSource.includes('"/videos/most-clicked"'), "Trending and Most Clicked pages should use their dedicated endpoints");
-assert.ok(publicHtmlSource.includes('id="language-select"') && !publicHtmlSource.includes('value="fa"'), "header language choices must exclude Persian");
-assert.ok(publicHtmlSource.includes('id="home-nav"') && publicHtmlSource.includes('href="/categories"'), "catalogue navigation must remain in its original homepage area");
-assert.ok(publicHtmlSource.includes('.home-nav{max-width:1480px') && publicHtmlSource.includes('flex-wrap:nowrap'), "homepage navigation must be compact and horizontally scrollable on mobile, not oversized grid cards");
-assert.ok(publicHtmlSource.includes('.detail-tag-list{max-height:116px'), "video tags should show no more than about three rows before expanding");
+assert.ok(publicHtmlSource.includes('class="site-menu-panel"') && publicHtmlSource.includes('href="/categories"'), "catalogue navigation must be available in the Explore menu");
+assert.ok(publicHtmlSource.includes('.site-menu-panel{position:absolute') && publicHtmlSource.includes('width:min(260px') && publicHtmlSource.includes("flex-direction:column"), "Explore navigation must remain a compact dropdown instead of oversized grid cards");
+assert.ok(publicHtmlSource.includes('.detail-tag-list{display:flex') && publicHtmlSource.includes("max-height:116px") && publicHtmlSource.includes(".detail-tag-list.is-expanded"), "video tags should show no more than about three rows before expanding");
 
 assert.ok(!publicHtmlSource.slice(publicHtmlSource.indexOf("<footer>")).includes('aria-label="Explore the catalogue"'), "catalogue navigation must not be moved to the footer");
-assert.ok(appSource.includes('homeNav.hidden = Boolean(page)'), "the homepage catalogue navigation must be hidden on video and other internal pages");
-assert.ok(appSource.includes("translateSceneTitles") && appSource.includes("data-scene-id") && appSource.includes("scene.display_title"), "translated video titles must be applied to cards and video detail pages");
-assert.ok(appSource.includes("pendingSceneTitleTranslations") && appSource.includes("inFlightSceneTitleTranslations") && appSource.includes("sceneTitleTranslationCache"), "homepage title translations should coalesce, deduplicate in-flight scenes and cache completed scenes");
-assert.ok(appSource.includes("SCENE_TITLE_TRANSLATION_BATCH_SIZE = 8") && appSource.includes("SCENE_TITLE_TRANSLATION_DEBOUNCE_MS = 80"), "concurrent section results should be gathered into bounded translation batches");
-assert.ok(appSource.includes("pornigo-title-translations-v2") && appSource.includes("restoreSceneTitleTranslationCache") && appSource.includes("persistSceneTitleTranslationCache"), "successful video translations should persist in a bounded browser cache for instant repeat visits");
-assert.ok(appSource.includes("Cards and detail pages share one key") && appSource.includes("cached.description"), "video cards and detail pages should reuse title translations and fill in descriptions only when needed");
-assert.ok(!appSource.includes("let sceneTitleTranslationQueue = Promise.resolve()"), "homepage sections must not wait behind the old one-request-per-section serial queue");
-assert.ok(appSource.includes("item.__includeDescription"), "coalescing must preserve description translation for video detail pages");
-assert.ok(appSource.includes("display_description") && appSource.includes("data-scene-description"), "source descriptions should be translated on video cards and details when supplied");
+assert.ok(!appSource.includes('homeNav.hidden = Boolean(page)'), "the obsolete homepage-only navigation toggle must not be required by the current Explore menu");
 assert.ok(appSource.includes("searchFocusGuardActive") && appSource.includes('if (searchFocusGuardActive)'), "Android Back while search is focused should dismiss the search keyboard without navigating");
 assert.ok(appSource.includes("suppressSearchPopstate") && appSource.includes("history.back()"), "search focus history guard should clean up without consuming the next real navigation");
 
 assert.ok(appSource.includes("suggestionController.abort()") && appSource.includes('input.blur()'), "search submit should close the keyboard and autocomplete panel");
 assert.ok(appSource.includes("detail-tag-list") && appSource.includes("tag-expand") && appSource.includes("is-expanded"), "video detail tags should collapse to a few rows with a View more control");
-assert.ok(appSource.includes("TAG_EXPAND_LABELS") && appSource.includes("Pokaż więcej") && appSource.includes("もっと見る"), "tag expand controls should use the selected site language");
-assert.ok(appSource.includes('applySceneTitleTranslations(normalized, grid, ctx)'), "saved video cards should also receive translated titles and descriptions");
-assert.ok(appSource.includes("for (let offset=0;offset<eligible.length;offset+=12)"), "title translations should cover all visible result batches, not only the first twelve cards");
+assert.ok(appSource.includes('const TAG_EXPAND_TEXT = { en:["View more","View less"] }'), "tag expand controls should use fixed English labels");
 
 
 
 assert.ok(!publicHtmlSource.includes('aria-label="Main navigation"') && !publicHtmlSource.includes('href="/random"'), "the large header navigation and Random control must be removed");
 assert.ok(!appSource.includes('page === "random"'), "the removed Random control must not leave a public random page route");
-assert.ok(publicHtmlSource.includes('grid-template-areas:"brand tools" "search search"'), "mobile header should keep language and Saved opposite the logo in the top row");
-assert.ok(publicHtmlSource.includes('position:relative;top:auto;z-index:5'), "the public header must scroll normally and must not remain sticky");
+assert.ok(publicHtmlSource.includes('grid-template-areas:"menu brand tools" "search search search"'), "mobile header should keep Explore, logo and Saved on the top row with search beneath");
+assert.ok(publicHtmlSource.includes("position:relative;top:auto;") && !publicHtmlSource.includes("position:sticky"), "the public header must scroll normally and must not remain sticky");
 assert.ok(publicHtmlSource.includes('aria-label="Explore the catalogue"'), "catalogue navigation should remain reachable in the footer");
 assert.ok(appSource.includes('ctx.view.append(adSlot("home_top", ctx));'), "the top banner slot must be injected globally, including video details");
 assert.ok(appSource.includes('ad-slot ad-slot-top ad-slot-empty'), "the global banner position must remain reserved when no campaign is active");
@@ -792,8 +743,8 @@ assert.ok(publicHtmlSource.includes('href="/advertise">Advertise with Us'));
 assert.ok(publicHtmlSource.includes('href="/impressum">Impressum'));
 assert.ok(appSource.includes("function videoFeedbackPanel(videoId)"), "video detail pages must expose private accuracy feedback");
 assert.ok(appSource.includes('href: "/removal?video="'), "video details must link directly to the safety and rights report form");
-assert.ok(appSource.includes("runtimeLabel(\"availableToWatchOn\")") && appSource.includes("runtimeLabel(\"visitOriginalSource\")"), "detail source labels must follow the selected UI language");
-assert.ok(appSource.includes("runtimeLabel(\"similarVideos\")") && appSource.includes("runtimeLabel(\"moreFrom\")") && appSource.includes("runtimeLabel(\"moreIn\")"), "related-section headings must follow the selected UI language");
+assert.ok(appSource.includes("runtimeText(\"availableToWatchOn\")") && appSource.includes("runtimeText(\"visitOriginalSource\")"), "detail source labels must use the fixed English copy");
+assert.ok(appSource.includes("runtimeText(\"similarVideos\")") && appSource.includes("runtimeText(\"moreFrom\")") && appSource.includes("runtimeText(\"moreIn\")"), "related-section headings must use the fixed English copy");
 assert.ok(appSource.includes("Visit original source"), "the English fallback label must remain available in the runtime dictionary");
 assert.ok(appSource.includes("Submit a confidential report"), "the content removal page must contain a working report form");
 assert.ok(appSource.includes("good_faith: goodFaith.checked"), "safety notices must include the good-faith declaration");
@@ -814,26 +765,34 @@ assert.equal(approvedIconBytes.toString("hex", 0, 8), "89504e470d0a1a0a", "appro
 assert.ok(publicHtmlSource.includes('--accent:#C2184A') && publicHtmlSource.includes('--accent2:#7041C8'), "site accents must use the approved crimson and violet palette");
 assert.ok(!publicHtmlSource.includes("#d42d9a"), "legacy bright pink accents must not override the approved brand palette");
 const workerSource = await readFile(new URL("../src/worker.js", import.meta.url), "utf8");
-assert.ok(workerSource.includes("TITLE_TRANSLATION_ITEM_CONCURRENCY = 4") && workerSource.includes("Promise.all(batch.map(async item =>"), "the Worker should translate up to four scenes concurrently");
-assert.ok(workerSource.includes("for (let attempt = 0; attempt < 2; attempt++)"), "transient and invalid AI outputs should receive one bounded retry");
+const retiredTitleTranslationResponse = await worker.fetch(new Request("https://x.dev/api/translate-titles", { method:"POST", headers:{ origin:"https://x.dev", "content-type":"application/json" }, body:"{}" }), assetEnv);
+assert.equal(retiredTitleTranslationResponse.status, 405, "the retired title-translation route must reject POST requests");
+const retiredLocaleResponse = await worker.fetch(new Request("https://x.dev/api/locale"), assetEnv);
+assert.equal(retiredLocaleResponse.status, 404, "the retired automatic-locale route must not exist");
 assert.ok(!workerSource.includes("/videos/random"), "the unused Random API route must be fully removed");
 assert.ok(workerSource.includes('path === "/outbound-click"'), "outbound referral tracking endpoint must exist");
-assert.ok(workerSource.includes('path === "/locale"'), "country-aware locale endpoint must exist");
-assert.ok(workerSource.includes('AT:"de"') && workerSource.includes('FR:"fr"'), "locale endpoint must map visitor countries to supported languages");
+assert.ok(!workerSource.includes('path === "/locale"') && !workerSource.includes('path === "/translate-titles"'), "legacy locale and title-translation API routes must be removed");
+assert.ok(appSource.includes('const formatLocale = "en"') && !appSource.includes("LANGUAGES") && !appSource.includes("translateSceneTitles"), "the client must stay English-only without language switching or translation code");
 assert.ok(workerSource.includes('listPerverzijaScenes(new URLSearchParams({ sort: "newest"'), "trending must fall back to latest catalogue entries if referral stats are unavailable");
-assert.ok(appSource.includes("detectVisitorLanguage"), "visitor language must be detected automatically unless manually selected");
 assert.ok(appSource.includes("pornigo-interest-history-v1") && appSource.includes("30 * 24 * 60 * 60 * 1000"), "category interests must be stored locally with a 30-day expiry");
 
 assert.ok(workerSource.includes('path === "/api/admin/video-analytics"'), "admin video referral analytics endpoint must exist");
 assert.ok(workerSource.includes("video_outbound_click_events"), "outbound click events must be stored separately from advertising events");
 const wranglerConfig = await readFile(new URL("../wrangler.jsonc", import.meta.url), "utf8");
-assert.ok(wranglerConfig.includes('"ai"') && wranglerConfig.includes('"binding": "AI"'), "Cloudflare Workers AI must be bound for title translations");
-const titleTranslationMigration = await readFile(new URL("../migrations/0005_scene_title_translations.sql", import.meta.url), "utf8");
-assert.ok(titleTranslationMigration.includes("CREATE TABLE IF NOT EXISTS scene_title_translations"));
-assert.ok(workerSource.includes('path === "/translate-titles"'), "video title translation endpoint must exist");
+assert.ok(!wranglerConfig.includes('"binding": "AI"'), "the retired Workers AI translation binding must be removed");
 const outboundMigration = await readFile(new URL("../migrations/0004_outbound_clicks.sql", import.meta.url), "utf8");
 assert.ok(outboundMigration.includes("CREATE TABLE IF NOT EXISTS video_outbound_stats"));
 assert.ok(outboundMigration.includes("CREATE TABLE IF NOT EXISTS video_outbound_click_events"));
+const apiBudgetMigration = await readFile(new URL("../migrations/0008_public_api_rate_limits.sql", import.meta.url), "utf8");
+assert.ok(apiBudgetMigration.includes("CREATE TABLE IF NOT EXISTS public_api_rate_limits") && apiBudgetMigration.includes("CREATE TABLE IF NOT EXISTS source_api_budget"), "migration 0008 must add both public API and provider budget tables");
+assert.ok(workerSource.includes("async function checkPublicApiRateLimit") && workerSource.includes('INSERT INTO public_api_rate_limits'), "public API requests must have a per-IP persistent limiter");
+assert.ok(workerSource.includes("await hashIp(\"public-api:\" + ip, secret)"), "public API limiter must store HMACed client identifiers, not raw IP addresses");
+assert.ok(workerSource.includes('DELETE FROM public_api_rate_limits WHERE window_started_at < ?') && workerSource.includes('DELETE FROM source_api_budget WHERE window_started_at < ?'), "scheduled retention must clean expired request budget counters");
+const syncSource = await readFile(new URL("../src/sync.js", import.meta.url), "utf8");
+assert.ok(syncSource.includes("SYNC_MAX_REQUESTS_PER_RUN") && syncSource.includes("requestBudget.used < requestBudget.max"), "catalogue crawler work must be capped by a shared per-run request budget");
+const perverzijaSource = await readFile(new URL("../src/perverzija.js", import.meta.url), "utf8");
+assert.ok(perverzijaSource.includes("async function reserveSourceApiRequest") && perverzijaSource.includes("source_api_budget"), "all Perverzija calls must pass the shared source API request budget");
+assert.ok(workerSource.includes("PUBLIC_API_RATE_LIMIT_PER_MINUTE") && workerSource.includes("perverzijaRequestOptions"), "public rate and provider request budgets must be configurable per environment");
 assert.ok(workerSource.includes("const robotsMeta = noIndex ?"), "route-specific robots metadata must be applied consistently");
 assert.ok(workerSource.includes("async scheduled(_controller, env)"), "privacy data-retention cleanup must run on schedule");
 assert.ok(workerSource.includes("DELETE FROM ad_events WHERE created_at < ?"), "advertising events must have a finite retention period");
@@ -843,12 +802,16 @@ assert.ok(workerSource.includes("DELETE FROM listing_feedback WHERE status IN ('
 assert.ok(workerSource.includes("async function submitListingFeedback"), "private feedback endpoint must exist");
 assert.ok(workerSource.includes('path === "/api/admin/feedback"'), "admin feedback queue endpoint must exist");
 assert.ok(workerSource.includes('path === "/api/admin/feedback/update"'), "admin feedback status and note updates must exist");
+assert.ok(workerSource.includes("ORDER BY CASE WHEN feedback_type") && workerSource.includes("OFFSET ?"), "safety reports must be prioritised and feedback must be server-side paginated");
+assert.ok(workerSource.includes('path === "/api/admin/content-blocklist/block"') && workerSource.includes("sceneIsBlocked"), "admins must be able to block reported content and all public catalogue routes must apply the blocklist");
 assert.ok(workerSource.includes('path === "/feedback" && request.method === "POST"'), "public feedback submission endpoint must exist");
 assert.ok(workerSource.includes("eight-submission-per-24-hour limit") || workerSource.includes("submissions > 8") || workerSource.includes("submissions || 0) > 8"), "public feedback must be rate limited");
 assert.ok(workerSource.includes('DELETE FROM listing_feedback WHERE status IN'), "closed reports must be removed after the stated retention period");
 assert.ok(workerSource.includes('hmac(secret, value || "unknown")'), "administrator IP rate-limit values must be keyed digests rather than plain IPs");
 assert.ok(appSource.includes("Good-faith statement: I believe in good faith"), "content removal notices must include a good-faith declaration");
 const adminJsSource = await readAdminFile(new URL("../public/admin.js", import.meta.url), "utf8");
+assert.ok(adminHtmlSource.includes('id="content-blocklist"') && adminJsSource.includes("/api/admin/content-blocklist"), "the admin panel must expose and manage the content blocklist");
+assert.ok(adminHtmlSource.includes('id="feedback-type-filter"') && adminJsSource.includes("feedbackPage") && adminJsSource.includes("feedbackCounts"), "the feedback queue must use server-side filters and pagination");
 assert.ok(adminHtmlSource.includes('id="feedback"') && adminJsSource.includes("/api/admin/feedback"), "the admin dashboard must manage private feedback and reports");
 assert.ok(adminHtmlSource.includes("Ad operations") && adminJsSource.includes("/api/admin/ads"), "admin dashboard must expose campaign management");
 assert.ok(adminHtmlSource.includes('id="video-analytics"') && adminJsSource.includes("/api/admin/video-analytics"), "admin dashboard must show outbound video referral analytics only");
@@ -873,6 +836,8 @@ assert.ok(appSource.includes("from_category=") && appSource.includes('query.from
 assert.ok(appSource.includes('"/catalogue/categories/" + categorySlug + "/videos"'), "related videos must include the originating category");
 assert.ok(appSource.includes('sortControl.value = lengthControl.value ? "duration"'), "length filters should sort shortest-first so 10+ and 30+ do not start with the same long clip");
 assert.ok(appSource.includes("failure.status = response.status"));
+assert.ok(appSource.includes("Math.min(50, Number(query.page") && appSource.includes("Math.min(50, reportedPages"), "the interface pager must never offer pages beyond the server catalogue limit");
+assert.ok(appSource.includes("trackingParameter") && appSource.includes("history.replaceState(history.state"), "the SPA must clean tracking identifiers from the browser URL before routing");
 for (const field of ["gender", "aliases", "scene_count", "first_scene", "last_scene", "top_studios", "costars", "top_tags"]) {
   assert.ok(appSource.includes(`["${field}"`), `performer profile should render documented field ${field}`);
 }

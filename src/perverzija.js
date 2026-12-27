@@ -17,19 +17,7 @@ const safeHttps = (value, { image = false } = {}) => {
   }
 };
 const cleanText = (value, max = 500) => typeof value === "string" ? value.trim().slice(0, max) : "";
-const normalizeLanguageHint = value => {
-  const raw = cleanText(typeof value === "object" ? value.code || value.name : value, 30).toLowerCase().replace(/_/g, "-");
-  const aliases = {
-    english:"en", german:"de", deutsch:"de", spanish:"es", español:"es", french:"fr", français:"fr",
-    portuguese:"pt", português:"pt", italian:"it", italiano:"it", russian:"ru", русский:"ru",
-    dutch:"nl", nederlands:"nl", polish:"pl", polski:"pl", turkish:"tr", türkçe:"tr",
-    japanese:"ja", 日本語:"ja", chinese:"zh", 中文:"zh", arabic:"ar", العربية:"ar",
-    hindi:"hi", हिन्दी:"hi", korean:"ko", 한국어:"ko"
-  };
-  if (aliases[raw]) return aliases[raw];
-  const code = raw.split("-")[0];
-  return ["en","de","es","fr","pt","it","ru","nl","pl","tr","ja","zh","ar","hi","ko"].includes(code) ? code : null;
-};
+
 const ref = value => value && typeof value === "object" ? {
   name: cleanText(value.name, 180),
   slug: cleanText(value.slug, 120)
@@ -100,7 +88,6 @@ export function normalizeScene(raw) {
     provider_label: SOURCE_LABEL,
     external_id: String(Number(raw.id)),
     title: cleanText(raw.title || raw.scene_title, 500) || "Untitled scene",
-    original_language: normalizeLanguageHint(raw.language || raw.lang || raw.locale || raw.language_code),
     description: cleanText(raw.description || raw.description_text || raw.synopsis, 1200),
     thumbnail,
     duration: durationLabel(durationSeconds),
@@ -128,6 +115,17 @@ export function normalizeScene(raw) {
   };
 }
 
+export function sceneIsBlocked(scene, blocklist) {
+  if (!scene || !blocklist) return false;
+  const id = String(scene.external_id || scene.id || "").replace(/^pvdb-/, "");
+  if (id && blocklist.videos?.has(id)) return true;
+  if (Array.isArray(scene.performers) && scene.performers.some(person => blocklist.performers?.has(String(person?.slug || "").toLowerCase()))) return true;
+  if (scene.studio?.slug && blocklist.studios?.has(String(scene.studio.slug).toLowerCase())) return true;
+  return false;
+}
+
+const MAX_CATALOGUE_PAGE = 50;
+const MAX_CATALOGUE_PAGE_SIZE = 36;
 const allowed = new Set([
   "q", "page", "per_page", "sort", "kind", "studio", "network", "performer", "tag",
   "released_after", "released_before", "added_after", "added_before", "min_duration",
@@ -176,7 +174,7 @@ function validateQuery(input) {
   const aliases = new Set(["query", "categories", "tags", "performers", "studios", "content_type", "min_duration_seconds", "max_duration_seconds", "orientation", "period", "exclude_id", "count"]);
   for (const [key, value] of input) {
     if (!allowed.has(key) && !aliases.has(key)) return "Unsupported query parameter.";
-    if (key === "page" && (!/^[0-9]+$/.test(value) || Number(value) < 1 || Number(value) > 10000)) return "Invalid page number.";
+    if (key === "page" && (!/^[0-9]+$/.test(value) || Number(value) < 1 || Number(value) > MAX_CATALOGUE_PAGE)) return "Page limit reached. Browse within the first 50 catalogue pages.";
     if (key === "per_page" && (!/^[0-9]+$/.test(value) || Number(value) < 1 || Number(value) > 100)) return "Invalid page size.";
   }
   return null;
@@ -200,7 +198,7 @@ function mapQuery(params, { forList = false } = {}) {
     else if (key === "max_duration_seconds") target = "max_duration";
     else if (key === "orientation" || key === "period" || key === "exclude_id") continue;
     if (!allowed.has(target)) continue;
-    if (target === "page" && (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > 10000)) continue;
+    if (target === "page" && (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > MAX_CATALOGUE_PAGE)) continue;
     if (target === "per_page" && (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > 100)) value = "24";
     if (target === "kind" && !["scene", "movie", "vr"].includes(value)) continue;
     if (["released_after", "released_before", "added_after", "added_before"].includes(target) && !validDate(value)) continue;
@@ -222,7 +220,63 @@ function mapQuery(params, { forList = false } = {}) {
   return out;
 }
 
-async function request(path, params = new URLSearchParams()) {
+const sourceBudgetFallback = new Map();
+const sourceBudgetBound = (value, fallback, maximum) => {
+  const parsed = Number.parseInt(String(value ?? ""), 10);
+  return Number.isFinite(parsed) ? Math.min(maximum, Math.max(1, parsed)) : fallback;
+};
+
+async function reserveSourceApiRequest(db, options = {}) {
+  const minuteLimit = sourceBudgetBound(options.maxRequestsPerMinute, 240, 5000);
+  const hourLimit = sourceBudgetBound(options.maxRequestsPerHour, 6000, 100000);
+  const now = Date.now();
+  const minuteStart = Math.floor(now / 60000) * 60000;
+  const hourStart = Math.floor(now / 3600000) * 3600000;
+  const buckets = [
+    { key: "perverzija:minute", start: minuteStart, limit: minuteLimit, retry: 60 },
+    { key: "perverzija:hour", start: hourStart, limit: hourLimit, retry: 3600 }
+  ];
+
+  if (db) {
+    try {
+      await db.batch(buckets.map(bucket => db.prepare(`INSERT INTO source_api_budget (bucket_key,requests,window_started_at)
+        VALUES (?,1,?)
+        ON CONFLICT(bucket_key) DO UPDATE SET
+          requests=CASE WHEN source_api_budget.window_started_at<>excluded.window_started_at THEN 1 ELSE source_api_budget.requests+1 END,
+          window_started_at=excluded.window_started_at`).bind(bucket.key, bucket.start)));
+      const result = await db.prepare("SELECT bucket_key,requests FROM source_api_budget WHERE bucket_key IN (?,?)")
+        .bind(buckets[0].key, buckets[1].key).all();
+      const counts = new Map((result.results || []).map(row => [row.bucket_key, Number(row.requests || 0)]));
+      const exceeded = buckets.find(bucket => (counts.get(bucket.key) || 0) > bucket.limit);
+      return exceeded ? { allowed: false, retry: exceeded.retry } : { allowed: true };
+    } catch (error) {
+      if (!/no such table/i.test(error?.message || "")) return { allowed: false, unavailable: true };
+      // Until migration 0008 is installed, use a bounded per-isolate fallback.
+    }
+  }
+
+  for (const bucket of buckets) {
+    const previous = sourceBudgetFallback.get(bucket.key);
+    const count = previous?.start === bucket.start ? previous.count + 1 : 1;
+    sourceBudgetFallback.set(bucket.key, { start: bucket.start, count });
+    if (count > bucket.limit) return { allowed: false, retry: bucket.retry };
+  }
+  if (sourceBudgetFallback.size > 100) {
+    for (const [key, value] of sourceBudgetFallback) {
+      const bucket = buckets.find(item => item.key === key);
+      if (!bucket || value.start !== bucket.start) sourceBudgetFallback.delete(key);
+    }
+  }
+  return { allowed: true };
+}
+
+async function request(path, params = new URLSearchParams(), options = {}) {
+  const budget = await reserveSourceApiRequest(options.db, options);
+  if (!budget.allowed) {
+    return budget.unavailable
+      ? { status: 503, body: { error: "The catalogue source budget is temporarily unavailable." } }
+      : { status: 429, retry: budget.retry, body: { error: "The catalogue source request budget has been reached. Please retry later." } };
+  }
   const url = new URL(BASE + path);
   for (const [key, value] of params) url.searchParams.set(key, value);
   try {
@@ -357,13 +411,13 @@ function matchesCategory(raw, categorySlug) {
   return true;
 }
 
-async function listSceneBatch(path, input = new URLSearchParams(), { tagSlug = null, categorySlug = null } = {}) {
+async function listSceneBatch(path, input = new URLSearchParams(), { tagSlug = null, categorySlug = null, blocked = null, db = null, maxRequestsPerMinute, maxRequestsPerHour } = {}) {
   const invalid = validateQuery(input);
   if (invalid) return { status: 400, body: { error: invalid } };
 
   const page = Number(input.get("page") || 1);
   const requestedPageSize = Number(input.get("per_page") || 36);
-  const pageSize = Math.min(36, Math.max(1, requestedPageSize));
+  const pageSize = Math.min(MAX_CATALOGUE_PAGE_SIZE, Math.max(1, requestedPageSize));
   const startIndex = (page - 1) * pageSize;
   const endIndex = page * pageSize;
   const minDuration = Number(input.get("min_duration_seconds") || input.get("min_duration") || 0);
@@ -386,7 +440,7 @@ async function listSceneBatch(path, input = new URLSearchParams(), { tagSlug = n
   for (let sourcePage = 1; sourcePage <= scanLimit; sourcePage++) {
     const pageParams = new URLSearchParams(params);
     pageParams.set("page", String(sourcePage));
-    const result = await request(path, pageParams);
+    const result = await request(path, pageParams, { db, maxRequestsPerMinute, maxRequestsPerHour });
     if (result.status !== 200) {
       if (pagesFetched === 0) return result;
       break;
@@ -408,7 +462,7 @@ async function listSceneBatch(path, input = new URLSearchParams(), { tagSlug = n
       if (categorySlug && !matchesCategory(raw, categorySlug)) continue;
 
       const scene = normalizeScene(raw);
-      if (!scene) continue;
+      if (!scene || sceneIsBlocked(scene, blocked)) continue;
       const seconds = scene.duration_seconds;
       if (minDuration && (seconds == null || seconds < minDuration)) continue;
       if (maxDuration && (seconds == null || seconds > maxDuration)) continue;
@@ -457,19 +511,21 @@ async function listSceneBatch(path, input = new URLSearchParams(), { tagSlug = n
 }
 
 
-export async function listScenes(input = new URLSearchParams()) {
+export async function listScenes(input = new URLSearchParams(), options = {}) {
+  const { blocked = null } = options;
   const categorySlug = cleanText(input.get("categories"), 100).toLowerCase();
   if (categorySlug) {
     const tagSlug = CATEGORY_TAGS[categorySlug];
     if (!tagSlug) return { status: 400, body: { error: "Invalid category filter." } };
     const params = new URLSearchParams(input);
     params.delete("categories");
-    return listSceneBatch(`/tags/${tagSlug}/scenes`, params, { tagSlug, categorySlug });
+    return listSceneBatch(`/tags/${tagSlug}/scenes`, params, { ...options, tagSlug, categorySlug, blocked });
   }
-  return listSceneBatch("/scenes", input);
+  return listSceneBatch("/scenes", input, options);
 }
 
-export async function listTagScenes(slug, input = new URLSearchParams(), { category = false } = {}) {
+export async function listTagScenes(slug, input = new URLSearchParams(), options = {}) {
+  const { category = false, blocked = null } = options;
   if (!/^[a-z0-9-]{1,100}$/i.test(String(slug))) {
     return { status: 400, body: { error: "Invalid tag." } };
   }
@@ -478,21 +534,23 @@ export async function listTagScenes(slug, input = new URLSearchParams(), { categ
     return { status: 400, body: { error: "Invalid tag." } };
   }
   return listSceneBatch(`/tags/${tagSlug}/scenes`, input, {
+    ...options,
     tagSlug,
-    categorySlug: category ? String(slug).toLowerCase() : null
+    categorySlug: category ? String(slug).toLowerCase() : null,
+    blocked
   });
 }
 
-export async function getScene(id) {
+export async function getScene(id, options = {}) {
   const match = String(id).match(/^(?:pvdb-)?(\d{1,12})$/);
   if (!match) return { status: 400, body: { error: "Invalid scene ID." } };
-  const result = await request(`/scenes/${match[1]}`);
+  const result = await request(`/scenes/${match[1]}`, new URLSearchParams(), options);
   if (result.status !== 200) return result;
   const scene = normalizeScene(result.data.data);
   return scene ? { status: 200, body: scene } : { status: 404, body: { error: "Scene is not available for linking." } };
 }
 
-export async function listTaxonomy(type, input = new URLSearchParams()) {
+export async function listTaxonomy(type, input = new URLSearchParams(), options = {}) {
   const invalid = validateQuery(input);
   if (invalid) return { status: 400, body: { error: invalid } };
   if (type === "categories") {
@@ -501,7 +559,7 @@ export async function listTaxonomy(type, input = new URLSearchParams()) {
     // decorative category that silently falls back to the general catalogue.
     const checked = await Promise.all(CURATED_CATEGORIES.map(async item => {
       if (query && !item.name.toLowerCase().includes(query)) return null;
-      const tag = await request(`/tags/${CATEGORY_TAGS[item.slug]}`);
+      const tag = await request(`/tags/${CATEGORY_TAGS[item.slug]}`, new URLSearchParams(), options);
       if (tag.status !== 200) return null;
       const raw = tag.data?.data || tag.data;
       if (!raw || raw.slug !== CATEGORY_TAGS[item.slug]) return null;
@@ -519,7 +577,7 @@ export async function listTaxonomy(type, input = new URLSearchParams()) {
   const path = ({ tags: "tags", performers: "performers", studios: "studios", platforms: "studios" })[type];
   if (!path) return { status: 400, body: { error: "Invalid taxonomy type." } };
   const params = mapQuery(input, { forList: true });
-  const result = await request(`/${path}`, params);
+  const result = await request(`/${path}`, params, options);
   if (result.status !== 200) return result;
   const values = Array.isArray(result.data.data) ? result.data.data : [];
   const results = values.map(item => ({
@@ -544,9 +602,9 @@ export async function listTaxonomy(type, input = new URLSearchParams()) {
   };
 }
 
-export async function getPerformer(slug) {
+export async function getPerformer(slug, options = {}) {
   if (!/^[a-z0-9-]{1,100}$/i.test(String(slug))) return { status: 400, body: { error: "Invalid performer." } };
-  const result = await request(`/performers/${slug}`);
+  const result = await request(`/performers/${slug}`, new URLSearchParams(), options);
   if (result.status !== 200) return result;
   const item = result.data.data || {};
   const names = values => Array.isArray(values)
