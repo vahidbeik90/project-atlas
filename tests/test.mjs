@@ -554,12 +554,12 @@ assert.ok(appSource.includes("function sourceViewsElement") && appSource.include
 assert.ok(!appSource.includes("Source-reported views plus Pornigo referrals") && !appSource.includes("item?.outbound_clicks"), "public pages must not combine or display Pornigo referral totals");
 assert.ok(appSource.includes("not added to public view totals or displayed as public counters"), "the privacy notice must explain that referral totals remain private");
 assert.ok(appSource.includes('"/videos/trending"') && appSource.includes('"/videos/most-clicked"'), "Trending and Most Clicked pages should use their dedicated endpoints");
-assert.ok(publicHtmlSource.includes('id="home-nav"') && publicHtmlSource.includes('href="/categories"'), "catalogue navigation must remain in its original homepage area");
-assert.ok(publicHtmlSource.includes('.home-nav{max-width:1480px') && publicHtmlSource.includes('flex-wrap:nowrap'), "homepage navigation must be compact and horizontally scrollable on mobile, not oversized grid cards");
+assert.ok(publicHtmlSource.includes('class="site-menu-panel"') && publicHtmlSource.includes('href="/categories"'), "catalogue navigation must be available in the Explore menu");
+assert.ok(publicHtmlSource.includes('.site-menu-panel{position:absolute') && publicHtmlSource.includes('width:min(260px') && publicHtmlSource.includes("flex-direction:column"), "Explore navigation must remain a compact dropdown instead of oversized grid cards");
 assert.ok(publicHtmlSource.includes('.detail-tag-list{max-height:116px'), "video tags should show no more than about three rows before expanding");
 
 assert.ok(!publicHtmlSource.slice(publicHtmlSource.indexOf("<footer>")).includes('aria-label="Explore the catalogue"'), "catalogue navigation must not be moved to the footer");
-assert.ok(appSource.includes('homeNav.hidden = Boolean(page)'), "the homepage catalogue navigation must be hidden on video and other internal pages");
+assert.ok(!appSource.includes('homeNav.hidden = Boolean(page)'), "the obsolete homepage-only navigation toggle must not be required by the current Explore menu");
 assert.ok(appSource.includes("searchFocusGuardActive") && appSource.includes('if (searchFocusGuardActive)'), "Android Back while search is focused should dismiss the search keyboard without navigating");
 assert.ok(appSource.includes("suppressSearchPopstate") && appSource.includes("history.back()"), "search focus history guard should clean up without consuming the next real navigation");
 

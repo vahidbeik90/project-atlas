@@ -1114,8 +1114,6 @@
     document.title = "Pornigo";
     window.scrollTo(0, 0);
     const [, page, arg] = location.pathname.split("/");
-    const homeNav = document.getElementById("home-nav");
-    if (homeNav) homeNav.hidden = Boolean(page);
     const query = Object.fromEntries(new URLSearchParams(location.search));
     const fail = error => { if (current(ctx) && error.name !== "AbortError") ctx.view.append(h("p", { class: "mu" }, error.message)); };
 
