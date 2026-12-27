@@ -297,8 +297,7 @@ const legacyRateLimitRequest = () => worker.fetch(new Request("https://x.dev/api
 assert.equal((await legacyRateLimitRequest()).status, 200, "a missing 0008 table must not break public catalogue reads");
 assert.equal((await legacyRateLimitRequest()).status, 429, "the temporary fallback must still enforce the configured public request ceiling");
 assert.equal(legacyRateLimitDb.publicApiRateLimits.size, 0, "missing migration fallback must not persist a raw client identifier");
-assert.ok(calls.some(value => value.includes("q=a")), "tracking parameters must not alter the actual search term");
-assert.ok(!calls.some(value => /utm_|fbclid|gclid/i.test(value)), "campaign tracking parameters must be removed before requests reach the source API");
+assert.ok(calls.some(value => value.includes("q=a")), "tracking parameters must not alter the actual search term");assert.ok(!calls.some(value => /utm_|fbclid|gclid/i.test(value)), "campaign tracking parameters must be removed before requests reach the source API");
 const suggestionsResponse = await get("/api/suggest?q=ass");
 assert.equal(suggestionsResponse.status, 200);
 const suggestionsData = await suggestionsResponse.json();
@@ -419,10 +418,7 @@ const privacyRequest = await worker.fetch(new Request("https://x.dev/api/feedbac
 assert.equal(privacyRequest.status, 201, "privacy requests must be accepted into the private admin queue");
 const advertiserEnquiry = await worker.fetch(new Request("https://x.dev/api/feedback", {
   method: "POST", headers: { origin: "https://x.dev", "cf-connecting-ip": "203.0.113.13", "content-type": "application/json" },
-  body: JSON.stringify({ feedback_type: "advertiser", reporter_name: "Media Buyer", reporter_email: "buyer@example.com", source_url: "https://brand.example/campaign", details: "Company / brand: Example Brand
-Preferred placement: home_top
-Target countries: AT, DE
-Campaign details: Premium brand campaign enquiry." })
+  body: JSON.stringify({ feedback_type: "advertiser", reporter_name: "Media Buyer", reporter_email: "buyer@example.com", source_url: "https://brand.example/campaign", details: "Company / brand: Example Brand\nPreferred placement: home_top\nTarget countries: AT, DE\nCampaign details: Premium brand campaign enquiry." })
 }), feedbackEnv);
 assert.equal(advertiserEnquiry.status, 201, "advertising enquiries must be accepted into the private admin queue");
 const privateQueueDenied = await worker.fetch(new Request("https://x.dev/api/admin/feedback?status=all"), feedbackEnv);
@@ -597,8 +593,7 @@ assert.equal(db.videos.get("999"), undefined, "removed unknown video should not 
 const thirdRun = await runCatalogueSync(syncEnv, "cron");
 assert.equal(thirdRun.status, "partial");
 assert.equal(db.state.next_page, 2, "incremental cursor must be resumable");
-assert.ok(db.state.query_since, "incremental checkpoint must retain its updated_since window");
-const fourthRun = await runCatalogueSync(syncEnv, "cron");
+assert.ok(db.state.query_since, "incremental checkpoint must retain its updated_since window");const fourthRun = await runCatalogueSync(syncEnv, "cron");
 assert.equal(fourthRun.status, "success");
 assert.equal(db.state.next_page, 1);
 assert.equal(db.videos.size, 4);
