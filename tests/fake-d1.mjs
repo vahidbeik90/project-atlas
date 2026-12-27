@@ -280,9 +280,10 @@ export class FakeD1 {
         created_at: previous?.created_at || created_at, updated_at });
       return { meta: { changes: 1 } };
     }
-    if (/INSERT INTO ad_events/i.test(q)) {
-      const [creative_id,placement,event_type,country_code,created_at] = values;
-      this.adEvents.push({ creative_id,placement,event_type,country_code,created_at });
+    if (/INSERT OR IGNORE INTO ad_events/i.test(q)) {
+      const [creative_id,placement,event_type,country_code,created_at,token_id] = values;
+      if (this.adEvents.some(event => event.token_id === token_id && event.event_type === event_type)) return { meta: { changes: 0 } };
+      this.adEvents.push({ creative_id,placement,event_type,country_code,created_at,token_id });
       return { meta: { changes: 1 } };
     }
     if (/INSERT INTO sync_locks/i.test(q)) {
