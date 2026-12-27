@@ -1,5 +1,5 @@
 import { catalogueStats, recentSyncRuns } from "./catalogue.js";
-import { AD_PLACEMENTS, listPublicAds, listAdminAds, saveAdCreative, recordAdEvent } from "./ads.js";
+import { AD_PLACEMENTS, listPublicAds, attachAdEventTokens, listAdminAds, saveAdCreative, recordAdEvent } from "./ads.js";
 import { listScenes as listPerverzijaScenes, listTaxonomy as listPerverzijaTaxonomy, getPerformer as getPerverzijaPerformer, getScene as getPerverzijaScene, listTagScenes as listPerverzijaTagScenes, sceneIsBlocked } from "./perverzija.js";
 
 const CSP = `default-src 'self'; script-src 'self'; img-src 'self' data: https:; media-src 'self' https:; frame-src 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`;
@@ -737,15 +737,18 @@ async function publicApi(request, env, url) {
     try { body = await requestJson(request, 1024); }
     catch { return jsonResponse({ error: "Invalid event request" }, 400); }
     try {
-      await recordAdEvent(env.DB, body, request.cf?.country || request.headers.get("cf-ipcountry") || "XX");
-      return jsonResponse({ recorded: true }, 202);
+      const result = await recordAdEvent(env.DB, body, request.cf?.country || request.headers.get("cf-ipcountry") || "XX", env.AD_EVENT_SECRET);
+      return result.duplicate
+        ? jsonResponse({ error: "This advertising event was already recorded." }, 409)
+        : jsonResponse({ recorded: true }, 202);
     } catch (error) { return jsonResponse({ error: error.message || "Event could not be recorded." }, 400); }
   }
   if (request.method === "GET" && path === "/ads") {
     const placement = url.searchParams.get("placement") || "";
     if (!AD_PLACEMENTS.includes(placement)) return jsonResponse({ error: "Invalid ad placement" }, 400);
+    if (!env.AD_EVENT_SECRET || env.AD_EVENT_SECRET.length < 32) return jsonResponse({ error: "Advertising event verification is not configured." }, 503);
     const ads = await listPublicAds(env.DB, placement, request.cf?.country || request.headers.get("cf-ipcountry") || "XX");
-    return jsonResponse({ ads });
+    return jsonResponse({ ads: await attachAdEventTokens(ads, env.AD_EVENT_SECRET) });
   }
   if (request.method !== "GET" && request.method !== "HEAD") return jsonResponse({ error: "Method not allowed" }, 405, { allow: "GET, HEAD" });
   let blocked;
