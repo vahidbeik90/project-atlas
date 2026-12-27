@@ -41,7 +41,30 @@ export function validateCreative(input = {}) {
     media_url: null, skip_after_seconds: 5, enabled: enabled ? 1 : 0, countries_json: JSON.stringify(countries) };
 }
 
-export async function listPublicAds(db, placement, countryCode = "XX") {
+
+function b64url(bytes) {
+  let binary = "";
+  for (const byte of new Uint8Array(bytes)) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
+}
+function fromB64url(value) {
+  const normalized = String(value).replace(/-/g, "+").replace(/_/g, "/");
+  const binary = atob(normalized + "=".repeat((4 - normalized.length % 4) % 4));
+  return Uint8Array.from(binary, char => char.charCodeAt(0));
+}
+async function hmac(secret, value) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(value)));
+}
+export async function attachAdEventTokens(ads, secret, now = Date.now()) {
+  if (typeof secret !== "string" || secret.length < 32) throw new Error("AD_EVENT_SECRET must contain at least 32 characters.");
+  return Promise.all(ads.map(async ad => {
+    const claims = { id: ad.id, placement: ad.placement, issued_at: now, token_id: b64url(crypto.getRandomValues(new Uint8Array(18))) };
+    const payload = b64url(new TextEncoder().encode(JSON.stringify(claims)));
+    return { ...ad, event_token: payload + "." + b64url(await hmac(secret, payload)) };
+  }));
+}
+\nexport async function listPublicAds(db, placement, countryCode = "XX") {
   if (!db || !AD_PLACEMENTS.includes(placement)) return [];
   let rows;
   try {
@@ -83,16 +106,31 @@ export async function saveAdCreative(db, input) {
   return { id: creative.id, enabled: Boolean(creative.enabled) };
 }
 
-export async function recordAdEvent(db, input, countryCode = "XX") {
-  if (!db) return false;
-  const id = String(input.id || "");
-  const placement = String(input.placement || "");
+export async function recordAdEvent(db, input, countryCode = "XX", secret, now = Date.now()) {
+  if (!db) throw new Error("Advertising event storage is unavailable.");
+  if (typeof secret !== "string" || secret.length < 32) throw new Error("Advertising event verification is not configured.");
   const eventType = String(input.event_type || "");
-  if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(id) || !AD_PLACEMENTS.includes(placement) || !AD_EVENTS.includes(eventType)) {
-    throw new Error("Invalid advertising event.");
+  if (!AD_EVENTS.includes(eventType)) throw new Error("Invalid advertising event.");
+  const parts = String(input.event_token || "").split(".");
+  if (parts.length !== 2 || parts.some(part => !part || part.length > 2048)) throw new Error("A valid server-issued advertising event token is required.");
+  let claims;
+  try {
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+    if (!await crypto.subtle.verify("HMAC", key, fromB64url(parts[1]), new TextEncoder().encode(parts[0]))) throw new Error("Invalid signature.");
+    claims = JSON.parse(new TextDecoder().decode(fromB64url(parts[0])));
+  } catch { throw new Error("Invalid advertising event token."); }
+  if (!claims || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(String(claims.id || "")) ||
+      !AD_PLACEMENTS.includes(claims.placement) || !/^[A-Za-z0-9_-]{20,40}$/.test(String(claims.token_id || "")) ||
+      !Number.isFinite(claims.issued_at) || now < claims.issued_at - 30000 || now - claims.issued_at > 15 * 60 * 1000) {
+    throw new Error("Advertising event token has expired or is invalid.");
+  }
+  const creative = await db.prepare("SELECT id,placement,enabled FROM ad_creatives WHERE id=? LIMIT 1").bind(claims.id).first();
+  if (!creative || Number(creative.enabled) !== 1 || creative.placement !== claims.placement) {
+    throw new Error("The advertising campaign is no longer active for this placement.");
   }
   const country = /^[A-Z]{2}$/.test(String(countryCode || "").toUpperCase()) ? String(countryCode).toUpperCase() : "XX";
-  await db.prepare("INSERT INTO ad_events (creative_id,placement,event_type,country_code,created_at) VALUES (?,?,?,?,?)")
-    .bind(id, placement, eventType, country, new Date().toISOString()).run();
-  return true;
+  const result = await db.prepare("INSERT OR IGNORE INTO ad_events (creative_id,placement,event_type,country_code,created_at,token_id) VALUES (?,?,?,?,?,?)")
+    .bind(claims.id, claims.placement, eventType, country, new Date(now).toISOString(), claims.token_id).run();
+  if (Number(result?.meta?.changes || 0) !== 1) return { recorded: false, duplicate: true };
+  return { recorded: true, duplicate: false };
 }
