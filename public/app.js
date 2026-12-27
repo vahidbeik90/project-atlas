@@ -827,7 +827,11 @@
     const params = { ...query, ...fixed, per_page: 36 };
     ctx.deferScrollRestore = true;
     const nav = h("div");
-    const list = section(ctx, title || (query.query ? `Results for “${query.query}”` : "Videos"), endpoint, params, data => nav.replaceChildren(pager({ ...query, ...fixed }, data, location.pathname)));
+    const list = section(ctx, title || (query.query ? `Results for “${query.query}”` : "Videos"), endpoint, params, data => {
+      const pageNav = pager({ ...query, ...fixed }, data, location.pathname);
+      nav.replaceChildren();
+      if (pageNav) nav.append(pageNav);
+    });
     ctx.view.append(filterForm, list, nav);
   }
 
