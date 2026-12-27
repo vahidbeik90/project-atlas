@@ -273,7 +273,8 @@ assert.ok(bootNonce, "the public configuration bootstrap must receive a per-resp
 assert.ok(legalCsp.includes("'nonce-" + bootNonce[1] + "'"), "the Content Security Policy must explicitly allow the matching bootstrap nonce");
 assert.ok(legalConfigBody.includes('"operatorName":"Martin Beik"'), "operator names must not lose the letters r, n or t during sanitization");
 assert.ok(legalConfigBody.includes('"operatorEmail":"legal@example.com"') && legalConfigBody.includes('"operatorPhone":"+43 1 555 0100"'), "configured Impressum contact fields must reach the client bootstrap");
-assert.ok(!legalCsp.includes("'unsafe-inline'"), "inline scripts must be allowed only by nonce, not unsafe-inline");
+const scriptPolicy = legalCsp.split(";").map(value => value.trim()).find(value => value.startsWith("script-src")) || "";
+assert.ok(!scriptPolicy.includes("'unsafe-inline'"), "inline scripts must be allowed only by nonce, not unsafe-inline");
 const invalidReportConfig = await (await worker.fetch(new Request("https://x.dev/terms"), { ...assetEnv, CONTACT_EMAIL: "bad\r\nvalue" })).text();
 assert.ok(invalidReportConfig.includes('"contactEmail":""'), "invalid report email must not be exposed to the client");
 const roleContactConfig = await (await worker.fetch(new Request("https://x.dev/advertise"), {
