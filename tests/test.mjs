@@ -696,14 +696,14 @@ assert.ok(workerSource.includes('path === "/api/admin/feedback"'), "admin feedba
 assert.ok(workerSource.includes('path === "/api/admin/feedback/update"'), "admin feedback status and note updates must exist");
 assert.ok(workerSource.includes("ORDER BY CASE WHEN feedback_type") && workerSource.includes("OFFSET ?"), "safety reports must be prioritised and feedback must be server-side paginated");
 assert.ok(workerSource.includes('path === "/api/admin/content-blocklist/block"') && workerSource.includes("sceneIsBlocked"), "admins must be able to block reported content and all public catalogue routes must apply the blocklist");
-assert.ok(adminHtmlSource.includes('id="content-blocklist"') && adminJsSource.includes("/api/admin/content-blocklist"), "the admin panel must expose and manage the content blocklist");
-assert.ok(adminHtmlSource.includes('id="feedback-type-filter"') && adminJsSource.includes("feedbackPage") && adminJsSource.includes("feedbackCounts"), "the feedback queue must use server-side filters and pagination");
 assert.ok(workerSource.includes('path === "/feedback" && request.method === "POST"'), "public feedback submission endpoint must exist");
 assert.ok(workerSource.includes("eight-submission-per-24-hour limit") || workerSource.includes("submissions > 8") || workerSource.includes("submissions || 0) > 8"), "public feedback must be rate limited");
 assert.ok(workerSource.includes('DELETE FROM listing_feedback WHERE status IN'), "closed reports must be removed after the stated retention period");
 assert.ok(workerSource.includes('hmac(secret, value || "unknown")'), "administrator IP rate-limit values must be keyed digests rather than plain IPs");
 assert.ok(appSource.includes("Good-faith statement: I believe in good faith"), "content removal notices must include a good-faith declaration");
 const adminJsSource = await readAdminFile(new URL("../public/admin.js", import.meta.url), "utf8");
+assert.ok(adminHtmlSource.includes('id="content-blocklist"') && adminJsSource.includes("/api/admin/content-blocklist"), "the admin panel must expose and manage the content blocklist");
+assert.ok(adminHtmlSource.includes('id="feedback-type-filter"') && adminJsSource.includes("feedbackPage") && adminJsSource.includes("feedbackCounts"), "the feedback queue must use server-side filters and pagination");
 assert.ok(adminHtmlSource.includes('id="feedback"') && adminJsSource.includes("/api/admin/feedback"), "the admin dashboard must manage private feedback and reports");
 assert.ok(adminHtmlSource.includes("Ad operations") && adminJsSource.includes("/api/admin/ads"), "admin dashboard must expose campaign management");
 assert.ok(adminHtmlSource.includes('id="video-analytics"') && adminJsSource.includes("/api/admin/video-analytics"), "admin dashboard must show outbound video referral analytics only");
