@@ -172,7 +172,7 @@
     return adCache.get(placement);
   }
   function recordAdEvent(ad, placement, eventType) {
-    const body = JSON.stringify({ id: ad.id, placement, event_type: eventType });
+    const body = JSON.stringify({ event_token: ad.event_token, event_type: eventType });
     try {
       if (navigator.sendBeacon && navigator.sendBeacon("/api/ad-events", new Blob([body], { type: "application/json" }))) return;
     } catch {}
