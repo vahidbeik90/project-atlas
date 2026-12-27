@@ -297,10 +297,7 @@ const legacyRateLimitRequest = () => worker.fetch(new Request("https://x.dev/api
 assert.equal((await legacyRateLimitRequest()).status, 200, "a missing 0008 table must not break public catalogue reads");
 assert.equal((await legacyRateLimitRequest()).status, 429, "the temporary fallback must still enforce the configured public request ceiling");
 assert.equal(legacyRateLimitDb.publicApiRateLimits.size, 0, "missing migration fallback must not persist a raw client identifier");
-assert.ok(calls.some(value => value.includes("q=a")), "tracking parameters must not alter the actual search term");
-assert.ok(!calls.some(value => /utm_|fbclid|gclid/i.test(value)), "campaign tracking parameters must be removed before requests reach the source API");
-const suggestionsResponse = await get("/api/suggest?q=ass");
-assert.equal(suggestionsResponse.status, 200);
+assert.ok(calls.some(value => value.includes("q=a")), "tracking parameters must not alter the actual search term");assert.ok(!calls.some(value => /utm_|fbclid|gclid/i.test(value)), "campaign tracking parameters must be removed before requests reach the source API");const suggestionsResponse = await get("/api/suggest?q=ass");assert.equal(suggestionsResponse.status, 200);
 const suggestionsData = await suggestionsResponse.json();
 assert.ok([...(suggestionsData.performers || []), ...(suggestionsData.categories || [])].every(item =>
   String(item.name || "").toLowerCase().split(/[^a-z0-9]+/).some(token => token.startsWith("ass"))
@@ -476,10 +473,11 @@ assert.equal(availablePublicScene.status, 200, "an unblocked video should be vis
 globalThis.fetch = previousBlockFetch;
 
 
-const emptyPublicAds = await worker.fetch(new Request("https://x.dev/api/ads?placement=preroll"), assetEnv);
+const emptyPublicAds = await worker.fetch(new Request("https://x.dev/api/ads?placement=preroll"), { ...assetEnv, AD_EVENT_SECRET: "a".repeat(40) });
 assert.equal(emptyPublicAds.status, 200);
 assert.deepEqual((await emptyPublicAds.json()).ads, [], "the public site must fail closed when no ad campaign is configured");
 const adsDb = new FakeD1();
+const adEnv = { ...assetEnv, DB: adsDb, AD_EVENT_SECRET: "a".repeat(40) };
 const adsAdminHeaders = { origin: "https://x.dev", cookie: sessionCookie.split(";")[0], "content-type": "application/json" };
 const disabledPreroll = {
   id: "test-preroll", name: "Test pre-roll", placement: "preroll", target_url: "https://advertiser.example/",
@@ -487,15 +485,15 @@ const disabledPreroll = {
 };
 const savedPreroll = await worker.fetch(new Request("https://x.dev/api/admin/ads", {
   method: "POST", headers: adsAdminHeaders, body: JSON.stringify(disabledPreroll)
-}), { ...assetEnv, DB: adsDb, ADMIN_SESSION_SECRET: "x".repeat(40) });
+}), { ...adEnv, ADMIN_SESSION_SECRET: "x".repeat(40) });
 assert.equal(savedPreroll.status, 200, "authenticated admin may save a disabled pre-roll campaign");
-const publicDisabled = await worker.fetch(new Request("https://x.dev/api/ads?placement=preroll"), { ...assetEnv, DB: adsDb });
+const publicDisabled = await worker.fetch(new Request("https://x.dev/api/ads?placement=preroll"), adEnv);
 assert.deepEqual((await publicDisabled.json()).ads, [], "disabled pre-roll campaigns must never be served");
 const enabledPreroll = await worker.fetch(new Request("https://x.dev/api/admin/ads", {
   method: "POST", headers: adsAdminHeaders, body: JSON.stringify({ ...disabledPreroll, enabled: true })
-}), { ...assetEnv, DB: adsDb, ADMIN_SESSION_SECRET: "x".repeat(40) });
+}), { ...adEnv, ADMIN_SESSION_SECRET: "x".repeat(40) });
 assert.equal(enabledPreroll.status, 200);
-const activePreroll = await worker.fetch(new Request("https://x.dev/api/ads?placement=preroll"), { ...assetEnv, DB: adsDb });
+const activePreroll = await worker.fetch(new Request("https://x.dev/api/ads?placement=preroll"), adEnv);
 const activeAds = await activePreroll.json();
 assert.equal(activeAds.ads.length, 1);
 assert.equal(activeAds.ads[0].format, "video");
@@ -508,19 +506,30 @@ const bannerSaved = await worker.fetch(new Request("https://x.dev/api/admin/ads"
   })
 }), { ...assetEnv, DB: adsDb, ADMIN_SESSION_SECRET: "x".repeat(40) });
 assert.equal(bannerSaved.status, 200);
-const wrongCountry = await worker.fetch(new Request("https://x.dev/api/ads?placement=detail_related", { headers: { "cf-ipcountry": "US" } }), { ...assetEnv, DB: adsDb });
+const wrongCountry = await worker.fetch(new Request("https://x.dev/api/ads?placement=detail_related", { headers: { "cf-ipcountry": "US" } }), adEnv);
 assert.deepEqual((await wrongCountry.json()).ads, [], "country-targeted ads must not be sent to other countries");
-const allowedCountry = await worker.fetch(new Request("https://x.dev/api/ads?placement=detail_related", { headers: { "cf-ipcountry": "AT" } }), { ...assetEnv, DB: adsDb });
-assert.equal((await allowedCountry.json()).ads.length, 1);
+const allowedCountry = await worker.fetch(new Request("https://x.dev/api/ads?placement=detail_related", { headers: { "cf-ipcountry": "AT" } }), adEnv);
+const allowedCountryData = await allowedCountry.json();
+assert.equal(allowedCountryData.ads.length, 1);
 const eventResponse = await worker.fetch(new Request("https://x.dev/api/ad-events", {
   method: "POST", headers: { origin: "https://x.dev", "content-type": "application/json" },
-  body: JSON.stringify({ id: "test-banner", placement: "detail_related", event_type: "impression" })
-}), { ...assetEnv, DB: adsDb });
+  body: JSON.stringify({ event_token: allowedCountryData.ads[0].event_token, event_type: "impression" })
+}), adEnv);
 assert.equal(eventResponse.status, 202);
+const duplicateEventResponse = await worker.fetch(new Request("https://x.dev/api/ad-events", {
+  method: "POST", headers: { origin: "https://x.dev", "content-type": "application/json" },
+  body: JSON.stringify({ event_token: allowedCountryData.ads[0].event_token, event_type: "impression" })
+}), adEnv);
+assert.equal(duplicateEventResponse.status, 409, "replayed event tokens must not inflate counts");
+const forgedEventResponse = await worker.fetch(new Request("https://x.dev/api/ad-events", {
+  method: "POST", headers: { origin: "https://x.dev", "content-type": "application/json" },
+  body: JSON.stringify({ id: "test-banner", placement: "detail_related", event_type: "click" })
+}), adEnv);
+assert.equal(forgedEventResponse.status, 400, "client-supplied campaign identifiers without a signed token must be rejected");
 const crossOriginEvent = await worker.fetch(new Request("https://x.dev/api/ad-events", {
   method: "POST", headers: { origin: "https://evil.example", "content-type": "application/json" },
-  body: JSON.stringify({ id: "test-banner", placement: "detail_related", event_type: "click" })
-}), { ...assetEnv, DB: adsDb });
+  body: JSON.stringify({ event_token: allowedCountryData.ads[0].event_token, event_type: "click" })
+}), adEnv);
 assert.equal(crossOriginEvent.status, 403, "cross-origin event posts must be rejected");
 const adsAdminList = await worker.fetch(new Request("https://x.dev/api/admin/ads", {
   headers: { cookie: sessionCookie.split(";")[0] }
@@ -582,15 +591,12 @@ assert.equal(db.videos.get("999"), undefined, "removed unknown video should not 
 const thirdRun = await runCatalogueSync(syncEnv, "cron");
 assert.equal(thirdRun.status, "partial");
 assert.equal(db.state.next_page, 2, "incremental cursor must be resumable");
-assert.ok(db.state.query_since, "incremental checkpoint must retain its updated_since window");
-const fourthRun = await runCatalogueSync(syncEnv, "cron");
+assert.ok(db.state.query_since, "incremental checkpoint must retain its updated_since window");const fourthRun = await runCatalogueSync(syncEnv, "cron");
 assert.equal(fourthRun.status, "success");
 assert.equal(db.state.next_page, 1);
 assert.equal(db.videos.size, 4);
-assert.equal(db.videos.get("1").title, "One updated");
-assert.ok(providerCalls.some(url => url.searchParams.get("updated_since")), "incremental sync must use documented updated_since");
-assert.ok(db.runs.length >= 4);
-assert.ok([...db.videos.values()].every(row => row.metadata_json && row.embed_url?.startsWith("https://adultembed.com/player/embed/")));
+assert.equal(db.videos.get("1").title, "One updated");assert.ok(providerCalls.some(url => url.searchParams.get("updated_since")), "incremental sync must use documented updated_since");
+assert.ok(db.runs.length >= 4);assert.ok([...db.videos.values()].every(row => row.metadata_json && row.embed_url?.startsWith("https://adultembed.com/player/embed/")));
 
 // A crawler run must share one request ceiling across catalogue and removal checks.
 const limitedSyncDb = new FakeD1();
@@ -783,6 +789,8 @@ assert.ok(!wranglerConfig.includes('"binding": "AI"'), "the retired Workers AI t
 const outboundMigration = await readFile(new URL("../migrations/0004_outbound_clicks.sql", import.meta.url), "utf8");
 assert.ok(outboundMigration.includes("CREATE TABLE IF NOT EXISTS video_outbound_stats"));
 assert.ok(outboundMigration.includes("CREATE TABLE IF NOT EXISTS video_outbound_click_events"));
+const adIntegrityMigration = await readFile(new URL("../migrations/0009_ad_event_integrity.sql", import.meta.url), "utf8");
+assert.ok(adIntegrityMigration.includes("ADD COLUMN token_id TEXT") && adIntegrityMigration.includes("UNIQUE INDEX") , "ad events must store an idempotency key");
 const apiBudgetMigration = await readFile(new URL("../migrations/0008_public_api_rate_limits.sql", import.meta.url), "utf8");
 assert.ok(apiBudgetMigration.includes("CREATE TABLE IF NOT EXISTS public_api_rate_limits") && apiBudgetMigration.includes("CREATE TABLE IF NOT EXISTS source_api_budget"), "migration 0008 must add both public API and provider budget tables");
 assert.ok(workerSource.includes("async function checkPublicApiRateLimit") && workerSource.includes('INSERT INTO public_api_rate_limits'), "public API requests must have a per-IP persistent limiter");
