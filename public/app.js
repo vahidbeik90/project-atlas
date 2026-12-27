@@ -117,13 +117,21 @@
     button.addEventListener("click", event => { event.preventDefault(); event.stopPropagation(); if (!toggleSavedVideo(item)) return; const next = button.getAttribute("aria-pressed") !== "true"; button.setAttribute("aria-pressed", String(next)); button.setAttribute("aria-label", next ? "Remove from saved videos" : "Save video"); button.title = next ? "Remove from saved videos" : "Save video"; button.textContent = next ? "♥" : "♡"; });
     return button;
   }
+  function compactCount(value) {
+    const count = Number(value);
+    if (!Number.isFinite(count) || count < 0) return "0";
+    if (count < 1000) return Math.floor(count).toLocaleString();
+    const unit = count >= 1000000 ? 1000000 : 1000;
+    const suffix = unit === 1000000 ? "M" : "K";
+    return (Math.round((count / unit) * 10) / 10).toFixed(1).replace(/\\.0$/, "") + suffix;
+  }
   function sourceViewsElement(item, detail = false) {
     const rawViews = item?.views;
     if (rawViews === null || rawViews === undefined || rawViews === "") return null;
     const views = Number(rawViews);
     if (!Number.isSafeInteger(views) || views < 0) return null;
     const source = String(item?.source_site || "the original source");
-    return h("span", { class:detail ? "detail-popularity" : "card-popularity", title:`Source-reported views from ${source}`, "aria-label":`${views.toLocaleString()} source views` }, h("span", { "aria-hidden":"true" }, "◉"), h("strong", {}, views.toLocaleString()), h("span", { class:"pop-label" }, "Views"));
+    return h("span", { class:detail ? "detail-popularity" : "card-popularity", title:`Combined source views and Pornigo visits (${views.toLocaleString()})`, "aria-label":`${views.toLocaleString()} combined views` }, h("span", { "aria-hidden":"true" }, "◉"), h("strong", {}, compactCount(views)), h("span", { class:"pop-label" }, "Views"));
   }
   function trackOutboundClick(scene) {
     const body = { video_id:scene?.id, title:scene?.title, thumbnail_url:scene?.thumbnail, duration:scene?.duration, source_site:scene?.source_site, source_url:scene?.source_url, source_views:scene?.views }; const payload = JSON.stringify(body);
