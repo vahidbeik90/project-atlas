@@ -279,6 +279,24 @@ assert.equal(publicApiLimitResponse.status, 429, "public API calls above the per
 assert.equal(publicApiLimitResponse.headers.get("retry-after"), "60");
 assert.equal(publicApiLimitDb.publicApiRateLimits.size, 1, "the public API limiter must use one pseudonymous D1 row per client");
 assert.equal([...publicApiLimitDb.publicApiRateLimits.values()][0].requests, 3);
+
+// Before migration 0008 is installed, missing-table errors must use the bounded memory fallback.
+const legacyRateLimitDb = new FakeD1();
+const legacyExecute = legacyRateLimitDb.execute.bind(legacyRateLimitDb);
+legacyRateLimitDb.execute = async (sql, values, mode) => {
+  if (/public_api_rate_limits|source_api_budget/i.test(sql)) throw new Error("D1_ERROR: no such table: request budget");
+  return legacyExecute(sql, values, mode);
+};
+const legacyRateLimitEnv = {
+  ...assetEnv, DB: legacyRateLimitDb, ADMIN_SESSION_SECRET: "legacy-fallback-test-secret-0123456789-abcdefgh",
+  PUBLIC_API_RATE_LIMIT_PER_MINUTE: "1"
+};
+const legacyRateLimitRequest = () => worker.fetch(new Request("https://x.dev/api/scene/1611928", {
+  headers: { "cf-connecting-ip": "203.0.113.45" }
+}), legacyRateLimitEnv);
+assert.equal((await legacyRateLimitRequest()).status, 200, "a missing 0008 table must not break public catalogue reads");
+assert.equal((await legacyRateLimitRequest()).status, 429, "the temporary fallback must still enforce the configured public request ceiling");
+assert.equal(legacyRateLimitDb.publicApiRateLimits.size, 0, "missing migration fallback must not persist a raw client identifier");
 assert.ok(calls.some(value => value.includes("q=a")), "tracking parameters must not alter the actual search term");
 assert.ok(!calls.some(value => /utm_|fbclid|gclid/i.test(value)), "campaign tracking parameters must be removed before requests reach the source API");
 const suggestionsResponse = await get("/api/suggest?q=ass");
