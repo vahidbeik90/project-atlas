@@ -334,7 +334,8 @@ assert.ok(legalConfigBody.includes('"operatorName":"Martin Beik"'), "operator na
 assert.ok(legalConfigBody.includes('"operatorEmail":"legal@example.com"') && legalConfigBody.includes('"operatorPhone":"+43 1 555 0100"'), "configured Impressum contact fields must reach the client bootstrap");
 const scriptPolicy = legalCsp.split(";").map(value => value.trim()).find(value => value.startsWith("script-src")) || "";
 assert.ok(!scriptPolicy.includes("'unsafe-inline'"), "inline scripts must be allowed only by nonce, not unsafe-inline");
-const invalidReportConfig = await (await worker.fetch(new Request("https://x.dev/terms"), { ...assetEnv, CONTACT_EMAIL: "bad\r\nvalue" })).text();
+const invalidReportConfig = await (await worker.fetch(new Request("https://x.dev/terms"), { ...assetEnv, CONTACT_EMAIL: "bad\r
+value" })).text();
 assert.ok(invalidReportConfig.includes('"contactEmail":""'), "invalid report email must not be exposed to the client");
 const roleContactConfig = await (await worker.fetch(new Request("https://x.dev/advertise"), {
   ...assetEnv, CONTACT_EMAIL: "hello@example.com", PRIVACY_EMAIL: "privacy@example.com",
@@ -419,7 +420,10 @@ const privacyRequest = await worker.fetch(new Request("https://x.dev/api/feedbac
 assert.equal(privacyRequest.status, 201, "privacy requests must be accepted into the private admin queue");
 const advertiserEnquiry = await worker.fetch(new Request("https://x.dev/api/feedback", {
   method: "POST", headers: { origin: "https://x.dev", "cf-connecting-ip": "203.0.113.13", "content-type": "application/json" },
-  body: JSON.stringify({ feedback_type: "advertiser", reporter_name: "Media Buyer", reporter_email: "buyer@example.com", source_url: "https://brand.example/campaign", details: "Company / brand: Example Brand\nPreferred placement: home_top\nTarget countries: AT, DE\nCampaign details: Premium brand campaign enquiry." })
+  body: JSON.stringify({ feedback_type: "advertiser", reporter_name: "Media Buyer", reporter_email: "buyer@example.com", source_url: "https://brand.example/campaign", details: "Company / brand: Example Brand
+Preferred placement: home_top
+Target countries: AT, DE
+Campaign details: Premium brand campaign enquiry." })
 }), feedbackEnv);
 assert.equal(advertiserEnquiry.status, 201, "advertising enquiries must be accepted into the private admin queue");
 const privateQueueDenied = await worker.fetch(new Request("https://x.dev/api/admin/feedback?status=all"), feedbackEnv);
@@ -795,7 +799,9 @@ assert.ok(!wranglerConfig.includes('"binding": "AI"'), "the retired Workers AI t
 const outboundMigration = await readFile(new URL("../migrations/0004_outbound_clicks.sql", import.meta.url), "utf8");
 assert.ok(outboundMigration.includes("CREATE TABLE IF NOT EXISTS video_outbound_stats"));
 assert.ok(outboundMigration.includes("CREATE TABLE IF NOT EXISTS video_outbound_click_events"));
-const adIntegrityMigration = await readFile(new URL("../migrations/0009_ad_event_integrity.sql", import.meta.url), "utf8");\nassert.ok(adIntegrityMigration.includes("ADD COLUMN token_id TEXT") && adIntegrityMigration.includes("UNIQUE INDEX") , "ad events must store an idempotency key");\nconst apiBudgetMigration = await readFile(new URL("../migrations/0008_public_api_rate_limits.sql", import.meta.url), "utf8");
+const adIntegrityMigration = await readFile(new URL("../migrations/0009_ad_event_integrity.sql", import.meta.url), "utf8");
+assert.ok(adIntegrityMigration.includes("ADD COLUMN token_id TEXT") && adIntegrityMigration.includes("UNIQUE INDEX") , "ad events must store an idempotency key");
+const apiBudgetMigration = await readFile(new URL("../migrations/0008_public_api_rate_limits.sql", import.meta.url), "utf8");
 assert.ok(apiBudgetMigration.includes("CREATE TABLE IF NOT EXISTS public_api_rate_limits") && apiBudgetMigration.includes("CREATE TABLE IF NOT EXISTS source_api_budget"), "migration 0008 must add both public API and provider budget tables");
 assert.ok(workerSource.includes("async function checkPublicApiRateLimit") && workerSource.includes('INSERT INTO public_api_rate_limits'), "public API requests must have a per-IP persistent limiter");
 assert.ok(workerSource.includes("await hashIp(\"public-api:\" + ip, secret)"), "public API limiter must store HMACed client identifiers, not raw IP addresses");
