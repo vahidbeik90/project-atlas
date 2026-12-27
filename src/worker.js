@@ -871,5 +871,14 @@ export default {
     } catch (error) {
       console.error("Feedback retention cleanup is waiting for migration 0003:", error);
     }
+    try {
+      const rateLimitCutoff = now - 24 * 60 * 60 * 1000;
+      await Promise.all([
+        env.DB.prepare("DELETE FROM public_api_rate_limits WHERE window_started_at < ?").bind(rateLimitCutoff).run(),
+        env.DB.prepare("DELETE FROM source_api_budget WHERE window_started_at < ?").bind(rateLimitCutoff).run()
+      ]);
+    } catch (error) {
+      console.error("Public/source API budget cleanup is waiting for migration 0008:", error);
+    }
   }
 };
