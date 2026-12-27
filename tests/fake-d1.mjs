@@ -10,6 +10,8 @@ export class FakeD1 {
     this.feedbackRateLimits = new Map();
     this.contentBlocklist = new Map();
     this.outboundClickRateLimits = new Map();
+    this.publicApiRateLimits = new Map();
+    this.sourceApiBudget = new Map();
     this.videoOutboundStats = new Map();
     this.videoOutboundClickEvents = [];
   }
@@ -122,6 +124,46 @@ export class FakeD1 {
     if (/SELECT submissions FROM feedback_rate_limits/i.test(q)) {
       const row = this.feedbackRateLimits.get(values[0]);
       return row ? { submissions: row.submissions } : null;
+    }
+    if (/DELETE FROM public_api_rate_limits/i.test(q)) {
+      let changes = 0;
+      for (const [key, row] of this.publicApiRateLimits) {
+        if (row.window_started_at < values[0]) { this.publicApiRateLimits.delete(key); changes++; }
+      }
+      return { meta: { changes } };
+    }
+    if (/INSERT INTO public_api_rate_limits/i.test(q)) {
+      const [ip_hash, window_started_at] = values;
+      const previous = this.publicApiRateLimits.get(ip_hash);
+      const reset = !previous || previous.window_started_at !== window_started_at;
+      this.publicApiRateLimits.set(ip_hash, {
+        ip_hash, requests: reset ? 1 : previous.requests + 1, window_started_at
+      });
+      return { meta: { changes: 1 } };
+    }
+    if (/SELECT requests FROM public_api_rate_limits/i.test(q)) {
+      const row = this.publicApiRateLimits.get(values[0]);
+      return row ? { requests: row.requests } : null;
+    }
+    if (/DELETE FROM source_api_budget/i.test(q)) {
+      let changes = 0;
+      for (const [key, row] of this.sourceApiBudget) {
+        if (row.window_started_at < values[0]) { this.sourceApiBudget.delete(key); changes++; }
+      }
+      return { meta: { changes } };
+    }
+    if (/INSERT INTO source_api_budget/i.test(q)) {
+      const [bucket_key, window_started_at] = values;
+      const previous = this.sourceApiBudget.get(bucket_key);
+      const reset = !previous || previous.window_started_at !== window_started_at;
+      this.sourceApiBudget.set(bucket_key, {
+        bucket_key, requests: reset ? 1 : previous.requests + 1, window_started_at
+      });
+      return { meta: { changes: 1 } };
+    }
+    if (/SELECT bucket_key,requests FROM source_api_budget/i.test(q)) {
+      return { results: values.map(key => this.sourceApiBudget.get(key)).filter(Boolean)
+        .map(row => ({ bucket_key: row.bucket_key, requests: row.requests })) };
     }
     if (/DELETE FROM outbound_click_rate_limits/i.test(q)) {
       let changes = 0;
