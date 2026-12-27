@@ -334,8 +334,7 @@ assert.ok(legalConfigBody.includes('"operatorName":"Martin Beik"'), "operator na
 assert.ok(legalConfigBody.includes('"operatorEmail":"legal@example.com"') && legalConfigBody.includes('"operatorPhone":"+43 1 555 0100"'), "configured Impressum contact fields must reach the client bootstrap");
 const scriptPolicy = legalCsp.split(";").map(value => value.trim()).find(value => value.startsWith("script-src")) || "";
 assert.ok(!scriptPolicy.includes("'unsafe-inline'"), "inline scripts must be allowed only by nonce, not unsafe-inline");
-const invalidReportConfig = await (await worker.fetch(new Request("https://x.dev/terms"), { ...assetEnv, CONTACT_EMAIL: "bad\r
-value" })).text();
+const invalidReportConfig = await (await worker.fetch(new Request("https://x.dev/terms"), { ...assetEnv, CONTACT_EMAIL: "bad\r\nvalue" })).text();
 assert.ok(invalidReportConfig.includes('"contactEmail":""'), "invalid report email must not be exposed to the client");
 const roleContactConfig = await (await worker.fetch(new Request("https://x.dev/advertise"), {
   ...assetEnv, CONTACT_EMAIL: "hello@example.com", PRIVACY_EMAIL: "privacy@example.com",
