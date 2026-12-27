@@ -134,7 +134,7 @@
     return h("span", { class:detail ? "detail-popularity" : "card-popularity", title:`Combined source views and Pornigo visits (${views.toLocaleString()})`, "aria-label":`${views.toLocaleString()} combined views` }, h("span", { "aria-hidden":"true" }, "◉"), h("strong", {}, compactCount(views)), h("span", { class:"pop-label" }, "Views"));
   }
   function trackOutboundClick(scene) {
-    const body = { video_id:scene?.id, title:scene?.title, thumbnail_url:scene?.thumbnail, duration:scene?.duration, source_site:scene?.source_site, source_url:scene?.source_url, source_views:scene?.views }; const payload = JSON.stringify(body);
+    const body = { video_id:scene?.id, title:scene?.title, thumbnail_url:scene?.thumbnail, duration:scene?.duration, source_site:scene?.source_site, source_url:scene?.source_url, source_views:scene?.source_views }; const payload = JSON.stringify(body);
     try { if (navigator.sendBeacon && navigator.sendBeacon("/api/outbound-click", new Blob([payload], { type:"application/json" }))) return; } catch {}
     fetch("/api/outbound-click", { method:"POST", credentials:"same-origin", keepalive:true, headers:{"content-type":"application/json"}, body:payload }).catch(() => {});
   }
