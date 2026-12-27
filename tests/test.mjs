@@ -494,7 +494,7 @@ const publicDisabled = await worker.fetch(new Request("https://x.dev/api/ads?pla
 assert.deepEqual((await publicDisabled.json()).ads, [], "disabled pre-roll campaigns must never be served");
 const enabledPreroll = await worker.fetch(new Request("https://x.dev/api/admin/ads", {
   method: "POST", headers: adsAdminHeaders, body: JSON.stringify({ ...disabledPreroll, enabled: true })
-}), { ...assetEnv, DB: adsDb, ADMIN_SESSION_SECRET: "x".repeat(40) });
+}), { ...adEnv, ADMIN_SESSION_SECRET: "x".repeat(40) });
 assert.equal(enabledPreroll.status, 200);
 const activePreroll = await worker.fetch(new Request("https://x.dev/api/ads?placement=preroll"), { ...assetEnv, DB: adsDb });
 const activeAds = await activePreroll.json();
@@ -509,19 +509,30 @@ const bannerSaved = await worker.fetch(new Request("https://x.dev/api/admin/ads"
   })
 }), { ...assetEnv, DB: adsDb, ADMIN_SESSION_SECRET: "x".repeat(40) });
 assert.equal(bannerSaved.status, 200);
-const wrongCountry = await worker.fetch(new Request("https://x.dev/api/ads?placement=detail_related", { headers: { "cf-ipcountry": "US" } }), { ...assetEnv, DB: adsDb });
+const wrongCountry = await worker.fetch(new Request("https://x.dev/api/ads?placement=detail_related", { headers: { "cf-ipcountry": "US" } }), adEnv);
 assert.deepEqual((await wrongCountry.json()).ads, [], "country-targeted ads must not be sent to other countries");
-const allowedCountry = await worker.fetch(new Request("https://x.dev/api/ads?placement=detail_related", { headers: { "cf-ipcountry": "AT" } }), { ...assetEnv, DB: adsDb });
-assert.equal((await allowedCountry.json()).ads.length, 1);
+const allowedCountry = await worker.fetch(new Request("https://x.dev/api/ads?placement=detail_related", { headers: { "cf-ipcountry": "AT" } }), adEnv);
+const allowedCountryData = await allowedCountry.json();
+assert.equal(allowedCountryData.ads.length, 1);
 const eventResponse = await worker.fetch(new Request("https://x.dev/api/ad-events", {
   method: "POST", headers: { origin: "https://x.dev", "content-type": "application/json" },
-  body: JSON.stringify({ event_token: (await allowedCountry.json()).ads[0].event_token, event_type: "impression" })
+  body: JSON.stringify({ event_token: allowedCountryData.ads[0].event_token, event_type: "impression" })
 }), { ...assetEnv, DB: adsDb });
-assert.equal(eventResponse.status, 202);\nconst duplicateEventResponse = await worker.fetch(new Request("https://x.dev/api/ad-events", {\n  method: "POST", headers: { origin: "https://x.dev", "content-type": "application/json" },\n  body: JSON.stringify({ event_token: (await allowedCountry.json()).ads[0].event_token, event_type: "impression" })\n}), adEnv);\nassert.equal(duplicateEventResponse.status, 409, "replayed event tokens must not inflate counts");\nconst forgedEventResponse = await worker.fetch(new Request("https://x.dev/api/ad-events", {\n  method: "POST", headers: { origin: "https://x.dev", "content-type": "application/json" },\n  body: JSON.stringify({ id: "test-banner", placement: "detail_related", event_type: "click" })\n}), adEnv);\nassert.equal(forgedEventResponse.status, 400, "client-supplied campaign identifiers without a signed token must be rejected");
+assert.equal(eventResponse.status, 202);
+const duplicateEventResponse = await worker.fetch(new Request("https://x.dev/api/ad-events", {
+  method: "POST", headers: { origin: "https://x.dev", "content-type": "application/json" },
+  body: JSON.stringify({ event_token: allowedCountryData.ads[0].event_token, event_type: "impression" })
+}), adEnv);
+assert.equal(duplicateEventResponse.status, 409, "replayed event tokens must not inflate counts");
+const forgedEventResponse = await worker.fetch(new Request("https://x.dev/api/ad-events", {
+  method: "POST", headers: { origin: "https://x.dev", "content-type": "application/json" },
+  body: JSON.stringify({ id: "test-banner", placement: "detail_related", event_type: "click" })
+}), adEnv);
+assert.equal(forgedEventResponse.status, 400, "client-supplied campaign identifiers without a signed token must be rejected");
 const crossOriginEvent = await worker.fetch(new Request("https://x.dev/api/ad-events", {
   method: "POST", headers: { origin: "https://evil.example", "content-type": "application/json" },
-  body: JSON.stringify({ id: "test-banner", placement: "detail_related", event_type: "click" })
-}), { ...assetEnv, DB: adsDb });
+  body: JSON.stringify({ event_token: allowedCountryData.ads[0].event_token, event_type: "click" })
+}), adEnv);
 assert.equal(crossOriginEvent.status, 403, "cross-origin event posts must be rejected");
 const adsAdminList = await worker.fetch(new Request("https://x.dev/api/admin/ads", {
   headers: { cookie: sessionCookie.split(";")[0] }
