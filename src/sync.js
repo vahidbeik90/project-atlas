@@ -214,7 +214,7 @@ export async function runCatalogueSync(env, triggeredBy = "cron") {
       removalInfo = { removed: 0, partial: true, error: error.message };
     }
 
-    const status = completed ? "success" : "partial";
+    const status = completed && !removalInfo.partial ? "success" : "partial";
     const messages = [];
     if (!completed) messages.push(`Catalogue sync paused safely after ${pageProcessed} page(s); next page is ${freshState.next_page}.`);
     if (requestBudget.used >= requestBudget.max) messages.push(`Crawler request budget reached (${requestBudget.used}/${requestBudget.max}); remaining work will continue on the next run.`);
