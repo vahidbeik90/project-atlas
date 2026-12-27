@@ -317,8 +317,20 @@ assert.equal(feedbackVote.status, 201, "accurate/inaccurate votes should be acce
 const feedbackVoteBody = await feedbackVote.json();
 assert.ok(feedbackVoteBody.reference);
 assert.equal(feedbackDb.feedback[0].video_id, "1611928");
+for (let index = 0; index < 7; index++) {
+  const additionalVote = await worker.fetch(new Request("https://x.dev/api/feedback", {
+    method: "POST", headers: { origin: "https://x.dev", "cf-connecting-ip": "203.0.113.10", "content-type": "application/json" },
+    body: JSON.stringify({ video_id: "1611928", feedback_type: "vote", vote: "accurate" })
+  }), feedbackEnv);
+  assert.equal(additionalVote.status, 201, "the same visitor may submit up to eight accuracy votes per day");
+}
+const voteRateLimited = await worker.fetch(new Request("https://x.dev/api/feedback", {
+  method: "POST", headers: { origin: "https://x.dev", "cf-connecting-ip": "203.0.113.10", "content-type": "application/json" },
+  body: JSON.stringify({ video_id: "1611928", feedback_type: "vote", vote: "accurate" })
+}), feedbackEnv);
+assert.equal(voteRateLimited.status, 429, "accuracy votes must have their own daily rate limit");
 const safetyReport = await worker.fetch(new Request("https://x.dev/api/feedback", {
-  method: "POST", headers: { origin: "https://x.dev", "cf-connecting-ip": "203.0.113.11", "content-type": "application/json" },
+  method: "POST", headers: { origin: "https://x.dev", "cf-connecting-ip": "203.0.113.10", "content-type": "application/json" },
   body: JSON.stringify({
     video_id: "1611928", listing_url: "https://x.dev/video/1611928", source_url: "https://tube.example/watch/1",
     feedback_type: "safety", reason: "copyright", reporter_name: "Rights Holder",
@@ -326,7 +338,8 @@ const safetyReport = await worker.fetch(new Request("https://x.dev/api/feedback"
     good_faith: true
   })
 }), feedbackEnv);
-assert.equal(safetyReport.status, 201, "good-faith safety and rights notices should be accepted");
+assert.equal(safetyReport.status, 201, "safety reports must have a separate daily limit from accuracy votes");
+const safetyReportBody = await safetyReport.json();
 const privacyRequest = await worker.fetch(new Request("https://x.dev/api/feedback", {
   method: "POST", headers: { origin: "https://x.dev", "cf-connecting-ip": "203.0.113.12", "content-type": "application/json" },
   body: JSON.stringify({ feedback_type: "privacy", reason: "access", reporter_name: "Data Subject", reporter_email: "data@example.com", details: "Please tell me what personal data is held about this email address." })
@@ -344,13 +357,51 @@ const feedbackQueue = await worker.fetch(new Request("https://x.dev/api/admin/fe
 }), feedbackEnv);
 assert.equal(feedbackQueue.status, 200);
 const feedbackQueueBody = await feedbackQueue.json();
-assert.equal(feedbackQueueBody.feedback.length, 4);
+assert.equal(feedbackQueueBody.feedback.length, 11);
+assert.equal(feedbackQueueBody.feedback[0].feedback_type, "safety", "safety reports must be prioritised before other feedback in the server queue");
+assert.equal(feedbackQueueBody.pagination.total, 11, "the feedback queue must return a server-side total");
+assert.equal(feedbackQueueBody.pagination.page, 1);
+const safetyOnlyQueue = await worker.fetch(new Request("https://x.dev/api/admin/feedback?type=safety&limit=10&page=1", {
+  headers: { cookie: sessionCookie.split(";")[0] }
+}), feedbackEnv);
+const safetyOnlyBody = await safetyOnlyQueue.json();
+assert.equal(safetyOnlyQueue.status, 200);
+assert.ok(safetyOnlyBody.feedback.every(item => item.feedback_type === "safety"), "the admin API must filter safety reports on the server");
 const feedbackUpdate = await worker.fetch(new Request("https://x.dev/api/admin/feedback/update", {
   method: "POST",
   headers: { origin: "https://x.dev", cookie: sessionCookie.split(";")[0], "content-type": "application/json" },
   body: JSON.stringify({ id: feedbackQueueBody.feedback.find(item => item.feedback_type === "safety").id, status: "reviewing", admin_note: "Under review" })
 }), feedbackEnv);
 assert.equal(feedbackUpdate.status, 200, "an authenticated administrator should be able to update report status");
+const blockedVideo = await worker.fetch(new Request("https://x.dev/api/admin/content-blocklist/block", {
+  method: "POST", headers: { origin: "https://x.dev", cookie: sessionCookie.split(";")[0], "content-type": "application/json" },
+  body: JSON.stringify({ entity_type: "video", entity_id: "1611928", feedback_id: safetyReportBody.reference })
+}), feedbackEnv);
+assert.equal(blockedVideo.status, 200, "an administrator must be able to block a video from its linked safety report");
+const blocklistResponse = await worker.fetch(new Request("https://x.dev/api/admin/content-blocklist", {
+  headers: { cookie: sessionCookie.split(";")[0] }
+}), feedbackEnv);
+assert.equal(blocklistResponse.status, 200);
+assert.equal((await blocklistResponse.json()).entries.length, 1);
+const sourceScene = { id: 1611928, title: "Canonical Scene", cover: "https://cdn.perverzija.com/cover.jpg",
+  duration: 100, views: 24500, urls: { watch: "https://tube.perverzija.com/watch/1611928" },
+  performers: [{ name: "Test Performer", slug: "test-performer" }], studio: { name: "Test Studio", slug: "test-studio" }, tags: [] };
+const previousBlockFetch = globalThis.fetch;
+globalThis.fetch = async input => {
+  const parsed = new URL(input);
+  if (parsed.pathname === "/v1/scenes/1611928") return Response.json({ data: sourceScene });
+  return new Response("not found", { status: 404 });
+};
+const blockedPublicScene = await worker.fetch(new Request("https://x.dev/api/scene/1611928"), feedbackEnv);
+assert.equal(blockedPublicScene.status, 404, "a blocked video must be hidden from the public detail API");
+const unblockedVideo = await worker.fetch(new Request("https://x.dev/api/admin/content-blocklist/unblock", {
+  method: "POST", headers: { origin: "https://x.dev", cookie: sessionCookie.split(";")[0], "content-type": "application/json" },
+  body: JSON.stringify({ entity_type: "video", entity_id: "1611928" })
+}), feedbackEnv);
+assert.equal(unblockedVideo.status, 200);
+const availablePublicScene = await worker.fetch(new Request("https://x.dev/api/scene/1611928"), feedbackEnv);
+assert.equal(availablePublicScene.status, 200, "an unblocked video should be visible again");
+globalThis.fetch = previousBlockFetch;
 
 
 const emptyPublicAds = await worker.fetch(new Request("https://x.dev/api/ads?placement=preroll"), assetEnv);
@@ -643,6 +694,10 @@ assert.ok(workerSource.includes("DELETE FROM listing_feedback WHERE status IN ('
 assert.ok(workerSource.includes("async function submitListingFeedback"), "private feedback endpoint must exist");
 assert.ok(workerSource.includes('path === "/api/admin/feedback"'), "admin feedback queue endpoint must exist");
 assert.ok(workerSource.includes('path === "/api/admin/feedback/update"'), "admin feedback status and note updates must exist");
+assert.ok(workerSource.includes("ORDER BY CASE WHEN feedback_type") && workerSource.includes("OFFSET ?"), "safety reports must be prioritised and feedback must be server-side paginated");
+assert.ok(workerSource.includes('path === "/api/admin/content-blocklist/block"') && workerSource.includes("sceneIsBlocked"), "admins must be able to block reported content and all public catalogue routes must apply the blocklist");
+assert.ok(adminHtmlSource.includes('id="content-blocklist"') && adminJsSource.includes("/api/admin/content-blocklist"), "the admin panel must expose and manage the content blocklist");
+assert.ok(adminHtmlSource.includes('id="feedback-type-filter"') && adminJsSource.includes("feedbackPage") && adminJsSource.includes("feedbackCounts"), "the feedback queue must use server-side filters and pagination");
 assert.ok(workerSource.includes('path === "/feedback" && request.method === "POST"'), "public feedback submission endpoint must exist");
 assert.ok(workerSource.includes("eight-submission-per-24-hour limit") || workerSource.includes("submissions > 8") || workerSource.includes("submissions || 0) > 8"), "public feedback must be rate limited");
 assert.ok(workerSource.includes('DELETE FROM listing_feedback WHERE status IN'), "closed reports must be removed after the stated retention period");

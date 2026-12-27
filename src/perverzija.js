@@ -115,6 +115,15 @@ export function normalizeScene(raw) {
   };
 }
 
+export function sceneIsBlocked(scene, blocklist) {
+  if (!scene || !blocklist) return false;
+  const id = String(scene.external_id || scene.id || "").replace(/^pvdb-/, "");
+  if (id && blocklist.videos?.has(id)) return true;
+  if (Array.isArray(scene.performers) && scene.performers.some(person => blocklist.performers?.has(String(person?.slug || "").toLowerCase()))) return true;
+  if (scene.studio?.slug && blocklist.studios?.has(String(scene.studio.slug).toLowerCase())) return true;
+  return false;
+}
+
 const allowed = new Set([
   "q", "page", "per_page", "sort", "kind", "studio", "network", "performer", "tag",
   "released_after", "released_before", "added_after", "added_before", "min_duration",
@@ -344,7 +353,7 @@ function matchesCategory(raw, categorySlug) {
   return true;
 }
 
-async function listSceneBatch(path, input = new URLSearchParams(), { tagSlug = null, categorySlug = null } = {}) {
+async function listSceneBatch(path, input = new URLSearchParams(), { tagSlug = null, categorySlug = null, blocked = null } = {}) {
   const invalid = validateQuery(input);
   if (invalid) return { status: 400, body: { error: invalid } };
 
@@ -395,7 +404,7 @@ async function listSceneBatch(path, input = new URLSearchParams(), { tagSlug = n
       if (categorySlug && !matchesCategory(raw, categorySlug)) continue;
 
       const scene = normalizeScene(raw);
-      if (!scene) continue;
+      if (!scene || sceneIsBlocked(scene, blocked)) continue;
       const seconds = scene.duration_seconds;
       if (minDuration && (seconds == null || seconds < minDuration)) continue;
       if (maxDuration && (seconds == null || seconds > maxDuration)) continue;
@@ -444,19 +453,19 @@ async function listSceneBatch(path, input = new URLSearchParams(), { tagSlug = n
 }
 
 
-export async function listScenes(input = new URLSearchParams()) {
+export async function listScenes(input = new URLSearchParams(), { blocked = null } = {}) {
   const categorySlug = cleanText(input.get("categories"), 100).toLowerCase();
   if (categorySlug) {
     const tagSlug = CATEGORY_TAGS[categorySlug];
     if (!tagSlug) return { status: 400, body: { error: "Invalid category filter." } };
     const params = new URLSearchParams(input);
     params.delete("categories");
-    return listSceneBatch(`/tags/${tagSlug}/scenes`, params, { tagSlug, categorySlug });
+    return listSceneBatch(`/tags/${tagSlug}/scenes`, params, { tagSlug, categorySlug, blocked });
   }
-  return listSceneBatch("/scenes", input);
+  return listSceneBatch("/scenes", input, { blocked });
 }
 
-export async function listTagScenes(slug, input = new URLSearchParams(), { category = false } = {}) {
+export async function listTagScenes(slug, input = new URLSearchParams(), { category = false, blocked = null } = {}) {
   if (!/^[a-z0-9-]{1,100}$/i.test(String(slug))) {
     return { status: 400, body: { error: "Invalid tag." } };
   }
@@ -466,7 +475,8 @@ export async function listTagScenes(slug, input = new URLSearchParams(), { categ
   }
   return listSceneBatch(`/tags/${tagSlug}/scenes`, input, {
     tagSlug,
-    categorySlug: category ? String(slug).toLowerCase() : null
+    categorySlug: category ? String(slug).toLowerCase() : null,
+    blocked
   });
 }
 

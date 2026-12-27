@@ -1,6 +1,6 @@
 import { catalogueStats, recentSyncRuns } from "./catalogue.js";
 import { AD_PLACEMENTS, listPublicAds, listAdminAds, saveAdCreative, recordAdEvent } from "./ads.js";
-import { listScenes as listPerverzijaScenes, listTaxonomy as listPerverzijaTaxonomy, getPerformer as getPerverzijaPerformer, getScene as getPerverzijaScene, listTagScenes as listPerverzijaTagScenes } from "./perverzija.js";
+import { listScenes as listPerverzijaScenes, listTaxonomy as listPerverzijaTaxonomy, getPerformer as getPerverzijaPerformer, getScene as getPerverzijaScene, listTagScenes as listPerverzijaTagScenes, sceneIsBlocked } from "./perverzija.js";
 
 const CSP = `default-src 'self'; img-src 'self' data: https:; media-src 'self' https:; frame-src 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`;
 const PAGE = /^\/(?:$|(?:search|new|trending|most-clicked|saved|categories|tags|performers|studios|stores|terms|privacy|removal|advertise|impressum)$|(?:category|tag|performer|studio)\/[a-z0-9-]+|video\/\d{1,12}-[a-z0-9-]+)$/;
@@ -17,6 +17,40 @@ function jsonResponse(body, status = 200, extra = {}) {
 }
 function proxyResponse(result) {
   return jsonResponse(result.body, result.status, result.retry ? { "retry-after": result.retry } : {});
+}
+function emptyContentBlocklist(installed = false) {
+  return { videos: new Set(), performers: new Set(), studios: new Set(), installed };
+}
+
+async function loadContentBlocklist(db) {
+  if (!db) return emptyContentBlocklist(false);
+  try {
+    const result = await db.prepare('SELECT entity_type,entity_id FROM content_blocklist').all();
+    const blocked = emptyContentBlocklist(true);
+    for (const row of result.results || []) {
+      const id = String(row.entity_id || '').toLowerCase();
+      if (!id) continue;
+      if (row.entity_type === 'video') blocked.videos.add(id);
+      else if (row.entity_type === 'performer') blocked.performers.add(id);
+      else if (row.entity_type === 'studio') blocked.studios.add(id);
+    }
+    return blocked;
+  } catch (error) {
+    if (/no such table/i.test(error?.message || '')) return emptyContentBlocklist(false);
+    throw error;
+  }
+}
+
+function filterBlockedSceneResult(result, blocked) {
+  if (!result || result.status !== 200 || !result.body) return result;
+  const body = result.body;
+  if (Array.isArray(body.results)) {
+    const results = body.results.filter(item => !sceneIsBlocked(item, blocked));
+    const removed = body.results.length - results.length;
+    return { ...result, body: { ...body, results, total: Math.max(0, Number(body.total ?? results.length) - removed) } };
+  }
+  if (body.id && sceneIsBlocked(body, blocked)) return { status: 404, body: { error: 'Video is unavailable.' } };
+  return result;
 }
 function htmlHeaders() {
   return { "content-type": "text/html; charset=utf-8", "content-security-policy": CSP,
@@ -236,7 +270,7 @@ async function submitListingFeedback(request, env, url) {
   }
 
   const ip = request.headers.get("cf-connecting-ip") || "unknown";
-  const ipHash = await hashIp(ip, rateSecret);
+  const ipHash = await hashIp(`feedback:${feedbackType}:${ip}`, rateSecret);
   const now = new Date().toISOString();
   const windowStart = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   try {
@@ -279,15 +313,73 @@ async function adminApi(request, env, url, ctx) {
     try { return jsonResponse({ saved: await saveAdCreative(env.DB, body) }); }
     catch (error) { return jsonResponse({ error: error.message || "Campaign could not be saved." }, 400); }
   }
+
+  if (request.method === "GET" && path === "/api/admin/content-blocklist") {
+    try {
+      const result = await env.DB.prepare("SELECT entity_type,entity_id,reason,source_feedback_id,created_at FROM content_blocklist ORDER BY created_at DESC LIMIT 500").all();
+      return jsonResponse({ entries: result.results || [] });
+    } catch { return jsonResponse({ error: "Content blocklist is not installed yet. Apply migration 0007_content_blocklist.sql to this D1 database." }, 503); }
+  }
+  if (request.method === "POST" && path === "/api/admin/content-blocklist/block") {
+    if (!sameOrigin(request, url)) return jsonResponse({ error: "Invalid origin" }, 403);
+    let body;
+    try { body = await requestJson(request, 2048); }
+    catch { return jsonResponse({ error: "Invalid block request." }, 400); }
+    const entityType = String(body.entity_type || "");
+    const rawId = String(body.entity_id || body.video_id || "").trim().toLowerCase();
+    const entityId = entityType === "video" ? sceneNumericId(rawId) : /^[a-z0-9-]{1,100}$/.test(rawId) ? rawId : null;
+    if (!["video","performer","studio"].includes(entityType) || !entityId) return jsonResponse({ error: "Choose a valid video, performer or studio identifier." }, 400);
+    const feedbackId = cleanText(body.feedback_id, 64);
+    let reason = cleanText(body.reason, 500);
+    if (feedbackId) {
+      try {
+        const report = await env.DB.prepare("SELECT id,video_id,feedback_type,reason FROM listing_feedback WHERE id=? LIMIT 1").bind(feedbackId).first();
+        if (!report || report.feedback_type !== "safety" || entityType !== "video" || String(report.video_id || "") !== entityId) {
+          return jsonResponse({ error: "A video can only be blocked from its matching safety report." }, 403);
+        }
+        reason = "Safety report: " + String(report.reason || reason || "review required");
+      } catch { return jsonResponse({ error: "The linked safety report could not be verified." }, 503); }
+    }
+    const now = new Date().toISOString();
+    try {
+      await env.DB.prepare("INSERT INTO content_blocklist (entity_type,entity_id,reason,source_feedback_id,created_at) VALUES (?,?,?,?,?) ON CONFLICT(entity_type,entity_id) DO UPDATE SET reason=excluded.reason,source_feedback_id=excluded.source_feedback_id,created_at=excluded.created_at")
+        .bind(entityType,entityId,reason,feedbackId || null,now).run();
+      return jsonResponse({ blocked: true, entity_type: entityType, entity_id: entityId });
+    } catch { return jsonResponse({ error: "Content blocklist is not installed yet. Apply migration 0007_content_blocklist.sql to this D1 database." }, 503); }
+  }
+  if (request.method === "POST" && path === "/api/admin/content-blocklist/unblock") {
+    if (!sameOrigin(request, url)) return jsonResponse({ error: "Invalid origin" }, 403);
+    let body;
+    try { body = await requestJson(request, 1024); }
+    catch { return jsonResponse({ error: "Invalid unblock request." }, 400); }
+    const entityType = String(body.entity_type || "");
+    const rawId = String(body.entity_id || "").trim().toLowerCase();
+    const entityId = entityType === "video" ? sceneNumericId(rawId) : /^[a-z0-9-]{1,100}$/.test(rawId) ? rawId : null;
+    if (!["video","performer","studio"].includes(entityType) || !entityId) return jsonResponse({ error: "Choose a valid blocklist entry." }, 400);
+    try {
+      await env.DB.prepare("DELETE FROM content_blocklist WHERE entity_type=? AND entity_id=?").bind(entityType,entityId).run();
+      return jsonResponse({ unblocked: true, entity_type: entityType, entity_id: entityId });
+    } catch { return jsonResponse({ error: "Content blocklist is not installed yet. Apply migration 0007_content_blocklist.sql to this D1 database." }, 503); }
+  }
   if (request.method === "GET" && path === "/api/admin/feedback") {
     const status = url.searchParams.get("status") || "all";
+    const type = url.searchParams.get("type") || "all";
     if (status !== "all" && !FEEDBACK_STATUSES.includes(status)) return jsonResponse({ error: "Invalid feedback status" }, 400);
+    if (!["all","safety","vote","correction","privacy","advertiser"].includes(type)) return jsonResponse({ error: "Invalid feedback type" }, 400);
     const limit = Math.min(100, Math.max(1, Number(url.searchParams.get("limit") || 50)));
+    const page = Math.min(10000, Math.max(1, Number(url.searchParams.get("page") || 1)));
+    const conditions = [], values = [];
+    if (status !== "all") { conditions.push("status=?"); values.push(status); }
+    if (type !== "all") { conditions.push("feedback_type=?"); values.push(type); }
+    const where = conditions.length ? " WHERE " + conditions.join(" AND ") : "";
     try {
-      const result = status === "all"
-        ? await env.DB.prepare("SELECT * FROM listing_feedback ORDER BY created_at DESC LIMIT ?").bind(limit).all()
-        : await env.DB.prepare("SELECT * FROM listing_feedback WHERE status=? ORDER BY created_at DESC LIMIT ?").bind(status, limit).all();
-      return jsonResponse({ feedback: result.results || [] });
+      const result = await env.DB.prepare("SELECT * FROM listing_feedback" + where + " ORDER BY CASE WHEN feedback_type='safety' THEN 0 ELSE 1 END, created_at DESC, id DESC LIMIT ? OFFSET ?")
+        .bind(...values, limit, (page - 1) * limit).all();
+      const totalRow = await env.DB.prepare("SELECT COUNT(*) AS total FROM listing_feedback" + where).bind(...values).first();
+      const countRows = await env.DB.prepare("SELECT status,COUNT(*) AS total FROM listing_feedback GROUP BY status").all();
+      const counts = Object.fromEntries((countRows.results || []).map(row => [row.status, Number(row.total || 0)]));
+      const total = Number(totalRow?.total || 0);
+      return jsonResponse({ feedback: result.results || [], counts, pagination: { page, limit, total, pages: Math.max(1, Math.ceil(total / limit)) } });
     } catch { return jsonResponse({ error: "Feedback tables are not installed yet. Apply migration 0003_feedback.sql to this D1 database." }, 503); }
   }
   if (request.method === "POST" && path === "/api/admin/feedback/update") {
@@ -593,18 +685,25 @@ async function publicApi(request, env, url) {
     return jsonResponse({ ads });
   }
   if (request.method !== "GET" && request.method !== "HEAD") return jsonResponse({ error: "Method not allowed" }, 405, { allow: "GET, HEAD" });
+  let blocked;
+  try { blocked = await loadContentBlocklist(env.DB); }
+  catch { return jsonResponse({ error: "Content moderation is temporarily unavailable." }, 503); }
   // Public discovery now reads from the global Perverzija DB scene index.
   // Records carry their own watch URL; playback stays on that source instead of
   // embedding an unverified third-party player.
   const sceneMatch = path.match(/^\/scene\/(\d{1,12})$/);
-  if (sceneMatch) return proxyResponse(await keepSourceMetadataOnly(await getPerverzijaScene(sceneMatch[1]), env.DB));
+  if (sceneMatch) {
+    const result = await getPerverzijaScene(sceneMatch[1]);
+    if (result.status === 200 && sceneIsBlocked(result.body, blocked)) return jsonResponse({ error: "Video is unavailable." }, 404);
+    return proxyResponse(await keepSourceMetadataOnly(result, env.DB));
+  }
   const categoryScenesMatch = path.match(/^\/catalogue\/categories\/([a-z0-9-]{1,100})\/videos$/i);
-  if (categoryScenesMatch) return proxyResponse(await keepSourceMetadataOnly(await listPerverzijaTagScenes(categoryScenesMatch[1], new URLSearchParams(url.searchParams), { category: true }), env.DB));
+  if (categoryScenesMatch) return proxyResponse(await keepSourceMetadataOnly(await listPerverzijaTagScenes(categoryScenesMatch[1], new URLSearchParams(url.searchParams), { category: true, blocked }), env.DB));
   const tagScenesMatch = path.match(/^\/catalogue\/tags\/([a-z0-9-]{1,100})\/videos$/i);
-  if (tagScenesMatch) return proxyResponse(await keepSourceMetadataOnly(await listPerverzijaTagScenes(tagScenesMatch[1], new URLSearchParams(url.searchParams)), env.DB));
+  if (tagScenesMatch) return proxyResponse(await keepSourceMetadataOnly(await listPerverzijaTagScenes(tagScenesMatch[1], new URLSearchParams(url.searchParams), { blocked }), env.DB));
   if (path === "/videos/most-clicked") {
     try {
-      const results = await getMostClickedVideos(env.DB, url.searchParams.get("per_page") || 24);
+      const results = (await getMostClickedVideos(env.DB, url.searchParams.get("per_page") || 24)).filter(item => !sceneIsBlocked(item, blocked));
       return jsonResponse({ results, total: results.length, source: "Pornigo outbound referrals" });
     } catch {
       // Do not expose database setup details to visitors; the admin migration checklist handles setup.
@@ -614,23 +713,32 @@ async function publicApi(request, env, url) {
   if (path === "/videos/trending") {
     try {
       const result = await getTrendingVideos(env.DB, url.searchParams.get("per_page") || 24);
-      return proxyResponse(await keepSourceMetadataOnly(result, env.DB));
+      return proxyResponse(await keepSourceMetadataOnly(filterBlockedSceneResult(result, blocked), env.DB));
     } catch {
       // Graceful fallback while the referral tables are not installed or temporarily unavailable.
-      return proxyResponse(await keepSourceMetadataOnly(await listPerverzijaScenes(new URLSearchParams({ sort: "newest", per_page: url.searchParams.get("per_page") || "24" })), env.DB));
+      return proxyResponse(await keepSourceMetadataOnly(await listPerverzijaScenes(new URLSearchParams({ sort: "newest", per_page: url.searchParams.get("per_page") || "24" }), { blocked }), env.DB));
     }
   }
   if (path === "/catalogue/videos" || path === "/search") {
     const params = new URLSearchParams(url.searchParams);
     if (!params.has("per_page")) params.set("per_page", "24");
-    return proxyResponse(await keepSourceMetadataOnly(await listPerverzijaScenes(params), env.DB));
+    return proxyResponse(await keepSourceMetadataOnly(await listPerverzijaScenes(params, { blocked }), env.DB));
   }
   if (path === "/catalogue/taxonomy") {
     const type = url.searchParams.get("type");
     if (!["categories", "tags", "performers", "studios", "platforms"].includes(type)) return jsonResponse({ error: "Invalid taxonomy type" }, 400);
     const params = new URLSearchParams(url.searchParams);
     params.delete("type");
-    return proxyResponse(await listPerverzijaTaxonomy(type, params));
+    const result = await listPerverzijaTaxonomy(type, params);
+    if (result.status === 200 && Array.isArray(result.body?.results)) {
+      const entitySet = type === "performers" ? blocked.performers : type === "studios" ? blocked.studios : null;
+      if (entitySet) {
+        const results = result.body.results.filter(item => !entitySet.has(String(item.slug || "").toLowerCase()));
+        const removed = result.body.results.length - results.length;
+        return proxyResponse({ ...result, body: { ...result.body, results, total: Math.max(0, Number(result.body.total ?? results.length) - removed) } });
+      }
+    }
+    return proxyResponse(result);
   }
   if (path === "/suggest") {
     const q = url.searchParams.get("q") || "";
@@ -649,13 +757,16 @@ async function publicApi(request, env, url) {
         || tokens.some(token => token.startsWith(needle));
     }).slice(0, 6);
     return jsonResponse({
-      performers: performers.status === 200 ? matches(performers.body.results) : [],
+      performers: performers.status === 200 ? matches((performers.body.results || []).filter(item => !blocked.performers.has(String(item.slug || "").toLowerCase()))) : [],
       categories: tags.status === 200 ? matches(tags.body.results) : [],
       source: "perverzija"
     });
   }
   const performerMatch = path.match(/^\/performers\/([a-z0-9-]{1,100})$/i);
-  if (performerMatch) return proxyResponse(await getPerverzijaPerformer(performerMatch[1]));
+  if (performerMatch) {
+    if (blocked.performers.has(performerMatch[1].toLowerCase())) return jsonResponse({ error: "Performer is unavailable." }, 404);
+    return proxyResponse(await getPerverzijaPerformer(performerMatch[1]));
+  }
   return jsonResponse({ error: "Not found" }, 404);
 }
 
