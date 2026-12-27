@@ -265,61 +265,85 @@
       const data = await getAds("preroll");
       ad = (data.ads || []).find(item => item.format === "video" && item.media_url && item.target_url);
     } catch {}
+    const previewOnly = location.hostname !== "pornigo.pornigo-site.workers.dev";
+    if (!ad && previewOnly) {
+      ad = { id: "preview-test-preroll", name: "PORNIGO TEST VIDEO AD",
+        target_url: "https://example.com/", skip_after_seconds: 5, preview_test: true };
+    }
     if (!ad) { trackOutboundClick(scene); location.assign(source); return; }
 
     const overlay = h("div", { class: "preroll-overlay", role: "dialog", "aria-modal": "true", "aria-label": "Advertisement before source video" });
     const close = h("button", { class: "preroll-close", type: "button" }, "Return to Pornigo");
-    const video = h("video", { class: "preroll-video", src: ad.media_url, controls: true, playsinline: true, preload: "auto" });
-    const countdown = h("p", { class: "preroll-countdown", role: "status" }, `You can skip this ad after ${ad.skip_after_seconds} seconds.`);
+    const countdown = h("p", { class: "preroll-countdown", role: "status" },
+      ad.preview_test ? "Preview test: the simulated ad will finish in 5 seconds." : `You can skip this ad after ${ad.skip_after_seconds} seconds.`);
     const skip = h("button", { type: "button", disabled: true }, `Skip in ${ad.skip_after_seconds}s`);
-    const continueButton = h("button", { type: "button", hidden: true }, "Continue to video");
+    const continueButton = h("button", { type: "button", disabled: true }, "Continue to original video");
     const sponsor = h("a", { href: ad.target_url, target: "_blank", rel: "sponsored nofollow noopener",
-      onClick: () => recordAdEvent(ad, "preroll", "click") }, "Visit advertiser");
-    let impressionRecorded = false;
+      onClick: () => { if (!ad.preview_test) recordAdEvent(ad, "preroll", "click"); } }, "Visit advertiser");
     let finished = false;
+    let timer = null;
+    let video = null;
     const revealContinue = eventType => {
       if (finished) return;
       finished = true;
-      video.pause();
+      if (timer) clearInterval(timer);
+      if (video) video.pause();
       skip.hidden = true;
-      continueButton.hidden = false;
+      continueButton.disabled = false;
       countdown.textContent = eventType === "skip" ? "Advertisement skipped." :
         eventType === "error" ? "The advertisement could not be played." : "Advertisement completed.";
-      if (eventType === "skip" || eventType === "complete") recordAdEvent(ad, "preroll", eventType);
+      if (!ad.preview_test && (eventType === "skip" || eventType === "complete")) recordAdEvent(ad, "preroll", eventType);
     };
-    video.muted = true;
-    video.addEventListener("playing", () => {
-      if (!impressionRecorded) { impressionRecorded = true; recordAdEvent(ad, "preroll", "impression"); }
-    });
-    video.addEventListener("timeupdate", () => {
-      const remaining = Math.max(0, Math.ceil(ad.skip_after_seconds - video.currentTime));
-      if (remaining > 0) skip.textContent = `Skip in ${remaining}s`;
-      else {
-        skip.disabled = false;
-        skip.textContent = "Skip ad";
-        countdown.textContent = "You can skip the advertisement now.";
-      }
-    });
-    video.addEventListener("ended", () => revealContinue("complete"), { once: true });
-    video.addEventListener("error", () => revealContinue("error"), { once: true });
+    let creative;
+    if (ad.preview_test) {
+      creative = h("div", { class: "preroll-test-creative" },
+        h("span", {}, "PREVIEW ONLY · SIMULATED AD"),
+        h("strong", {}, "PORNIGO"),
+        h("p", {}, "Your video advertisement will play here"),
+        h("div", { class: "preroll-test-progress" }, h("i", {})));
+      let remaining = 5;
+      timer = setInterval(() => {
+        remaining -= 1;
+        countdown.textContent = remaining > 0
+          ? `Test advertisement ends in ${remaining} seconds.`
+          : "Test advertisement completed.";
+        if (remaining <= 0) revealContinue("complete");
+      }, 1000);
+    } else {
+      video = h("video", { class: "preroll-video", src: ad.media_url, controls: true, playsinline: true, preload: "auto" });
+      video.muted = true;
+      video.addEventListener("playing", () => recordAdEvent(ad, "preroll", "impression"), { once: true });
+      video.addEventListener("timeupdate", () => {
+        const remaining = Math.max(0, Math.ceil(ad.skip_after_seconds - video.currentTime));
+        if (remaining > 0) skip.textContent = `Skip in ${remaining}s`;
+        else {
+          skip.disabled = false;
+          skip.textContent = "Skip ad";
+          countdown.textContent = "You can skip the advertisement now.";
+        }
+      });
+      video.addEventListener("ended", () => revealContinue("complete"), { once: true });
+      video.addEventListener("error", () => revealContinue("error"), { once: true });
+      creative = video;
+    }
     skip.addEventListener("click", () => {
-      if (!skip.disabled && video.currentTime >= ad.skip_after_seconds) revealContinue("skip");
+      if (!skip.disabled && (ad.preview_test || (video && video.currentTime >= ad.skip_after_seconds))) revealContinue("skip");
     });
     continueButton.addEventListener("click", () => {
-      recordAdEvent(ad, "preroll", "continue");
+      if (continueButton.disabled) return;
+      if (!ad.preview_test) recordAdEvent(ad, "preroll", "continue");
       trackOutboundClick(scene);
       location.assign(source);
     });
-    close.addEventListener("click", () => overlay.remove());
+    close.addEventListener("click", () => { if (timer) clearInterval(timer); if (video) video.pause(); overlay.remove(); });
     overlay.append(h("div", { class: "preroll-panel" },
-      h("div", { class: "preroll-heading" }, h("b", {}, "Sponsored video"), close),
-      video, countdown, h("div", { class: "preroll-actions" }, skip, continueButton, sponsor),
+      h("div", { class: "preroll-heading" }, h("b", {}, ad.preview_test ? "Preview test advertisement" : "Sponsored video"), close),
+      creative, countdown, h("div", { class: "preroll-actions" }, skip, continueButton, sponsor),
       h("p", { class: "preroll-note" }, "The original video is hosted by the source site, not by Pornigo.")
     ));
     document.body.append(overlay);
-    video.play().catch(() => { countdown.textContent = "Press play to view this advertisement."; });
+    if (video) video.play().catch(() => { countdown.textContent = "Press play to view this advertisement."; });
   }
-
   async function api(path, query = {}, signal) {
     const url = new URL(`/api${path}`, location.origin);
     for (const [key, value] of Object.entries(query)) if (value !== undefined && value !== null && value !== "") url.searchParams.set(key, value);
