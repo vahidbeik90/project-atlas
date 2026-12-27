@@ -64,7 +64,7 @@ export async function attachAdEventTokens(ads, secret, now = Date.now()) {
     return { ...ad, event_token: payload + "." + b64url(await hmac(secret, payload)) };
   }));
 }
-\nexport async function listPublicAds(db, placement, countryCode = "XX") {
+export async function listPublicAds(db, placement, countryCode = "XX") {
   if (!db || !AD_PLACEMENTS.includes(placement)) return [];
   let rows;
   try {
