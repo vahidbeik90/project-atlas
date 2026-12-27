@@ -13,3 +13,16 @@
 .feedback-admin-note{display:block;width:100%;min-width:180px;min-height:54px;resize:vertical;background:#101016;border:1px solid #383842;border-radius:8px;color:var(--text);padding:8px;font:12px/1.45 Inter,system-ui,sans-serif}
 .feedback-empty{padding:18px;color:var(--muted);font-size:13px}
 @media(max-width:700px){.feedback-toolbar{width:100%;min-width:0}.feedback-toolbar select{flex:1;max-width:none}.feedback-table{min-width:1000px}}
+
+/* Outbound video referral analytics */
+#video-analytics .table-panel{margin-top:16px}
+#video-analytics .section-heading{margin-bottom:12px}
+#video-analytics .feedback-toolbar{display:flex;align-items:center;gap:8px;min-width:min(100%,300px)}
+#video-analytics .feedback-toolbar select{max-width:170px}
+#video-analytics .table-wrap{overflow:auto}
+#video-analytics table{width:100%;border-collapse:collapse;min-width:520px}
+#video-analytics th,#video-analytics td{padding:12px 14px;text-align:left;border-bottom:1px solid var(--line);font-size:12px}
+#video-analytics th{color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:1px}
+#video-analytics td:nth-child(3),#video-analytics td:nth-child(4){font-variant-numeric:tabular-nums;font-weight:750}
+#video-analytics .feedback-empty{padding:16px;color:var(--muted);font-size:12px}
+@media(max-width:620px){#video-analytics .feedback-toolbar{width:100%;justify-content:space-between}#video-analytics .feedback-toolbar select{flex:1;max-width:none}}

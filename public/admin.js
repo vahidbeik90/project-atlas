@@ -8,6 +8,7 @@
   let adCampaigns = [];
   let adStats = [];
   let feedbackItems = [];
+  let videoAnalytics = null;
 
   const node = (tag, text, className) => {
     const el = document.createElement(tag);
@@ -63,6 +64,10 @@
     renderLogs(logs.runs);
     await refreshAds().catch(error => { document.getElementById("ad-message").textContent = error.message; });
     await refreshFeedback().catch(error => { document.getElementById("feedback-empty").hidden = false; document.getElementById("feedback-empty").textContent = error.message; });
+    await refreshVideoAnalytics().catch(error => {
+      const empty = document.getElementById("video-analytics-top-empty");
+      if (empty) { empty.hidden = false; empty.textContent = error.message; }
+    });
   }
   function eventTotal(creativeId, eventType) {
     return adStats.filter(item => item.creative_id === creativeId && item.event_type === eventType).reduce((sum, item) => sum + Number(item.total || 0), 0);
@@ -105,6 +110,43 @@
     adCampaigns = data.creatives || [];
     adStats = data.stats || [];
     renderAds();
+  }
+  async function refreshVideoAnalytics() {
+    const days = document.getElementById("video-analytics-days")?.value || "30";
+    const data = await request("/api/admin/video-analytics?days=" + encodeURIComponent(days));
+    videoAnalytics = data;
+    const summary = data.summary || {};
+    document.getElementById("video-analytics-stats").replaceChildren(
+      stat("Outbound clicks · " + days + " days", summary.clicks_period),
+      stat("Videos referred · " + days + " days", summary.videos_period),
+      stat("Outbound clicks · all time", summary.clicks_all_time),
+      stat("Videos referred · all time", summary.videos_all_time)
+    );
+    const topBody = document.getElementById("video-analytics-top");
+    const topEmpty = document.getElementById("video-analytics-top-empty");
+    topBody.replaceChildren();
+    const topRows = Array.isArray(data.top) ? data.top : [];
+    topEmpty.hidden = topRows.length > 0;
+    for (const item of topRows) {
+      const row = node("tr");
+      row.append(
+        node("td", item.title || ("Video #" + item.video_id)),
+        node("td", item.source_site || item.source_host || "Original source"),
+        node("td", Number(item.clicks_period || 0).toLocaleString()),
+        node("td", Number(item.clicks_total || 0).toLocaleString())
+      );
+      topBody.append(row);
+    }
+    const dailyBody = document.getElementById("video-analytics-daily");
+    const dailyEmpty = document.getElementById("video-analytics-daily-empty");
+    dailyBody.replaceChildren();
+    const dailyRows = Array.isArray(data.daily) ? data.daily : [];
+    dailyEmpty.hidden = dailyRows.length > 0;
+    for (const item of dailyRows) {
+      const row = node("tr");
+      row.append(node("td", item.day || "—"), node("td", Number(item.clicks || 0).toLocaleString()));
+      dailyBody.append(row);
+    }
   }
   const feedbackReasonLabels = {
     wrong_title: "Incorrect title", wrong_cover: "Incorrect cover", wrong_performer: "Incorrect performer",
@@ -266,6 +308,8 @@
   };
   document.getElementById("refresh").onclick = () => refresh().catch(error => { message.textContent = error.message; });
   document.getElementById("refresh-ads").onclick = () => refreshAds().catch(error => { document.getElementById("ad-message").textContent = error.message; });
+  document.getElementById("refresh-video-analytics").onclick = () => refreshVideoAnalytics().catch(error => { document.getElementById("video-analytics-top-empty").hidden = false; document.getElementById("video-analytics-top-empty").textContent = error.message; });
+  document.getElementById("video-analytics-days").addEventListener("change", () => refreshVideoAnalytics().catch(error => { document.getElementById("video-analytics-top-empty").hidden = false; document.getElementById("video-analytics-top-empty").textContent = error.message; }));
   document.getElementById("ad-placement").addEventListener("change", updateAdFields);
   document.getElementById("feedback-status-filter").addEventListener("change", renderFeedback);
   document.getElementById("refresh-feedback").onclick = () => refreshFeedback().catch(error => { document.getElementById("feedback-empty").hidden = false; document.getElementById("feedback-empty").textContent = error.message; });

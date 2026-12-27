@@ -8,6 +8,9 @@ export class FakeD1 {
     this.adEvents = [];
     this.feedback = [];
     this.feedbackRateLimits = new Map();
+    this.videoOutboundStats = new Map();
+    this.videoOutboundClickEvents = [];
+    this.sceneTitleTranslations = new Map();
   }
   prepare(sql) { return new FakeStatement(this, sql); }
   async batch(statements) {
@@ -17,6 +20,86 @@ export class FakeD1 {
   }
   async execute(sql, values, mode) {
     const q = sql.replace(/\s+/g, " ").trim();
+    if (/SELECT translated_title FROM scene_title_translations/i.test(q)) {
+      const row = this.sceneTitleTranslations.get([String(values[0]),String(values[1]),String(values[2])].join("|"));
+      return row ? { translated_title: row.translated_title } : null;
+    }
+    if (/INSERT OR REPLACE INTO scene_title_translations/i.test(q)) {
+      const [scene_id,language_code,source_hash,translated_title,created_at] = values;
+      this.sceneTitleTranslations.set([String(scene_id),String(language_code),String(source_hash)].join("|"), {
+        scene_id,language_code,source_hash,translated_title,created_at
+      });
+      return { meta: { changes: 1 } };
+    }
+    if (/DELETE FROM video_outbound_click_events/i.test(q)) {
+      let changes = 0;
+      for (let i=this.videoOutboundClickEvents.length-1;i>=0;i--) {
+        if (this.videoOutboundClickEvents[i].created_at < values[0]) { this.videoOutboundClickEvents.splice(i,1); changes++; }
+      }
+      return { meta: { changes } };
+    }
+    if (/INSERT INTO video_outbound_stats/i.test(q)) {
+      const [video_id,title,thumbnail_url,duration,source_site,source_host,source_views,created_at,updated_at,last_clicked_at] = values;
+      const previous = this.videoOutboundStats.get(String(video_id));
+      this.videoOutboundStats.set(String(video_id), {
+        video_id: String(video_id),
+        title: title || previous?.title || "",
+        thumbnail_url: thumbnail_url || previous?.thumbnail_url || null,
+        duration: duration || previous?.duration || "",
+        source_site: source_site || previous?.source_site || "",
+        source_host,
+        source_views: source_views ?? previous?.source_views ?? null,
+        clicks_total: Number(previous?.clicks_total || 0) + 1,
+        created_at: previous?.created_at || created_at,
+        updated_at,
+        last_clicked_at
+      });
+      return { meta: { changes: 1 } };
+    }
+    if (/INSERT INTO video_outbound_click_events/i.test(q)) {
+      const [video_id,source_host,country_code,created_at] = values;
+      this.videoOutboundClickEvents.push({ video_id,source_host,country_code,created_at,id:this.videoOutboundClickEvents.length+1 });
+      return { meta: { changes: 1 } };
+    }
+    if (/SELECT video_id,clicks_total,source_views FROM video_outbound_stats WHERE video_id IN/i.test(q)) {
+      return { results: values.map(id=>this.videoOutboundStats.get(String(id))).filter(Boolean).map(row=>({video_id:row.video_id,clicks_total:row.clicks_total,source_views:row.source_views})) };
+    }
+    if (/SELECT video_id,title,thumbnail_url AS thumbnail,duration,source_site/i.test(q) && /FROM video_outbound_stats WHERE clicks_total>0/i.test(q)) {
+      return { results: [...this.videoOutboundStats.values()].filter(row=>row.clicks_total>0)
+        .sort((a,b)=>b.clicks_total-a.clicks_total || b.last_clicked_at.localeCompare(a.last_clicked_at))
+        .slice(0,Number(values[0]||24)).map(row=>({
+          video_id:row.video_id,title:row.title,thumbnail:row.thumbnail_url,duration:row.duration,source_site:row.source_site
+        })) };
+    }
+    if (/SELECT s.video_id,s.title,s.thumbnail_url AS thumbnail,s.duration,s.source_site/i.test(q) && /FROM video_outbound_click_events e JOIN video_outbound_stats/i.test(q)) {
+      const cutoff=values[0], limit=Number(values[1]||24), counts=new Map();
+      for(const event of this.videoOutboundClickEvents) if(event.created_at>=cutoff) counts.set(event.video_id,(counts.get(event.video_id)||0)+1);
+      return { results:[...counts].map(([video_id,outbound_clicks])=>({
+        row:this.videoOutboundStats.get(video_id),outbound_clicks
+      })).sort((a,b)=>b.outbound_clicks-a.outbound_clicks).slice(0,limit).map(({row})=>({
+        video_id:row.video_id,title:row.title,thumbnail:row.thumbnail_url,duration:row.duration,source_site:row.source_site
+      })) };
+    }
+    if (/SELECT COUNT\(\*\) AS clicks,COUNT\(DISTINCT video_id\) AS videos/i.test(q)) {
+      const rows=this.videoOutboundClickEvents.filter(row=>row.created_at>=values[0]);
+      return { clicks:rows.length,videos:new Set(rows.map(row=>row.video_id)).size };
+    }
+    if (/SELECT COALESCE\(SUM\(clicks_total\),0\) AS clicks,COUNT\(\*\) AS videos/i.test(q)) {
+      const rows=[...this.videoOutboundStats.values()].filter(row=>row.clicks_total>0);
+      return { clicks:rows.reduce((sum,row)=>sum+row.clicks_total,0),videos:rows.length };
+    }
+    if (/SELECT substr\(created_at,1,10\) AS day,COUNT\(\*\) AS clicks/i.test(q)) {
+      const counts=new Map();
+      for(const event of this.videoOutboundClickEvents) if(event.created_at>=values[0]) {
+        const day=event.created_at.slice(0,10); counts.set(day,(counts.get(day)||0)+1);
+      }
+      return { results:[...counts].sort(([a],[b])=>a.localeCompare(b)).map(([day,clicks])=>({day,clicks})) };
+    }
+    if (/SELECT s.video_id,s.title,s.source_site,s.clicks_total,COUNT\(e.id\) AS clicks_period/i.test(q)) {
+      const cutoff=values[0];
+      return { results:[...this.videoOutboundStats.values()].map(row=>({...row,clicks_period:this.videoOutboundClickEvents.filter(event=>event.video_id===row.video_id && event.created_at>=cutoff).length}))
+        .sort((a,b)=>b.clicks_period-a.clicks_period || b.clicks_total-a.clicks_total).slice(0,20) };
+    }
     if (/DELETE FROM feedback_rate_limits/i.test(q)) {
       let changes = 0;
       for (const [key, row] of this.feedbackRateLimits) {
